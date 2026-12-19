@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -6,6 +7,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Catalog.Accounts;
 using Catalog.Intelligence;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using Xunit;
 
@@ -23,7 +27,10 @@ public sealed partial class CatalogTests
         Assert.True(Path.IsPathFullyQualified(node) && File.Exists(node));
         var db = await Published();
         await using var data = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
-        await using var catalog = DemoServer.Create(0, TimeProvider.System, database: data);
+        var photos = DemoServer.LoadPhotos();
+        Assert.True(photos.ContainsKey("airpods-pro-3"), "Prepare the reviewed JPEG fixture before running the web test.");
+        var photo = photos["airpods-pro-3"];
+        await using var catalog = DemoServer.Create(0, TimeProvider.System, database: data, photos: photos);
         await catalog.StartAsync(Cancel);
 
         using var reservation = new TcpListener(IPAddress.Loopback, 0);
@@ -33,8 +40,21 @@ public sealed partial class CatalogTests
         renderer.Start();
         int renderPort = ((IPEndPoint)renderer.LocalEndpoint).Port;
         using var local = new LocalAccess();
+        var observed = new ConcurrentDictionary<string, byte>();
         await using var host = new AccountHost(fixture.Connection(db, "test_account"), 6, local.Configure, port: port,
-            routes: app => WebGateway.Map(app, $"http://127.0.0.1:{renderPort}", catalog.Urls.Single()));
+            routes: app =>
+            {
+                app.Use(async (http, next) =>
+                {
+                    await next();
+                    // Record route templates only. Never include user-provided segments or query strings.
+                    if (http.GetEndpoint() is RouteEndpoint endpoint && endpoint.RoutePattern.RawText is string path &&
+                        (path.StartsWith("/api/v1/") || path.StartsWith("/auth/") || path.StartsWith("/media/")))
+                        observed.TryAdd($"{http.Request.Method} {path} {http.Response.StatusCode}", 0);
+                });
+                WebGateway.Map(app, $"http://127.0.0.1:{renderPort}", catalog.Urls.Single());
+            });
+        var useBrowserLogin = host.PrepareBrowserLogin("109");
         reservation.Stop();
         using var paid = await host.Client();
         var paidSession = await SignIn(host, paid, "103");
@@ -63,6 +83,23 @@ public sealed partial class CatalogTests
         var b = await SignIn(host, second, "102");
         await Request(second, HttpMethod.Put, "collection/s12-pro", 204, b.Token);
 
+        // Exercise the browser redirect without visiting an external identity service.
+        using (var google = await host.Client())
+        {
+            var options = await google.GetFromJsonAsync<JsonNode>("/auth/session", Cancel);
+            using var form = new FormUrlEncodedContent(new Dictionary<string,string> {
+                ["__RequestVerificationToken"] = (string)options!["csrfToken"]!, ["web"] = "true",
+                ["remember"] = "true"
+            });
+            using var callback = await host.Login(google, "107", form: form);
+            Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+            Assert.Equal("/account#signed-in", callback.Headers.Location?.OriginalString);
+            await Request(google, HttpMethod.Get, "me", 200);
+        }
+
+        using var disposable = await host.Client();
+        var remove = await SignIn(host, disposable, "108");
+        useBrowserLogin();
         var directory = Directory.CreateTempSubdirectory("catalog-web-");
         var pem = Path.Combine(directory.FullName, "test-ca.pem");
         try
@@ -91,6 +128,44 @@ public sealed partial class CatalogTests
                     while (await run.StandardOutput.ReadLineAsync(Cancel) is { } line)
                     {
                         if (line == "MAIL") await run.StandardInput.WriteLineAsync(await local.ReadCode());
+                        else if (line.StartsWith("OTP ", StringComparison.Ordinal) || line.StartsWith("NEW ", StringComparison.Ordinal))
+                        {
+                            var secret = line[4..];
+                            Assert.True(secret.Length == 32 && secret.All(char.IsAsciiLetterOrDigit));
+                            if (line.StartsWith("NEW ", StringComparison.Ordinal))
+                                local.Clock.Now = local.Clock.Now.AddSeconds(30);
+                            var code = Code("otpauth://totp/test?secret=" + secret, local.Clock.Now);
+                            await run.StandardInput.WriteLineAsync(code);
+                        }
+                        else if (line == "ALLOW")
+                        {
+                            Assert.Equal(1L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM research.job"));
+                            Assert.Equal(1L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+                            await using var rights = await fixture.Connect(db, "test_rights");
+                            await using var writer = await fixture.Connect(db, "test_projection");
+                            var revision = await Catalog.Publication.PostgresPublisher.ChangeGrantAsync(rights, "demo",
+                                new(2, FeedRights | Catalog.Contracts.Usage.Notify, Now.AddDays(1)), Cancel);
+                            Assert.True(await Catalog.Publication.PostgresPublisher.PublishAsync(writer, Seed with
+                            {
+                                PublicationVersion = Seed.PublicationVersion + 1, RightsVersion = revision, History = [],
+                                Listings = [.. Seed.Listings.Select(l => l with { GrantVersion = 2 })]
+                            }, Cancel));
+                            await run.StandardInput.WriteLineAsync("ready");
+                        }
+                        else if (line == "PHOTO")
+                        {
+                            await using var rights = await fixture.Connect(db, "test_rights");
+                            await Catalog.Publication.PostgresPublisher.ChangeGrantAsync(rights, photo.GrantKey,
+                                new(photo.GrantVersion, Catalog.Contracts.ProductPhoto.Required, Now.AddHours(1)), Cancel);
+                            await run.StandardInput.WriteLineAsync(photo.Sha256);
+                        }
+                        else if (line == "ALERT")
+                        {
+                            await using var alerts = await fixture.Connect(db, "test_alerts");
+                            await using var command = new NpgsqlCommand("SELECT alerts.process_next()", alerts);
+                            var outcome = await command.ExecuteScalarAsync(Cancel);
+                            await run.StandardInput.WriteLineAsync((string?)outcome ?? "missing");
+                        }
                         else if (line.StartsWith("PASS ", StringComparison.Ordinal)) result.Add(line);
                     }
                     return string.Join("\n", result);
@@ -98,13 +173,15 @@ public sealed partial class CatalogTests
                 var stdout = ReadOutput();
                 var stderr = run.StandardError.ReadToEndAsync(Cancel);
                 await run.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {
-                    a = a.Cookie, b = b.Cookie, c = paidSession.Cookie, job, pass = Pass, factor = Code(uri, local.Clock.Now)
+                    a = a.Cookie, b = b.Cookie, c = paidSession.Cookie, d = remove.Cookie, job, pass = Pass, factor = Code(uri, local.Clock.Now)
                 }));
                 await run.WaitForExitAsync(Cancel).WaitAsync(TimeSpan.FromSeconds(90), Cancel);
                 var output = await stdout;
                 var errors = await stderr;
                 foreach (string line in output.Split('\n').Where(line => line.StartsWith("PASS ", StringComparison.Ordinal)))
                     TestContext.Current.TestOutputHelper!.WriteLine(line.Trim());
+                foreach (var row in observed.Keys.Order(StringComparer.Ordinal))
+                    TestContext.Current.TestOutputHelper!.WriteLine("route " + row);
                 Assert.True(run.ExitCode == 0, $"Browser check failed. {errors}");
                 Assert.Contains("PASS isolated sessions", output);
             }
@@ -119,8 +196,8 @@ public sealed partial class CatalogTests
             directory.Delete();
         }
 
-        Assert.Equal(1L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM research.job"));
-        Assert.Equal(1L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+        Assert.Equal(4L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+        await Request(disposable, HttpMethod.Get, "me", 401);
         await Request(first, HttpMethod.Get, "me", 401);
         Assert.Equal("s12-pro", (string?)Assert.Single((await Request(second, HttpMethod.Get, "collection", 200))!.AsArray())!["variantId"]);
         await catalog.StopAsync(Cancel);

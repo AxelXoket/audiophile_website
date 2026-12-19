@@ -1,6 +1,56 @@
 import { createParser } from "eventsource-parser";
 import type { components } from "./accounts.generated";
-import { AccountError } from "./account.ts";
+import { AccountError, check, destination, exact, identifier, integer, member, object, unique, validDate } from "./account.ts";
+
+type Job = components["schemas"]["JobStatus"];
+export const states = ["Queued", "Running", "Completed", "Failed", "Interrupted", "Cancelled"];
+function evidenceItem(row: unknown) {
+  const fields = ["variantId", "offer", "facts", "opinions", "measurements", "issueGroups"];
+  if (!object(row) || !exact(row, "fit" in row ? [...fields, "fit"] : fields)) return false;
+  const { variantId, offer, facts, opinions, measurements, issueGroups } = row;
+  if (typeof variantId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(variantId)) return false;
+  if (offer !== null && !(object(offer) && typeof offer.source === "string" && destination(offer.destination) &&
+    typeof offer.total === "number" && Number.isFinite(offer.total) && offer.total >= 0 &&
+    typeof offer.observedAt === "string" && validDate(offer.observedAt) &&
+    typeof offer.validUntil === "string" && validDate(offer.validUntil))) return false;
+  return Array.isArray(facts) && facts.length <= 5 && facts.every(object) &&
+    exact(opinions, ["truncated", "groups"]) && typeof opinions.truncated === "boolean" &&
+    Array.isArray(opinions.groups) && opinions.groups.length <= 120 && opinions.groups.every(object) &&
+    exact(measurements, ["truncated", "series"]) && typeof measurements.truncated === "boolean" &&
+    Array.isArray(measurements.series) && measurements.series.length <= 9 && measurements.series.every(object) &&
+    Array.isArray(issueGroups) && issueGroups.length <= 120 && unique(issueGroups) &&
+    issueGroups.every(index => integer(index) && index < 120) &&
+    (offer !== null || facts.length > 0 || opinions.groups.length > 0 || measurements.series.length > 0);
+}
+
+export function validateJob(row: Job, id: string) {
+  const cost = row?.cost;
+  check(row?.id === id && member(row.operation, ["research", "assistant"]) &&
+    member(row.state, states) && integer(row.sequence, 3) && row.events === null &&
+    cost && member(cost.state, ["Reserved", "Settled", "Released", "PartiallySettled", "ReconciliationRequired"]) &&
+    integer(cost.ceilingMicros, 1) && (cost.spentMicros === null || integer(cost.spentMicros)));
+  const { report, reassessment } = row;
+  if (report !== null || reassessment !== undefined)
+    check(row.state === "Completed" && cost.state === "Settled" && cost.spentMicros !== null &&
+      cost.spentMicros <= cost.ceilingMicros);
+  if (report !== null) {
+    check(report && member(report.lang, ["en","tr"]) && Array.isArray(report.gaps) && report.gaps.length <= 12 &&
+      report.gaps.every(g => member(g, ["price","measurement","evidence","availability","preferences"])) &&
+      Array.isArray(report.choices) && report.choices.length <= 5 &&
+      report.choices.every(c => identifier(c?.variantId) && member(c.reason,
+        ["catalog","reference","wireless","within-budget"])) &&
+      unique(report.choices.map(c => c.variantId)));
+  }
+  if (reassessment !== undefined) {
+    const items = reassessment?.items;
+    check(row.operation === "research" && report === null && exact(reassessment, ["basis", "items"]) &&
+      reassessment.basis === "current-evidence" &&
+      Array.isArray(items) && items.length > 0 && items.length <= 5 &&
+      items.every(evidenceItem) &&
+      unique(items.map(i => "variantId" in i && i.variantId)));
+  }
+  return row;
+}
 
 type Event = components["schemas"]["JobEvent"];
 type State = Event["data"]["state"];
@@ -14,9 +64,18 @@ function status(value: Progress, id: string) {
   return { id, sequence: value.sequence, state: value.state };
 }
 
+const backoff = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const cancel = () => { clearTimeout(timer); reject(signal.reason); };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", cancel);
+    resolve();
+  }, ms);
+  signal.addEventListener("abort", cancel, { once: true });
+});
+
 // One read subscription. Resume only a complete event, never submit paid work here.
 export async function watchJob(id: string, signal: AbortSignal, onStatus: (item: Progress) => void,
-  send: typeof fetch = fetch, after = 0) {
+  send: typeof fetch = fetch, after = 0, pause = backoff) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
     !Number.isSafeInteger(after) || after < 0) throw new AccountError(422);
   const path = "/api/v1/research/" + id;
@@ -32,17 +91,20 @@ export async function watchJob(id: string, signal: AbortSignal, onStatus: (item:
       throw new AccountError(502);
     return response;
   }
+  let delivered = 0;
   async function snapshot() {
     const res = await read(false);
     if (res.status !== 200) throw new AccountError(res.status);
     if (res.headers.get("content-type")?.split(";")[0] !== "application/json") throw new AccountError(502);
-    const item = status(await res.json(), id);
+    const item = status(validateJob(await res.json(), id), id);
     signal.throwIfAborted();
+    // A bad initial cursor can exceed the server sequence. Only committed deliveries set a floor.
+    if (item.sequence <= delivered) return false;
+    delivered = after = item.sequence;
     onStatus(item);
-    after = item.sequence;
     return terminal.has(item.state);
   }
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt <= 5; attempt++) {
     signal.throwIfAborted();
     try {
       const res = await read(true);
@@ -64,12 +126,13 @@ export async function watchJob(id: string, signal: AbortSignal, onStatus: (item:
             signal.throwIfAborted();
             if (gap || final) return;
             const row: Event = JSON.parse(event.data);
-            if (event.event !== "status" || row?.type !== "status" || !row.data ||
+            if (!exact(row, ["id", "eventId", "sequence", "type", "time", "data"]) ||
+              typeof row.time !== "string" || !validDate(row.time) || event.event !== "status" || row?.type !== "status" || !row.data ||
               row.eventId !== event.id || event.id !== id + ":" + row.sequence) throw new AccountError(502);
             const item = status({ id: row.id, sequence: row.sequence, state: row.data.state }, id);
             if (item.sequence <= after) return;
             if (item.sequence !== after + 1) { gap = true; return; }
-            after = item.sequence;
+            delivered = after = item.sequence;
             final = terminal.has(item.state);
             onStatus(item);
           }
@@ -92,14 +155,7 @@ export async function watchJob(id: string, signal: AbortSignal, onStatus: (item:
       signal.throwIfAborted();
       if (!(error instanceof TypeError) && !(error instanceof DOMException && error.name === "TimeoutError")) throw error;
     }
-    if (attempt < 3) await new Promise<void>((resolve, reject) => {
-      const cancel = () => { clearTimeout(timer); reject(signal.reason); };
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", cancel);
-        resolve();
-      }, 250 * 2 ** attempt);
-      signal.addEventListener("abort", cancel, { once: true });
-    });
+    if (attempt < 5) await pause(1000 * 2 ** attempt, signal);
   }
   throw new AccountError(503);
 }

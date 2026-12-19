@@ -153,7 +153,8 @@ test("recover a gap from current state", async () => {
   await watchJob(job, signal, e => received.push(e.state), async path => {
     paths.push(path);
     return path.endsWith("/events") ? stream(record(3, "Running")) :
-      json({ id: job, sequence: 4, state: "Completed" });
+      json({ id: job, sequence: 4, state: "Completed", operation: "research", events: null, report: null,
+        cost: { state: "Settled", ceilingMicros: 100, spentMicros: 12 } });
   });
   assert.deepEqual(received, ["Completed"]);
   assert.equal(paths.length, 2);

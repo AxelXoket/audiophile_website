@@ -1,8 +1,9 @@
+import { validDate } from "./account.ts";
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./catalog.generated";
 
-type Context = components["schemas"]["Envelope"]["context"];
-type Page = operations["listProducts"]["parameters"]["query"] & { q?: string };
+export type Context = components["schemas"]["Envelope"]["context"];
+export type Page = operations["listProducts"]["parameters"]["query"] & { q?: string; lang: "en" | "tr" };
 type Envelope = components["schemas"]["Envelope"];
 
 export class CatalogError extends Error {
@@ -24,7 +25,7 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
     const values = params.getAll(key);
     check(values.length <= 16 && values.every(v => v.trim() && v.length <= (key === "after" ? 1024 : 100)), 400);
     if (["form", "brand", "driver", "enclosure"].includes(key)) {
-      page[key] = values;
+      page[key] = [...new Set(values.map(value => value.trim().toLowerCase()))].sort();
       continue;
     }
     check(values.length === 1, 400);
@@ -39,22 +40,67 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
       case "inStock": check(value === "true" || value === "false", 400); page.inStock = value === "true"; break;
       case "limit": case "maxTotal": case "maxWeight":
         check(/^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)), 400);
-        if (key === "limit") check(Number.isInteger(+value) && +value >= 1 && +value <= 50, 400);
+        if (key === "limit") check(/^\d+$/.test(value) && Number.isInteger(+value) && +value >= 1 && +value <= 50, 400);
         page[key] = Number(value);
         break;
       default: throw new CatalogError(400);
     }
   }
   check(page.market && page.shipTo && page.currency, 400);
-  return page as Page;
+  return ordered(page) as Page;
 }
 
-function productId(value: unknown) {
+function ordered<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) as T;
+}
+
+export function publicQuery(query: Page) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(ordered(query))) {
+    if (key === "lang" || value === undefined) continue;
+    for (const item of Array.isArray(value) ? value : [value]) params.append(key, String(item));
+  }
+  return params.toString();
+}
+
+export function productId(value: unknown) {
   check(typeof value === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,79}$/.test(value), 400);
   return value;
 }
 
-function products(rows: unknown, ids?: string[]) {
+function secureLink(value: unknown) {
+  if (typeof value !== "string" || !value.startsWith("https://") || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password;
+}
+
+function photoEntry(photo: NonNullable<components["schemas"]["Product"]["photo"]>, id: string) {
+  const original = photo.original;
+  check(original && typeof photo.url === "string" && photo.url.startsWith("/media/products/" + id + "/") &&
+    /^\/media\/products\/[a-z0-9-]+\/[a-f0-9]{64}\.jpg$/.test(photo.url) &&
+    secureLink(photo.source) && secureLink(photo.license) && typeof photo.credit === "string" && photo.credit.trim() &&
+    /^[a-f0-9]{64}$/.test(original.sha256) &&
+    [original.width, original.height, photo.width, photo.height].every(x => Number.isSafeInteger(x) && x > 0));
+  if (photo.kind === "original") {
+    check(photo.processing == null && photo.width === original.width && photo.height === original.height &&
+      photo.url.endsWith("/" + original.sha256 + ".jpg"));
+  } else {
+    const scale = Math.min(2, 4096 / Math.max(original.width, original.height),
+      Math.max(1920 / Math.max(original.width, original.height), 1080 / Math.min(original.width, original.height)));
+    check(!photo.url.endsWith("/" + original.sha256 + ".jpg") &&
+      Math.abs(original.width * scale - photo.width) <= 0.5 && Math.abs(original.height * scale - photo.height) <= 0.5);
+    check(photo.kind === "enhanced" && photo.processing === "soft-luma-v1" &&
+      (Math.min(original.width, original.height) < 1080 || Math.max(original.width, original.height) < 1920));
+  }
+}
+
+function liveLink(row: {source: string; license: string; url: string; expiresAt: string}, asOf: string) {
+  check(secureLink(row.url) && typeof row.source === "string" && row.source.trim() &&
+    typeof row.license === "string" && row.license.trim() && validDate(row.expiresAt) &&
+    Date.parse(row.expiresAt) > Date.parse(asOf));
+}
+
+function products(rows: unknown, envelope: Envelope, ids?: string[]) {
   check(Array.isArray(rows) && (!ids || rows.length === ids.length));
   const seen = new Set<string>();
   for (const [index, row] of rows.entries()) {
@@ -62,6 +108,30 @@ function products(rows: unknown, ids?: string[]) {
     check(typeof variant?.id === "string" && variant.id && !seen.has(variant.id) &&
       (!ids || ids[index] === variant.id) && typeof variant.brand === "string" && typeof variant.model === "string" &&
       (row.lowestTotal === null || (Number.isFinite(row.lowestTotal) && row.lowestTotal >= 0)));
+    const product: components["schemas"]["Product"] = row;
+    if (product.photo != null) photoEntry(product.photo, variant.id);
+    for (const text of product.editorial ?? []) {
+      liveLink(text, envelope.asOf);
+      check(text.variantId === variant.id && text.lang === envelope.context.lang &&
+        validDate(text.reviewedAt) && Date.parse(text.reviewedAt) <= Date.parse(envelope.asOf) &&
+        typeof text.body === "string" && text.body.trim() && /^[a-f0-9]{64}$/.test(text.digest));
+    }
+    for (const review of product.reviews ?? []) {
+      liveLink(review, envelope.asOf);
+      check(review.variantId === variant.id && validDate(review.observedAt) &&
+        Date.parse(review.observedAt) <= Date.parse(envelope.asOf));
+    }
+    for (const field of product.fields ?? []) {
+      check(Array.isArray(field.proofs) && field.proofs.length && field.value);
+      for (const proof of field.proofs) liveLink(proof, envelope.asOf);
+    }
+    if (product.compatibility) {
+      check(product.compatibility.variantId === variant.id && Array.isArray(product.compatibility.results));
+      for (const result of product.compatibility.results) {
+        check(typeof result.supported === "boolean" && result.proofs.length >= 2);
+        for (const proof of result.proofs) liveLink(proof, envelope.asOf);
+      }
+    }
     seen.add(variant.id);
   }
 }
@@ -74,8 +144,9 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
     fetch: request => send(request) });
 
   async function result<T extends Envelope & { data?: unknown }>(
-    pending: Promise<{ response: Response; data?: T }>, expected: Context) {
+    pending: Promise<{ response: Response; data?: T }>, expected: Context, signal: AbortSignal) {
     const { data, response } = await pending;
+    signal.throwIfAborted();
     check(response.status === 200, response.status);
     check(data && response.headers.get("content-type")?.split(";")[0] === "application/json");
     check(data.context?.market === expected.market && data.context.shipTo === expected.shipTo &&
@@ -83,7 +154,7 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       (data.context.sourceCurrency ?? expected.currency) === (expected.sourceCurrency ?? expected.currency));
     check(typeof data.synthetic === "boolean" && Number.isSafeInteger(data.publicationVersion) &&
       data.publicationVersion > 0 && Number.isSafeInteger(data.rightsVersion) && data.rightsVersion > 0 &&
-      typeof data.asOf === "string" && Number.isFinite(Date.parse(data.asOf)) &&
+      typeof data.asOf === "string" && validDate(data.asOf) &&
       (data.nextCursor == null || (typeof data.nextCursor === "string" && data.nextCursor.length > 0 &&
       data.nextCursor.length <= 1024)) && data.data != null);
     return data;
@@ -100,9 +171,9 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       const request = query.q
         ? client.GET("/search", { ...options(signal), params: { query: { ...query, q: query.q } } })
         : client.GET("/products", { ...options(signal), params: { query } });
-      const page = await result(request, base(query));
+      const page = await result(request, base(query), signal);
       signal.throwIfAborted();
-      products(page.data);
+      products(page.data, page);
       check(!query.after || page.nextCursor !== query.after);
       return page;
     },
@@ -110,35 +181,56 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       check(ids.length >= 2 && ids.length <= 5 && new Set(ids).size === ids.length, 422);
       const query = base(context);
       const page = await result(client.POST("/comparisons", { ...options(signal),
-        params: { query }, body: { ids: ids.map(productId) } }), query);
-      products(page.data, ids);
+        params: { query }, body: { ids: ids.map(productId) } }), query, signal);
+      products(page.data, page, ids);
       return page;
     },
     async product(context: Context, id: string, signal: AbortSignal) {
       const query = base(context);
       const page = await result(client.GET("/products/{id}", { ...options(signal),
-        params: { query, path: { id: productId(id) } } }), query);
-      products([page.data], [id]);
+        params: { query, path: { id: productId(id) } } }), query, signal);
+      products([page.data], page, [id]);
       return page;
     },
-    async filters(context: Context, signal: AbortSignal) {
-      const query = base(context);
-      const page = await result(client.GET("/filters", { ...options(signal), params: { query } }), query);
+    async filters(context: Page, signal: AbortSignal) {
+      const { brand, form, driver, enclosure, maxWeight, maxTotal, inStock, sort } = context;
+      const query = ordered({ ...base(context), brand, form, driver, enclosure, maxWeight, maxTotal, inStock, sort });
+      const page = await result(client.GET("/filters", { ...options(signal), params: { query } }), query, signal);
       check([page.data?.brands, page.data?.forms].every(x => Array.isArray(x) && x.every(v => typeof v === "string")));
       return page;
     },
     async measurements(context: Context, id: string, signal: AbortSignal) {
       const query = base(context);
       const page = await result(client.GET("/products/{id}/measurements", { ...options(signal),
-        params: { query, path: { id: productId(id) } } }), query);
+        params: { query, path: { id: productId(id) } } }), query, signal);
       check(Array.isArray(page.data));
+      for (const field of page.data) {
+        const curve = field?.value?.curve;
+        check(curve && ["frequency-response", "isolation", "distortion"].includes(field.value.kind) &&
+          field.value.unit === (field.value.kind === "distortion" ? "%" : "dB") &&
+          [field.value.revision, curve.method, curve.methodVersion, curve.rig, curve.calibration,
+            curve.software, curve.fit, curve.baseline].every(v => typeof v === "string" && v.trim()) &&
+          ["left", "right", "mean"].includes(curve.channel) &&
+          (curve.uncertainty === null || Number.isFinite(curve.uncertainty) && curve.uncertainty >= 0) &&
+          Array.isArray(curve.points) && curve.points.length >= 2 && curve.points.length <= 4096 &&
+          Array.isArray(field.proofs) && field.proofs.length && Array.isArray(field.incompatibleWith));
+        let previous = 0;
+        for (const point of curve.points) {
+          check(Number.isFinite(point?.hz) && point.hz > previous && point.hz <= 200000 &&
+            Number.isFinite(point.value) && Math.abs(point.value) <= 300);
+          previous = point.hz;
+        }
+        for (const proof of field.proofs)
+          check(secureLink(proof.url) && proof.source && proof.license && /^[a-f0-9]{64}$/.test(proof.digest) &&
+            Date.parse(proof.observedAt) < Date.parse(proof.expiresAt) && Date.parse(proof.expiresAt) > Date.parse(page.asOf));
+      }
       return page;
     },
     async prices(context: Context, id: string, history: boolean, signal: AbortSignal) {
       const path = history ? "/products/{id}/price-history" : "/products/{id}/offers";
-      const query = { ...base(context), sourceCurrency: context.sourceCurrency };
+      const query = { ...base(context), sourceCurrency: context.sourceCurrency === context.currency ? undefined : context.sourceCurrency };
       const page = await result(client.GET(path, { ...options(signal),
-        params: { query, path: { id: productId(id) } } }), query);
+        params: { query, path: { id: productId(id) } } }), query, signal);
       check(Array.isArray(page.data));
       const amount = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
       for (const offer of page.data) {
@@ -148,6 +240,23 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
           quote.destination.currency === (query.sourceCurrency ?? query.currency));
         check(amount(quote.price) && (quote.shipping === null || amount(quote.shipping)) &&
           (quote.tax === null || amount(quote.tax)) && typeof quote.deliveryConfirmed === "boolean");
+        if (offer.alertEligible) check(!history && !query.sourceCurrency && quote.stock != null && quote.stock > 0 && offer.total !== null);
+        if (offer.estimate != null) {
+          const { rate, currency, price, total } = offer.estimate;
+          check(query.sourceCurrency && currency === query.currency && offer.alertEligible === false);
+          if (rate === null) check(price === null && total === null);
+          else {
+            const at = history ? quote.observedAt : page.asOf;
+            check(rate?.fromCurrency === query.sourceCurrency && rate.toCurrency === currency &&
+              rate.source && Number.isSafeInteger(rate.grantVersion) && rate.grantVersion > 0 &&
+              Number.isInteger(rate.digits) && rate.digits >= 0 && rate.digits <= 4 &&
+              /^[a-f0-9]{64}$/.test(rate.digest) && [at,rate.publishedAt,rate.validUntil,rate.expiresAt].every(validDate) &&
+              Date.parse(rate.publishedAt) <= Date.parse(at) && Date.parse(at) < Date.parse(rate.validUntil) &&
+              Date.parse(page.asOf) < Date.parse(rate.expiresAt) && secureLink(rate.url) &&
+              amount(rate.multiplier) && rate.multiplier > 0 && rate.multiplier <= 1000000 && amount(price) &&
+              (offer.total === null ? total === null : amount(total)));
+          }
+        }
         if (!quote.deliveryConfirmed || quote.shipping === null || quote.tax === null) check(offer.total === null);
         else {
           const sum = quote.price + quote.shipping + quote.tax;

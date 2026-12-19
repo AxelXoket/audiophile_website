@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { createAccount, premiumVisible } from "../app/account.ts";
 
 const headers = { "Cache-Control": "private, no-store" };
-const ok = data => Response.json(data, { headers });
+const ok = data => Response.json(data, {
+  headers: data?.csrfToken ? { ...headers, "X-Session-Scope": "A".repeat(64) } : headers
+});
 const status = code => new Response(null, { status: code, headers });
 const base = "/api/v1";
 const time = Date.parse("2026-12-05T00:00:00Z");

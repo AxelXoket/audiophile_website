@@ -22,6 +22,19 @@ public sealed class AccountSession(NpgsqlDataSource data, IAntiforgery antiforge
         if (http.User.FindFirstValue(ClaimTypes.NameIdentifier) is not { } token)
             return Results.Problem(statusCode: 401);
 
+        // A session tag detects a cookie change between reads without exposing the session identifier.
+        const string header = "X-Session-Scope";
+        var supplied = http.Request.Headers[header];
+        bool bind = HttpMethods.IsGet(http.Request.Method) && http.Request.Path == "/api/v1/me";
+        string? tag = null;
+        if (bind || supplied.Count != 0)
+        {
+            var access = http.RequestServices.GetRequiredService<AccessSecurity>();
+            tag = Convert.ToHexString(access.Index("web-scope", token));
+            if (supplied.Count != 0 && (supplied.Count != 1 || supplied[0] != tag))
+                return Results.Problem(statusCode: 401);
+        }
+
         TokenHash = Digest(token);
         await using var connection = await data.OpenConnectionAsync(cancel);
         await using var tx = await connection.BeginTransactionAsync(cancel);
@@ -38,6 +51,7 @@ public sealed class AccountSession(NpgsqlDataSource data, IAntiforgery antiforge
             (!http.Request.Headers.ContainsKey("X-CSRF-Token") || !await antiforgery.IsRequestValidAsync(http)))
             return Results.Problem(statusCode: 403);
 
+        if (bind) http.Response.Headers[header] = tag;
         Connection = connection;
         Premium = premium;
         var result = await next(context);

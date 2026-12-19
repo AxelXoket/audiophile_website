@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.15.2
+  version: 1.16.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -23,6 +23,7 @@ paths:
                 properties:
                   csrfToken: { type: string }
                   google: { type: boolean }
+                  challengeSiteKey: { type: string, minLength: 1, description: Public key for a Google sign-in challenge when configured. }
   /auth/register:
     post:
       operationId: requestEmailVerification
@@ -174,6 +175,7 @@ paths:
               required: [__RequestVerificationToken]
               properties:
                 __RequestVerificationToken: { type: string }
+                web: { type: boolean, description: Return to the account document when the web gateway is enabled. }
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
           application/json:
@@ -183,7 +185,7 @@ paths:
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
       responses:
-        '302': { description: Continue to Google. }
+        '302': { description: Continue to Google or return to the web account form for human verification. }
         '403': { $ref: '#/components/responses/Challenge' }
         '429': { $ref: '#/components/responses/Limited' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -213,7 +215,7 @@ paths:
         - { in: query, name: code, schema: { type: string } }
         - { in: query, name: error, schema: { type: string } }
       responses:
-        '302': { description: Set the session cookie and return to /api/v1/me. }
+        '302': { description: "Return to /api/v1/me or /account#signed-in after sign-in. A web factor challenge returns to /account?factor=required before a session is issued." }
         '202': { $ref: '#/components/responses/SecondFactor' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { description: Google sign-in is disabled. The callback has no handler and returns an empty body. }
@@ -345,7 +347,11 @@ paths:
       operationId: readMembership
       responses:
         '200':
-          description: Private account data.
+          description: Private account data. Send the optional session tag on subsequent private requests to reject changed cookies.
+          headers:
+            X-Session-Scope:
+              required: true
+              schema: { type: string, pattern: '^[0-9A-F]{64}$' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Membership' }

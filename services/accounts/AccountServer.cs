@@ -113,7 +113,8 @@ public static class AccountServer
         context.HandleResponse();
         var result = await AccessEndpoints.Begin(context.HttpContext,
             SHA256.HashData(Encoding.UTF8.GetBytes(Issuer + "/" + subject)), null,
-            context.Properties.Items.ContainsKey("remember"), started);
+            context.Properties.Items.ContainsKey("remember"), started,
+            context.Properties.Items.ContainsKey("web"));
         await result.ExecuteAsync(context.HttpContext);
     }
 

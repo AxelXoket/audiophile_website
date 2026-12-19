@@ -70,7 +70,7 @@ C# and .NET 10, ASP.NET Core, and PostgreSQL 18.7. The public and account APIs h
 | [publication](services/publication/README.md) | Variant, price, sequence, and source-rights checks |
 | [public-api](services/public-api/README.md) | Catalog, offers, and comparisons |
 | [accounts](services/accounts/README.md) | Sessions, personal collections, and membership access |
-| [web](services/web/README.md) | Server-rendered catalog and same-origin account flows |
+| [web](services/web/README.md) | Server-rendered product comparisons, account controls, research and alerts on one origin |
 | [intelligence](services/intelligence/README.md) | Research jobs, status events, reservations, and settlement |
 | [worker](worker/README.md) | Discovery, collection, publication, and public API processes |
 | [tests](tests/Program.cs) | Service behavior checks and integration tests |

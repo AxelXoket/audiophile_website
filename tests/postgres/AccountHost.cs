@@ -94,7 +94,22 @@ internal sealed class AccountHost : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
         var redirect = challenge.Headers.Location!;
         Assert.Equal("accounts.google.com", redirect.Host);
-        var query = QueryHelpers.ParseQuery(redirect.Query);
+        return LocalCallback(redirect.Query, subject, fault);
+    }
+
+    // The web fixture switches only its own authorization URL after seeding test sessions.
+    public Action PrepareBrowserLogin(string subject)
+    {
+        const string route = "/test-authorization";
+        app.MapGet(route, (Microsoft.AspNetCore.Http.HttpContext context) =>
+            Microsoft.AspNetCore.Http.Results.Redirect(LocalCallback(context.Request.QueryString.Value!, subject, "")));
+        return () => app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
+            .Get("Google").Configuration!.AuthorizationEndpoint = new Uri(origin, route).AbsoluteUri;
+    }
+
+    private string LocalCallback(string search, string subject, string fault)
+    {
+        var query = QueryHelpers.ParseQuery(search);
         Assert.Equal("code", query["response_type"].ToString());
         Assert.Equal("openid", query["scope"].ToString());
         Assert.Equal("S256", query["code_challenge_method"].ToString());

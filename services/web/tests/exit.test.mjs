@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createAccount } from "../app/account.ts";
+import { actions } from "../app/actions.ts";
+
+for (const expired of [true,false]) test("exit stays bound to the displayed account, expired=" + expired, async () => {
+  const headers = { "Cache-Control": "private, no-store" };
+  let state, changed = false;
+  const writes = [];
+  const send = async (path, init) => {
+    const status = code => new Response(null, { status: code, headers });
+    if (path === "/api/v1/me") return expired && changed ? status(401) :
+      Response.json({ plan: "free", csrfToken: changed ? "new" : "first" }, {headers: { ...headers, "X-Session-Scope": (changed ? "B" : "A").repeat(64) }});
+    if (path === "/api/v1/logout") {
+      writes.push(new Headers(init.headers).get("X-CSRF-Token"));
+      return status(expired ? 401 : writes.at(-1) === "first" ? 403 : 204);
+    }
+    return Response.json(path === "/api/v1/collection" ? [{variantId:"item", available:true}] : {}, {headers});
+  };
+  const controller = createAccount(send, next => state = next);
+  await controller.refresh();
+  assert.equal(state.collection.length, 1);
+  changed = true;
+  try {
+    await actions(controller.session()).leave("current");
+  } catch (error) {
+    assert.ok([401,403].includes(error.status));
+  }
+  assert.deepEqual(state, { kind: "signed-out" });
+  assert.deepEqual(writes, ["first"]);
+});

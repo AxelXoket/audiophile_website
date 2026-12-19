@@ -71,7 +71,7 @@ public sealed partial class CatalogTests
                 Content = JsonContent.Create(new
                 {
                     success = response != "invalid", hostname = response == "host" ? "bad.invalid" : "127.0.0.1",
-                    action = response switch { "action" => "login", "google" => "google", _ => "register" },
+                    action = response switch { "action" or "action-factor" => "login", "google" or "google-factor" => "google", _ => "register" },
                     challenge_ts = Clock.Now.AddSeconds(response == "old" ? -300 : 0)
                 })
             };

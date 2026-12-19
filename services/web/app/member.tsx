@@ -1,33 +1,51 @@
 import { useEffect, useRef, useState } from "react";
+import { usedChallenge } from "./challenge";
 import { SignIn } from "./sign-in";
-import { signOut } from "./access";
+import { actions, type RetryMemory } from "./actions";
+import { AccountTools } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
 
 export default function Member() {
   const [view, setView] = useState<Panel>({ kind: "loading" });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reserved, setReserved] = useState(false);
+  const [generation, advance] = useState(0);
   const active = useRef<ReturnType<typeof createAccount> | null>(null);
-  const lifetime = useRef<AbortController | null>(null);
+  const retry = useRef<RetryMemory>({});
+  const [tools, setTools] = useState<ReturnType<typeof actions> | null>(null);
 
   useEffect(() => {
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("account-change");
     const reset = () => {
-      lifetime.current?.abort();
-      lifetime.current = new AbortController();
       active.current?.clear();
       active.current = null;
       setNotice("");
       setBusy(false);
       if (document.visibilityState === "hidden") return;
+      if (usedChallenge()) return window.location.replace("/account");
       const current = createAccount(fetch, state => {
-        if (active.current === current) setView(state);
+        if (active.current !== current) return;
+        setReserved(false);
+        advance(n => n + 1);
+        if (state.kind === "signed-out") retry.current = {};
+        if (state.kind === "member") {
+          if (window.location.hash === "#signed-in") {
+            history.replaceState(history.state, "", "/account");
+            channel?.postMessage("refresh");
+          }
+          const session = current.session();
+          const premium = premiumVisible(state, Date.now());
+          if (retry.current.saved?.tag !== session.scopeTag || (state.period && !premium))
+            retry.current = {};
+          setTools(actions(session, setReserved, premium ? retry.current : undefined));
+        } else setTools(null);
+        setView(state);
       });
       active.current = current;
       void current.refresh();
     };
     const leave = () => {
-      lifetime.current?.abort();
       active.current?.clear();
       active.current = null;
       setNotice("");
@@ -41,7 +59,6 @@ export default function Member() {
     reset();
     return () => {
       channel?.close();
-      lifetime.current?.abort();
       document.removeEventListener("visibilitychange", reset);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", resume);
@@ -56,7 +73,7 @@ export default function Member() {
     if (!end) return;
     const remaining = Date.parse(end) - Date.now();
     if (!(remaining > 0)) return;
-    const timer = setTimeout(() => void active.current?.refresh(), Math.min(remaining, 2147483647));
+    const timer = setTimeout(() => void active.current?.refresh(true), Math.min(remaining, 2147483647));
     return () => clearTimeout(timer);
   }, [view]);
 
@@ -93,33 +110,32 @@ export default function Member() {
   return <>
     <h1>Account</h1>
     <output>{view.kind}</output>
-    {view.kind === "signed-out" && <SignIn refresh={() => void active.current?.refresh()} />}
+    {view.kind === "signed-out" && <SignIn />}
     {view.kind === "member" && <>
-      <button disabled={busy} onClick={() => void run(async current => {
-        await signOut(fetch, lifetime.current!.signal);
-        if (active.current === current) current.clear("signed-out");
-      })}>Sign out</button>
+      <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>Sign out</button>
       <p>{view.period ? (premiumVisible(view, Date.now()) ? "Premium" : "Free") : "Membership unavailable"}</p>
       <p>{view.sales === "closed" ? "Sales closed" : "Sales unavailable"}</p>
       <form onSubmit={event => {
         event.preventDefault();
+        if (reserved) return;
         const id = new FormData(event.currentTarget).get("variant");
         if (typeof id === "string") void run(c => c.setCollected(id, true));
       }}>
         <label>Variant ID <input required name="variant" /></label>
-        <button disabled={busy}>Save to collection</button>
+        <button disabled={busy || reserved}>Save to collection</button>
       </form>
       {view.collection === null ? <p>Collection unavailable</p> :
         <ul>{view.collection.map(item => <li key={item.variantId}>
-          {item.variantId} <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>Remove</button>
+          {item.variantId} <button disabled={busy || reserved} onClick={() => void run(c => c.setCollected(item.variantId, false))}>Remove</button>
         </li>)}</ul>}
-      {view.save !== null && <button disabled={busy} onClick={() => void run(c => c.setHistory(!view.save))}>
+      {view.save !== null && <button disabled={busy || reserved} onClick={() => void run(c => c.setHistory(!view.save))}>
         {view.save ? "Stop saving new chats" : "Save new chats"}
       </button>}
       {(["profile", "collection", "watches", "requests"] as const).map(section =>
-        <button key={section} disabled={busy} onClick={() => void download(section)}>Export {section}</button>)}
+        <button key={section} disabled={busy || reserved} onClick={() => void download(section)}>Export {section}</button>)}
+      {tools && <AccountTools key={generation} api={tools} premium={premiumVisible(view, Date.now())} />}
     </>}
-    <button disabled={busy} onClick={() => void run(c => c.refresh())}>Refresh</button>
+    <button disabled={busy || reserved} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.replace("/account")) : c.refresh())}>Refresh</button>
     <p role="status">{notice}</p>
   </>;
 }

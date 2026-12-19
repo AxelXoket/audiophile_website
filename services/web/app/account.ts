@@ -20,15 +20,24 @@ export type Panel =
 
 export class AccountError extends Error {
   readonly status: number;
-  constructor(status: number) {
+  readonly retryAfter?: number;
+  constructor(status: number, retryAfter?: string | null) {
     super("Account request did not complete");
     this.status = status;
+    if (status === 429 && retryAfter && /^[1-9]\d{0,8}$/.test(retryAfter)) this.retryAfter = Number(retryAfter);
   }
 }
 
-function object(value: unknown): value is Record<string, unknown> {
+export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+export function check(ok: unknown, status = 502): asserts ok {
+  if (!ok) throw new AccountError(status);
+}
+
+export const integer = (x: unknown, min = 0) => typeof x === "number" && Number.isSafeInteger(x) && x >= min;
+export const unique = (values: unknown[]) => new Set(values).size === values.length;
 
 function account(value: unknown): Account | null {
   if (!object(value) || (value.plan !== "free" && value.plan !== "premium")
@@ -49,7 +58,7 @@ function collection(value: unknown): Item[] | null {
   return items;
 }
 
-function validDate(text: string): boolean {
+export function validDate(text: string): boolean {
   if (!/^(?!0000)\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(text)) return false;
   // Date.parse can roll an invalid day into the following month.
   const clock = Date.parse(text);
@@ -69,34 +78,35 @@ function period(value: unknown, plan: Account["plan"]): Period | null {
   return { plan, state, cadence, paidUntil };
 }
 
-function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
+export function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
   return object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
-function member(value: unknown, allowed: string[]): value is string {
+export function member(value: unknown, allowed: readonly string[]): value is string {
   return typeof value === "string" && allowed.includes(value);
 }
 
-function identifier(value: unknown) {
+export function identifier(value: unknown) {
   return typeof value === "string" && value.length > 0 && [...value].length <= 128;
 }
 
-function uuid(value: unknown) {
+export function uuid(value: unknown) {
   return typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 }
 
-function destination(value: unknown) {
+export function destination(value: unknown) {
   return exact(value, ["market", "shipTo", "currency"]) &&
     typeof value.market === "string" && /^[A-Z]{2}$/.test(value.market) &&
     typeof value.shipTo === "string" && /^[A-Z]{2}$/.test(value.shipTo) &&
     typeof value.currency === "string" && /^[A-Z]{3}$/.test(value.currency);
 }
 
-function watch(value: unknown): boolean {
+export const watchTopics = ["price", "restock", "alternative", "launch", "update", "issue", "firmware", "promotion-start", "promotion-end"] as const;
+
+export function watch(value: unknown): boolean {
   if (!exact(value, ["id", "topic", "variantId", "seller", "alternative", "maximum", "destination"]) ||
       !uuid(value.id) || !identifier(value.variantId) || !destination(value.destination) ||
-      !member(value.topic, ["price", "restock", "alternative", "launch", "update", "issue",
-        "firmware", "promotion-start", "promotion-end"])) return false;
+      !member(value.topic, watchTopics)) return false;
   const { seller, alternative, maximum, topic } = value;
   if (seller !== null && (typeof seller !== "string" || !/^[a-zA-Z0-9_.-]{1,128}$/.test(seller))) return false;
   if (topic === "alternative" ? !identifier(alternative) : alternative !== null) return false;
@@ -107,9 +117,16 @@ function watch(value: unknown): boolean {
 
 const listeningContexts = ["unspecified", "commute", "studio", "office", "home", "exercise", "glasses",
   "foam-tips", "silicone-tips", "stock-pads", "replacement-pads", "long-term"];
-const listeningFields = ["bass", "vocals", "treble", "soundstage", "comfort", "isolation", "leakage", "fit"];
+export const preferenceOptions = {
+  form: ["in-ear", "over-ear", "on-ear", "wireless-in-ear"],
+  driver: ["planar", "dynamic", "armature", "electrostatic", "hybrid"],
+  enclosure: ["open", "closed", "semi-open"],
+  bass: listeningContexts, vocals: listeningContexts, treble: listeningContexts, soundstage: listeningContexts,
+  comfort: listeningContexts, isolation: listeningContexts, leakage: listeningContexts, fit: listeningContexts,
+  weight: []
+} satisfies Record<Schema["ListeningPreference"]["field"], string[]>;
 
-function preference(row: unknown): boolean {
+export function preference(row: unknown): boolean {
   if (!object(row) || !Object.keys(row).every(key => ["field", "importance", "value", "maximumGrams"].includes(key))) {
     return false;
   }
@@ -121,11 +138,8 @@ function preference(row: unknown): boolean {
       typeof maximumGrams === "number" && maximumGrams > 0 && maximumGrams <= 5000);
   }
   if (maximumGrams != null) return false;
-  const values = field === "form" ? ["in-ear", "over-ear", "on-ear", "wireless-in-ear"] :
-    field === "driver" ? ["planar", "dynamic", "armature", "electrostatic", "hybrid"] :
-    field === "enclosure" ? ["open", "closed", "semi-open"] :
-    member(field, listeningFields) ? listeningContexts : null;
-  return values !== null && (ignore ? value == null : member(value, values));
+  if (typeof field !== "string" || !Object.hasOwn(preferenceOptions, field)) return false;
+  return ignore ? value == null : member(value, preferenceOptions[field as keyof typeof preferenceOptions]);
 }
 
 function distinct(values: unknown, valid: (value: unknown) => boolean): boolean {
@@ -210,43 +224,58 @@ async function json(response: Response): Promise<unknown> {
 export function createAccount(send: typeof fetch, render: (view: Panel) => void) {
   let scope = new AbortController();
   let token = "";
+  let binding = "";
   let writing = false;
+  let reserved = false;
   const cursors = new Map<Section, { after: string; seen: Set<string> }>();
 
   function clear(kind: "loading" | "signed-out" | "unavailable" = "loading") {
     scope.abort();
     scope = new AbortController();
     cursors.clear();
+    historyPages.clear();
     token = "";
-    writing = false;
+    binding = "";
+    writing = reserved = false;
     render({ kind });
   }
 
-  async function request(signal: AbortSignal, path: string, method = "GET", body?: object) {
+  async function request(signal: AbortSignal, path: string, method = "GET", body?: object, key?: string) {
+    signal.throwIfAborted();
     const headers = new Headers({ Accept: "application/json" });
+    if (key) headers.set("Idempotency-Key", key);
     if (body) headers.set("Content-Type", "application/json");
     if (method !== "GET") headers.set("X-CSRF-Token", token);
-    const response = await send(path, { method, signal, headers, credentials: "same-origin",
+    if (binding) headers.set("X-Session-Scope", binding);
+    const response = await send(path, { method, signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), headers, credentials: "same-origin",
       mode: "same-origin", redirect: "error", cache: "no-store", body: body && JSON.stringify(body) });
     signal.throwIfAborted();
     if (response.status === 401) {
       clear("signed-out");
       throw new AccountError(401);
     }
-    if (!response.ok) throw new AccountError(response.status);
+    if (!response.ok) throw new AccountError(response.status, response.headers.get("retry-after"));
     privateResponse(response);
     return response;
   }
 
   async function read(signal: AbortSignal, path: ReadPath) {
     try {
-      return await json(await request(signal, path));
+      const response = await request(signal, path);
+      if (path === "/api/v1/me") {
+        const tag = response.headers.get("X-Session-Scope");
+        if (!tag || !/^[A-F0-9]{64}$/.test(tag)) return null;
+        signal.throwIfAborted();
+        binding = tag;
+      }
+      return await json(response);
     } catch {
       return null;
     }
   }
 
-  async function refresh() {
+  async function refresh(force = false) {
+    if (reserved && !force) return false;
     clear();
     const { signal } = scope;
     const session = account(await read(signal, "/api/v1/me"));
@@ -255,12 +284,12 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
       clear("unavailable");
       return false;
     }
+    token = session.csrfToken;
     const [status, items, sales, preference] = await Promise.all([
       read(signal, "/api/v1/membership"), read(signal, "/api/v1/collection"),
       read(signal, "/api/v1/membership/sales"), read(signal, "/api/v1/preferences/chat-history")
     ]);
     if (signal.aborted) return false;
-    token = session.csrfToken;
     render({
       kind: "member", period: period(status, session.plan), collection: collection(items),
       sales: object(sales) && sales.available === false && Array.isArray(sales.prices) &&
@@ -271,7 +300,7 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
   }
 
   async function write(path: string, method: "DELETE" | "PUT", body?: { save: boolean }) {
-    if (!token || writing) return false;
+    if (!token || writing || reserved) return false;
     writing = true;
     const { signal } = scope;
     try {
@@ -296,11 +325,13 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
     return write("/api/v1/collection/" + encodeURIComponent(id), saved ? "PUT" : "DELETE");
   }
 
-  async function exportPage(section: Section) {
+  const historyPages = new Map<Section, { after: string; seen: Set<string> }>();
+  async function exportPage(section: Section, listing = false) {
     if (!token) throw new AccountError(401);
     if (writing) throw new AccountError(429);
     const { signal } = scope;
-    const cursor = cursors.get(section);
+    const pages = listing ? historyPages : cursors;
+    const cursor = pages.get(section);
     const seen = cursor?.seen ?? new Set<string>();
     writing = true;
     try {
@@ -322,13 +353,13 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
           (section !== "collection" && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(next)))) {
         throw new AccountError(503);
       }
-      if (next === null) cursors.delete(section);
-      else cursors.set(section, { after: next, seen: seen.add(next) });
+      if (next === null) pages.delete(section);
+      else pages.set(section, { after: next, seen: seen.add(next) });
       return { file, more: next !== null };
     } catch (error) {
       if (signal.aborted && !(error instanceof AccountError && error.status === 401)) signal.throwIfAborted();
       if (error instanceof AccountError) {
-        if (error.status === 409) cursors.delete(section);
+        if (error.status === 409) pages.delete(section);
         if (error.status === 403) clear("signed-out");
         throw error;
       }
@@ -338,6 +369,41 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
     }
   }
 
-  return { refresh, clear, setCollected, exportPage,
+  // Capture a single login. Stale closures must never borrow a newer CSRF token.
+  function session() {
+    if (!token) throw new AccountError(401);
+    const { signal } = scope;
+    return {
+      signal,
+      scopeTag: binding,
+      send: ((input, init) => {
+        signal.throwIfAborted();
+        const headers = new Headers(init?.headers);
+        if (binding) headers.set("X-Session-Scope", binding);
+        return send(input, { ...init, headers });
+      }) satisfies typeof fetch,
+      request: (path: string, method = "GET", body?: object, key?: string) =>
+        request(signal, path, method, body, key),
+      reserve(value: boolean) {
+        if (signal.aborted) return;
+        if (value && (writing || reserved)) throw new AccountError(409);
+        reserved = value;
+      },
+      recheck: () => signal.aborted ? Promise.resolve(false) : refresh(true),
+      end: () => { if (!signal.aborted) clear("signed-out"); },
+      history: async (restart: boolean) => {
+        signal.throwIfAborted();
+        if (restart) historyPages.clear();
+        const { file, more } = await exportPage("requests", true);
+        const { items } = await file.text().then(JSON.parse);
+        signal.throwIfAborted();
+        return { more, items: items.map(({ id, operation, createdAt }: {
+          id: string; operation: string; createdAt: string
+        }) => ({ id, operation, createdAt })) as { id: string; operation: string; createdAt: string }[] };
+      }
+    };
+  }
+
+  return { refresh, clear, setCollected, exportPage, session,
     setHistory: (save: boolean) => write("/api/v1/preferences/chat-history", "PUT", { save }) };
 }

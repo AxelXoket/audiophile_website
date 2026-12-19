@@ -8,14 +8,14 @@ The account service accepts browser requests. Only public catalog queries and do
 
 ## Features
 
-- Browse or search by language, market, delivery country and currency. Keep the next cursor tied to its original query.
-- Register with an email code. Sign in with a username or email address, an optional persistent session and a second factor when required.
-- Read membership and sales availability, update a collection, change chat retention and download one verified account export page at a time.
-- Use the typed catalog client for detail, measurement, offer, price history and comparison requests. The research reader resumes a single existing job by event ID and retrieves the current status on HTTP 410.
+- Browse and filter the catalog by language, market, delivery country and currency. Each cursor belongs to one query. Open a product for source links, measurements, offers and price history. Compare two to five variants with an explicit replacement at capacity.
+- Register by email or sign in with Google when configured. Handle a verification challenge, confirm an authenticator, view recovery codes, inspect sessions and sign out of one or all sessions.
+- Maintain a collection with either membership plan, choose whether to save new chats, delete a request or account and download one validated export page at a time.
+- Inspect Premium allowances and existing research. Submit, cancel or renew a request, check its cost separately, review choices and missing evidence, manage watches and acknowledge notifications.
 
 ## Architecture
 
-The [account contract](../../contracts/accounts-api.yaml) and [catalog contract](../../contracts/public-api.yaml) supply the generated types. Document loaders use a fixed HTTPS origin. The browser reads private data after hydration. Identity, export and research streams stay on the account service. Missing API paths never return a document.
+The [account contract](../../contracts/accounts-api.yaml) and [catalog contract](../../contracts/public-api.yaml) supply the generated types. Document loaders use a fixed HTTPS origin. The browser reads private data after hydration. Identity, export and research streams stay on the account service. The account panel requires a valid session tag from `GET /api/v1/me` before requesting any other private section. Deploy the matching account service first. The same job validator checks a direct read and the saved snapshot used for stream recovery. Missing API paths never return a document.
 
 ## Quick Start
 
@@ -37,11 +37,13 @@ $env:PORT = "3100"
 
 In the account service process set `ACCOUNT_ORIGIN` to the same HTTPS origin, `WEB_RENDERER` to `http://127.0.0.1:3100` and `WEB_CATALOG` to the separate [catalog reader](../../worker/README.md) HTTP origin on 127.0.0.1. Keep both internal listeners private. Restart the account process after configuration changes.
 
-Open `/account`, `/en`, `/tr` or `/en/catalog?market=DE&shipTo=FR&currency=EUR` on the HTTPS origin. Add `&q=ananda` for model search. A new context requires a fresh cursor.
+Open `/account`, `/en`, `/tr` or `/en/catalog?market=DE&shipTo=FR&currency=EUR` on the HTTPS origin. Add `&q=ananda` for model search. A new context requires a fresh cursor. Try `/en/products/ananda-stealth?market=DE&shipTo=FR&currency=EUR` or `/en/compare?market=DE&shipTo=FR&currency=EUR&id=ananda-stealth&id=s12-pro` with the demo.
 
 ## Privacy and Security
 
-The gateway discards incoming identity headers on public reads and accepts only known routes. It disables upstream redirects and cookie storage. HTML uses a new script nonce on each request. Private responses and catalog documents use `private, no-store`. No credentials are written to browser storage. The account service issues the session cookie. A 30-day session never saves the password. A challenge pauses sign-in. No verification service or checkout runs in the test fixture.
+The gateway discards incoming identity headers on public reads and accepts only known routes. It disables upstream redirects and cookie storage. HTML uses a new script nonce on each request. Private responses and catalog documents use `private, no-store`. No credentials are written to browser storage. The account service issues the session cookie. A 30-day session never saves the password. A challenge pauses sign-in. The web form requests the verification widget only on demand and leaves that document before loading private content. See the [account flow](../accounts/README.md#request-flow) for the Google return paths and session binding.
+
+Only public comparison IDs and a random tab identifier use session storage. A hidden account page clears its displayed data and aborts private reads. A pending paid request can survive this reset in page memory. The client offers a manual retry with the same payload and key only after checking the same session and Premium access. A reload loses the pending request. Check the library before submitting again. The event reader resumes by event ID, retries interrupted reads with bounded backoff and requests a snapshot after HTTP 410. Reconnecting never submits paid work.
 
 ## Repository Layout
 
@@ -51,7 +53,7 @@ The gateway discards incoming identity headers on public reads and accepts only 
 
 ## Verification
 
-Build and run the web tests first. For the optional test use the repository's [PostgreSQL test prerequisites](../../README.md#verification), a compatible local Chromium executable and the project runtime. From the repository root on Windows run the following commands. The web test build includes an extra xUnit case. Build without that property for the standard suite.
+Build and run the web tests first. For the optional test use the repository's [PostgreSQL test prerequisites](../../README.md#verification), the [reviewed original JPEG](../ingestion/README.md#product-photos), a compatible local Chromium executable and the project runtime. From the repository root on Windows run the following commands. The web test build includes an extra xUnit case. Build without that property for the standard suite.
 
 ```powershell
 $env:WEB_TEST_BROWSER = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -60,8 +62,8 @@ dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -class Catalog.Te
 dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -method Catalog.Tests.CatalogTests.ProductionWebUsesTheSameHttpsOrigin -showLiveOutput
 ```
 
-The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. It checks export files, session separation, a 30-day cookie and the read-only recovery path for a stale research event.
+The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. The browser uses a local challenge response. Checks include two visible pages, a Google callback interrupted by a reload, a 30-day cookie, session changes, four export types, product and comparison documents, JPEG bytes and attribution, watch delivery, history removal and account deletion. A simulated visibility change occurs between a lost receipt and a manual retry. The test checks the repeated request key, response statuses and database reservation count. The output lists request methods, route templates and statuses without private identifiers.
 
 ## Known Limitations
 
-The controls exercise the connections without visual styling. The live Google redirect, interactive CAPTCHA, checkout, report views and charts are outside this build. The catalog and event clients expose more operations than the document routes currently display. Use a trusted local environment for the integration test.
+The controls exercise the connections without visual styling. Google, email and human verification use local substitutes in tests. Live provider configuration needs separate verification. Sales remain closed. The web client exposes report summaries and raw measurement values. Charts and visual layout are outside this build. Use a trusted local environment for the integration test.

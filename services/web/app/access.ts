@@ -6,7 +6,7 @@ type Operation = { [P in Action]: {
   path: P; body: paths[P]["post"]["requestBody"]["content"]["application/json"]
 } }[Action];
 
-function broadcast() {
+export function broadcast() {
   if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("account-change");
     channel.postMessage("refresh");
@@ -33,19 +33,31 @@ async function preflight(send: typeof fetch, path: "/auth/session" | "/api/v1/me
   return value.csrfToken as string;
 }
 
+export async function signInOptions(send: typeof fetch, signal: AbortSignal) {
+  const response = await privateFetch(send, "/auth/session", signal);
+  if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0] !== "application/json")
+    throw new AccountError(response.ok ? 503 : response.status);
+  const result = await response.json();
+  signal.throwIfAborted();
+  if (typeof result?.google !== "boolean" || typeof result.csrfToken !== "string" || !result.csrfToken.trim())
+    throw new AccountError(503);
+  const challengeSiteKey = typeof result.challengeSiteKey === "string" && result.challengeSiteKey.trim() || null;
+  return { google: result.google as boolean, csrfToken: result.csrfToken as string, challengeSiteKey };
+}
+
 // Never retry a credential submission or a one-time code implicitly.
-export async function authenticate(send: typeof fetch, action: Operation, signal: AbortSignal) {
+export async function authenticate(send: typeof fetch, action: Operation, signal: AbortSignal, navigate = false) {
   const token = await preflight(send, "/auth/session", signal);
   const res = await privateFetch(send, action.path, signal, { method: "POST",
     headers: { "X-CSRF-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(action.body) });
   if (res.status === 403 && res.headers.get("content-type")?.split(";")[0] === "application/problem+json") {
     const error = await res.json();
     signal.throwIfAborted();
-    if (error?.code === "captcha_required" && error.action === action.path.slice(6) &&
+    if ((action.path === "/auth/register" || action.path === "/auth/login") && error?.code === "captcha_required" && error.action === action.path.slice(6) &&
         typeof error.siteKey === "string" && error.siteKey)
       return { next: "captcha", action: error.action as string, siteKey: error.siteKey as string } as const;
   }
-  if (!res.ok) throw new AccountError(res.status);
+  if (!res.ok) throw new AccountError(res.status, res.headers.get("retry-after"));
   if (action.path === "/auth/register" && res.status === 202) return { next: "email" } as const;
   if (action.path === "/auth/verify-email" && res.status === 204) return { next: "login" } as const;
   if (action.path === "/auth/login" && res.status === 202) {
@@ -55,17 +67,8 @@ export async function authenticate(send: typeof fetch, action: Operation, signal
   }
   if ((action.path === "/auth/login" || action.path === "/auth/factor") && res.status === 204) {
     broadcast();
-    await preflight(send, "/api/v1/me", signal);
+    if (!navigate) await preflight(send, "/api/v1/me", signal);
     return { next: "member" } as const;
   }
   throw new AccountError(503);
-}
-
-export async function signOut(send: typeof fetch, signal: AbortSignal) {
-  const token = await preflight(send, "/api/v1/me", signal);
-  const res = await privateFetch(send, "/api/v1/logout", signal, {
-    method: "POST", headers: { "X-CSRF-Token": token }
-  });
-  if (res.status !== 204 && res.status !== 401) throw new AccountError(res.status);
-  broadcast();
 }

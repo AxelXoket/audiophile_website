@@ -23,8 +23,14 @@ internal static class AccessEndpoints
 
     internal static void Map(WebApplication app, RouteGroupBuilder closing, bool google)
     {
-        app.MapGet("/auth/session", (HttpContext http, IAntiforgery csrf) =>
-            Results.Ok(new { csrfToken = csrf.GetAndStoreTokens(http).RequestToken, google }));
+        app.MapGet("/auth/session", (HttpContext http, IAntiforgery csrf, AccessOptions options) =>
+        {
+            var csrfToken = csrf.GetAndStoreTokens(http).RequestToken;
+            if (google && http.Items.ContainsKey(typeof(WebGateway)) &&
+                !string.IsNullOrWhiteSpace(options.SiteKey) && !string.IsNullOrWhiteSpace(options.ChallengeKey))
+                return Results.Ok(new { csrfToken, google, challengeSiteKey = options.SiteKey });
+            return Results.Ok(new { csrfToken, google });
+        });
         var guest = app.MapGroup("/auth");
         guest.AddEndpointFilter(async (context, next) =>
         {
@@ -43,7 +49,8 @@ internal static class AccessEndpoints
             if (http.Request.HasFormContentType)
             {
                 var form = await http.Request.ReadFormAsync(http.RequestAborted);
-                return await Google(http, access, google, form["remember"] == "true", form["captcha"]);
+                return await Google(http, access, google, form["remember"] == "true", form["captcha"],
+                    form["web"] == "true" && http.Items.ContainsKey(typeof(WebGateway)));
             }
             if (!http.Request.HasJsonContentType()) return Results.Problem(statusCode: 415);
             var input = await http.Request.ReadFromJsonAsync<GoogleLogin>(http.RequestAborted);
@@ -65,15 +72,18 @@ internal static class AccessEndpoints
     }
 
     private static async Task<IResult> Google(HttpContext http, AccessSecurity access, bool enabled,
-        bool remember, string? captcha)
+        bool remember, string? captcha, bool web = false)
     {
         if (!enabled) return Results.Problem(statusCode: 503);
-        if (await access.Check(http, "google", captcha) is { } denied) return denied;
+        if (await access.Check(http, "google", captcha) is { } denied)
+            return web && denied is IStatusCodeHttpResult { StatusCode: 403 }
+                ? Results.Redirect("/account?verify=google") : denied;
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         await using var marker = data.CreateCommand("SELECT accounts.login_position()");
         if (await marker.ExecuteScalarAsync(http.RequestAborted) is not long started)
             return Results.Problem(statusCode: 503);
         var properties = new AuthenticationProperties { RedirectUri = "/api/v1/me" };
+        if (web) properties.Items["web"] = "1";
         properties.Items["started"] = started.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (remember) properties.Items["remember"] = "1";
         return Results.Challenge(properties, ["Google"]);
@@ -166,7 +176,7 @@ internal static class AccessEndpoints
         _ => DBNull.Value
     };
 
-    internal static async Task<IResult> Begin(HttpContext http, byte[]? subject, Guid? member, bool remember, long started)
+    internal static async Task<IResult> Begin(HttpContext http, byte[]? subject, Guid? member, bool remember, long started, bool web = false)
     {
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         var token = AccessSecurity.RandomToken();
@@ -183,11 +193,12 @@ internal static class AccessEndpoints
         if (result is "factor")
         {
             Pending(http, Challenge, token, 5);
+            if (web) return Results.Redirect("/account?factor=required");
             return Results.Json(new { next = "authenticator" }, statusCode: 202);
         }
         if (result is not "signed") return Results.Problem(statusCode: 503);
         await Issue(http, token, remember);
-        return subject == null ? Results.NoContent() : Results.Redirect("/api/v1/me");
+        return subject == null ? Results.NoContent() : Results.Redirect(web ? "/account#signed-in" : "/api/v1/me");
     }
 
     private static async Task Issue(HttpContext http, string token, bool remember)

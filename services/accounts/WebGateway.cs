@@ -21,6 +21,12 @@ internal static class WebGateway
         var products = Local(catalog);
         if (pages == products) throw new InvalidOperationException("Use separate upstream ports.");
 
+        app.Use((context, next) =>
+        {
+            context.Items[typeof(WebGateway)] = true;
+            return next(context);
+        });
+
         var client = new HttpClient(new SocketsHttpHandler
         {
             UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
@@ -31,6 +37,13 @@ internal static class WebGateway
 
         foreach (var path in new[] { "/", "/en", "/tr", "/en/catalog", "/tr/catalog", "/account" })
             app.MapGet(path, (HttpContext http) => Forward(http, pages, path, "html"));
+        foreach (var language in new[] { "en", "tr" })
+        {
+            app.MapGet("/" + language + "/products/{id}", (HttpContext http, string id) =>
+                Safe(id) ? Forward(http, pages, "/" + language + "/products/" + id, "html") : Missing(http));
+            app.MapGet("/" + language + "/compare", (HttpContext http) =>
+                Forward(http, pages, "/" + language + "/compare", "html"));
+        }
         app.MapGet("/assets/{file}", (HttpContext http, string file) =>
             Safe(file) && file.EndsWith(".js", StringComparison.Ordinal)
                 ? Forward(http, pages, "/assets/" + file, "script") : Missing(http));
@@ -53,15 +66,19 @@ internal static class WebGateway
             var request = http.Request;
             var response = http.Response;
             var post = HttpMethods.IsPost(request.Method);
+            var compare = kind == "html" && path.EndsWith("/compare", StringComparison.Ordinal);
+            var detail = kind == "html" && path.Contains("/products/", StringComparison.Ordinal);
             if (request.Query.Keys.Any(key => key is not ("market" or "shipTo" or "currency" or
                 "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
                 "inStock" or "sort" or "limit" or "after" or "q") &&
-                !(kind == "json" && key is "lang" or "sourceCurrency")))
+                !(kind == "json" && key is "lang" or "sourceCurrency") &&
+                !(compare && key == "id") && !(detail && key == "sourceCurrency") &&
+                !(path == "/account" && key is "verify" or "factor")))
             {
                 await Results.Problem(statusCode: 400).ExecuteAsync(http);
                 return;
             }
-            var query = kind == "json" || path.EndsWith("/catalog", StringComparison.Ordinal)
+            var query = kind == "json" || detail || compare || path.EndsWith("/catalog", StringComparison.Ordinal)
                 ? request.QueryString.ToUriComponent() : "";
             using var message = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, new Uri(target, path + query));
             if (post)
@@ -109,8 +126,11 @@ internal static class WebGateway
             if (kind == "jpeg") response.Headers.Link = result.Headers.GetValues("Link").ToArray();
             if (nonce != null)
             {
+                var login = path == "/account";
+                var forms = login ? "'self' https://accounts.google.com" : "'self'";
+                var frames = login ? "https://challenges.cloudflare.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
-                    $"form-action 'self'; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; connect-src 'self'; img-src 'self'";
+                    $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; connect-src 'self'; img-src 'self'";
                 response.Headers["X-Robots-Tag"] = "noindex";
             }
             await result.Content.CopyToAsync(response.Body, timeout.Token);
