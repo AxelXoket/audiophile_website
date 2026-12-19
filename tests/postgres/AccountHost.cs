@@ -29,6 +29,8 @@ internal sealed class AccountHost : IAsyncDisposable
     internal bool Started => app.Lifetime.ApplicationStarted.IsCancellationRequested;
     internal Task<bool> TryStart() => AccountDatabase.StartAsync(app, Cancel);
     private readonly X509Certificate2 certificate;
+    internal string PublicCertificate => certificate.ExportCertificatePem();
+    internal string PublicKeyPin => Convert.ToBase64String(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo()));
     private readonly GoogleTransport google = new();
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -40,13 +42,17 @@ internal sealed class AccountHost : IAsyncDisposable
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
         using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
         return generated.Export(X509ContentType.Pfx,password);
     }
 
     public AccountHost(string connection, int pool = 1, Action<IServiceCollection>? configure = null,
-        bool googleEnabled = true)
+        bool googleEnabled = true, int port = 0, Action<WebApplication>? routes = null)
     {
+        if (port != 0) origin = new Uri($"https://127.0.0.1:{port}");
         certificate = Certificate();
 
         var database = new NpgsqlConnectionStringBuilder(connection)
@@ -55,19 +61,20 @@ internal sealed class AccountHost : IAsyncDisposable
         };
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.Sources.Clear();
-        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(certificate)));
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port, l => l.UseHttps(certificate)));
         AccountServer.Configure(builder, origin, database.ConnectionString,
             googleEnabled ? "local-client" : null, googleEnabled ? "local-secret" : null);
         configure?.Invoke(builder.Services);
         builder.Services.Configure<OpenIdConnectOptions>("Google", google.Configure);
         app = AccountServer.Build(builder);
+        routes?.Invoke(app);
     }
 
     public async Task<HttpClient> Client()
     {
         if (app.Urls.Count == 0) await app.StartAsync(Cancel);
         var client = LoopbackClient.Create(new Uri(app.Urls.Single()), certificate);
-        client.DefaultRequestHeaders.Host = origin.Host;
+        client.DefaultRequestHeaders.Host = origin.Authority;
         return client;
     }
 

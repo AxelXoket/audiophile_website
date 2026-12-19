@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Catalog.Contracts;
 using Catalog.Http;
 using Microsoft.AspNetCore.Builder;
@@ -97,7 +96,7 @@ public static class CatalogEndpoints
             var context = CatalogQuery.Parse(request.Query, browse, route == "search",
                 route is "products/{id}/offers" or "products/{id}/price-history");
             var page = browse ? BrowseRequest.Parse(context, request.Query, route == "filters") : null;
-            string[]? ids = route == "comparisons" ? await ReadIds(request) : null;
+            string[]? ids = route == "comparisons" ? await ComparisonBody.ReadIds(request) : null;
             var selection = browse ? null : ids ?? [(string)request.RouteValues["id"]!];
             var photos = route is "products" or "search" or "products/{id}" or "comparisons" ? currentPhotos() : null;
             var query = new CatalogRead(selection,
@@ -144,33 +143,6 @@ public static class CatalogEndpoints
                 "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null)),
                 _ => Ok(view.Product(variant))
             };
-        }
-    }
-
-    private static async Task<string[]> ReadIds(HttpRequest request)
-    {
-        if (!request.HasJsonContentType())
-            throw new BadHttpRequestException("JSON required.", 415);
-        try
-        {
-            using var body = await JsonDocument.ParseAsync(request.Body,
-                new() { AllowDuplicateProperties = false, MaxDepth = 3 }, request.HttpContext.RequestAborted);
-            var root = body.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.EnumerateObject().Count() == 1 &&
-                root.TryGetProperty("ids", out var ids) && ids.ValueKind == JsonValueKind.Array &&
-                ids.GetArrayLength() is >= 2 and <= 5 &&
-                ids.EnumerateArray().All(v => v.ValueKind == JsonValueKind.String &&
-                    v.GetString() is { Length: > 0 and <= 80 }))
-            {
-                var values = ids.EnumerateArray().Select(v => v.GetString()!).ToArray();
-                if (values.Distinct().Count() == values.Length)
-                    return values;
-            }
-            throw new BadHttpRequestException("Invalid selection.", 422);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            throw new BadHttpRequestException("Malformed JSON.");
         }
     }
 }

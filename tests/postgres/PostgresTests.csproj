@@ -10,6 +10,7 @@
     <ProjectReference Include="../../services/intelligence/Intelligence.csproj" />
     <ProjectReference Include="../../worker/CatalogWorker.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../LoopbackClient.cs" Link="LoopbackClient.cs" />
+    <Compile Include="../../services/web/tests/postgres/WebIntegration.cs" Link="WebIntegration.cs" Condition="'$(WebIntegration)' == 'true'" />
     <Compile Include="../FeedFixture.cs" Link="FeedFixture.cs" />
     <Compile Include="../../worker/Operations.cs" Link="Operations.cs" />
     <Compile Include="../../worker/ReaderDatabase.cs" Link="ReaderDatabase.cs" />

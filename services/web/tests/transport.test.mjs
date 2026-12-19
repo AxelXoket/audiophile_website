@@ -1,0 +1,183 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { catalog, parsePage } from "../app/catalog.ts";
+import { authenticate } from "../app/access.ts";
+import { watchJob } from "../app/research.ts";
+
+const context = { lang: "tr", market: "DE", shipTo: "TR", currency: "EUR" };
+const variant = { id: "s12-pro", brand: "sample", model: "test" };
+const product = { variant, lowestTotal: null };
+const signal = new AbortController().signal;
+const headers = { "Cache-Control": "private, no-store" };
+const json = (data, status = 200) => Response.json(data, { status, headers });
+const fixture = (override = {}, inspect = () => {}) => catalog("https://sample.invalid", async request => {
+  inspect(request);
+  return json({ context, publicationVersion: 4, rightsVersion: 1, synthetic: true,
+    asOf: "2026-12-19T10:00:00Z", data: [product], ...override });
+});
+
+test("market, destination and repeated filters remain independent", async () => {
+  const params = new URLSearchParams("market=de&shipTo=tr&currency=eur&brand=one&brand=two&q=Planar");
+  const query = parsePage("tr", params);
+  const requests = [];
+  await fixture({}, req => requests.push(req)).browse(query, signal);
+  assert.equal(requests.length, 1);
+  const request = requests[0];
+  const url = new URL(request.url);
+  assert.equal(url.pathname, "/api/v1/search");
+  assert.deepEqual(url.searchParams.getAll("brand"), ["one", "two"]);
+  for (const [key, value] of Object.entries(context)) assert.equal(url.searchParams.get(key), value);
+  assert.equal(request.credentials, "omit");
+  assert.equal(request.redirect, "error");
+  assert.equal(request.cache, "no-store");
+});
+
+for (const extra of ["&market=GB", "&token=x", "&limit=51", "&sort=random", "&inStock=maybe"])
+  test("invalid page " + extra, () => {
+    const params = new URLSearchParams("market=DE&shipTo=FR&currency=EUR" + extra);
+    assert.throws(() => parsePage("en", params), { status: 400 });
+  });
+
+for (const [name, change] of Object.entries({
+  otherMarket: { context: { ...context, market: "TR" } },
+  otherDestination: { context: { ...context, shipTo: "FR" } },
+  otherLanguage: { context: { ...context, lang: "en" } },
+  otherCurrency: { context: { ...context, currency: "USD" } },
+  wrongRights: { rightsVersion: 0 },
+  invalidPublication: { publicationVersion: 0 },
+  missingVersion: { publicationVersion: null },
+  duplicate: { data: [product, product] },
+  negativePrice: { data: [{ ...product, lowestTotal: -1 }] },
+  invalidCursor: { nextCursor: "cursor" }
+})) test("reject " + name, async () => {
+  await assert.rejects(fixture(change).browse({ ...context, after: "cursor" }, signal), { status: 502 });
+});
+
+test("reject unrelated comparison order", async () => {
+  const data = [product, { ...product, variant: { ...variant, id: "other" } }];
+  await assert.rejects(fixture({ data }).compare(context, ["other", variant.id], signal), { status: 502 });
+});
+
+test("only the requested product may supply the detail", async () => {
+  await assert.rejects(fixture({ data: product }).product(context, "other", signal), { status: 502 });
+});
+
+test("reject a price for another destination under a valid envelope", async () => {
+  const data = [{ total: 80, quote: { variantId: variant.id, deliveryConfirmed: true,
+    price: 80, tax: 0, shipping: 0, destination: { market: "DE", shipTo: "FR", currency: "EUR" } } }];
+  await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
+});
+
+test("a partial total cannot be shown as a delivered price", async () => {
+  const data = [{ total: 80, quote: { variantId: variant.id, deliveryConfirmed: false,
+    price: 80, tax: null, shipping: null, destination: { market: "DE", shipTo: "TR", currency: "EUR" } } }];
+  await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
+});
+
+test("only complete totals match the quoted amounts", async () => {
+  const quote = { variantId: variant.id, deliveryConfirmed: true,
+    price: 77.1, tax: 1.1, shipping: 1.1, destination: { market: "DE", shipTo: "TR", currency: "EUR" } };
+  const prices = total => fixture({ data: [{ quote, total }] }).prices(context, variant.id, false, signal);
+  assert.equal((await prices(79.3)).data[0].total, 79.3);
+  await assert.rejects(prices(79.31), { status: 502 });
+  await assert.rejects(prices(null), { status: 502 });
+});
+
+test("stale catalog read cannot publish", async () => {
+  const old = new AbortController();
+  const api = fixture({}, () => old.abort());
+  await assert.rejects(api.browse(context, old.signal), { name: "AbortError" });
+});
+
+const login = { path: "/auth/login", body: { identifier: "fixture", password: "synthetic", remember: true } };
+function authFixture(reply, calls) {
+  return async (path, opts) => {
+    calls.push(path);
+    assert.equal(opts.credentials, "same-origin");
+    assert.equal(opts.cache, "no-store");
+    assert.equal(opts.redirect, "error");
+    if (path === "/auth/session") return json({ csrfToken: "before" });
+    if (path === "/api/v1/me") return json({ csrfToken: "after", plan: "free" });
+    assert.equal(opts.headers["X-CSRF-Token"], "before");
+    assert.equal(JSON.parse(opts.body).remember, true);
+    return reply();
+  };
+}
+test("sign-in requires a new session read", async () => {
+  const calls = [];
+  const res = await authenticate(authFixture(() => new Response(null, { status: 204, headers }), calls), login, signal);
+  assert.equal(res.next, "member");
+  assert.deepEqual(calls, ["/auth/session", "/auth/login", "/api/v1/me"]);
+});
+test("a second factor is not a session", async () => {
+  const calls = [];
+  const result = await authenticate(authFixture(() => json({ next: "authenticator" }, 202), calls), login, signal);
+  assert.equal(result.next, "authenticator");
+  assert.equal(calls.length, 2);
+});
+test("captcha is scoped to the attempted action", async () => {
+  const captcha = action => authFixture(() => Response.json({ action, siteKey: "fixture", code: "captcha_required" },
+    { status: 403, headers: { ...headers, "Content-Type": "application/problem+json" } }), []);
+  assert.equal((await authenticate(captcha("login"), login, signal)).next, "captcha");
+  await assert.rejects(authenticate(captcha("register"), login, signal), { status: 403 });
+});
+test("temporary errors never replay credentials", async () => {
+  const calls = [];
+  await assert.rejects(authenticate(authFixture(() => json({}, 429), calls), login, signal), { status: 429 });
+  assert.equal(calls.length, 2);
+});
+test("reject a cacheable guest token", async () => {
+  let count = 0;
+  await assert.rejects(authenticate(async () => { count++; return Response.json({ csrfToken: "x" }); }, login, signal));
+  assert.equal(count, 1);
+});
+
+const job = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const record = (sequence, state, id = job) => "event: status\nid: " + id + ":" + sequence + "\ndata: " +
+  JSON.stringify({ id, eventId: id + ":" + sequence, type: "status", sequence, time: "2026-01-01T00:00:00Z", data: { state } }) + "\n\n";
+const stream = value => new Response(value, { headers: { ...headers, "Content-Type": "text/event-stream" } });
+test("reconnect resumes complete events without another job", async () => {
+  const received = [], sent = [];
+  await watchJob(job, signal, e => received.push(e.sequence), async (path, options) => {
+    assert.equal(path, "/api/v1/research/" + job + "/events");
+    assert.equal(options.method, "GET");
+    sent.push(options.headers.get("Last-Event-ID"));
+    return sent.length === 1 ? stream(record(1, "Created") + record(2, "Running").slice(0, -1)) :
+      stream(record(1, "Created") + record(2, "Completed") + record(3, "Failed"));
+  });
+  assert.deepEqual(received, [1, 2]);
+  assert.deepEqual(sent, [null, job + ":1"]);
+});
+test("recover a gap from current state", async () => {
+  const received = [], paths = [];
+  await watchJob(job, signal, e => received.push(e.state), async path => {
+    paths.push(path);
+    return path.endsWith("/events") ? stream(record(3, "Running")) :
+      json({ id: job, sequence: 4, state: "Completed" });
+  });
+  assert.deepEqual(received, ["Completed"]);
+  assert.equal(paths.length, 2);
+});
+test("a different job cannot replace private state", async () => {
+  const received = [];
+  await assert.rejects(watchJob(job, signal, e => received.push(e), async () =>
+    stream(record(1, "Completed", job.replaceAll("a", "b")))), { status: 502 });
+  assert.equal(received.length, 0);
+});
+test("an expired session stops the stream", async () => {
+  let calls = 0;
+  await assert.rejects(watchJob(job, signal, () => assert.fail(), async () => {
+    calls++;
+    return json({}, 401);
+  }), { status: 401 });
+  assert.equal(calls, 1);
+});
+test("changing sessions cancels pending events", async () => {
+  const scope = new AbortController();
+  const received = [];
+  await assert.rejects(watchJob(job, scope.signal, e => received.push(e), async () => {
+    scope.abort();
+    return stream(record(1, "Completed"));
+  }), { name: "AbortError" });
+  assert.equal(received.length, 0);
+});
