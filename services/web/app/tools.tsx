@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { questionFrom, type actions } from "./actions";
-import { AccountError, preferenceOptions, watchTopics } from "./account";
+import { providerNames, questionFrom, type actions } from "./actions";
+import { AccountError, ReservationDeclined, preferenceOptions, watchTopics } from "./account";
 
 type Api = ReturnType<typeof actions>;
 type Result<K extends keyof Api> = Api[K] extends (...args: never[]) => Promise<infer T> ? T : never;
@@ -13,6 +13,7 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
   const [codes, setCodes] = useState<string[]>([]);
   const [watches, setWatches] = useState<Result<"watches">>();
   const [notes, setNotes] = useState<Result<"notifications">>();
+  const [deep, setDeep] = useState(false);
   const [library, setLibrary] = useState<Result<"library">>();
   const [job, setJob] = useState<Result<"job">>();
   const [notice, setNotice] = useState("");
@@ -28,6 +29,7 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
 
   function failed(error: unknown) {
     if (api.signal.aborted) return;
+    if (error instanceof ReservationDeclined) return setNotice("Reservation declined. Refresh the library before trying again.");
     if (error instanceof AccountError) {
       if (error.status === 429 && error.retryAfter) return setNotice("Retry in " + error.retryAfter + " seconds.");
       if (error.status === 409) return setNotice("Refresh this section before continuing.");
@@ -101,7 +103,13 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
   }
 
   async function submitted(receipt: Promise<Result<"start">>) {
-    const { id } = await receipt;
+    const result = await receipt.catch(async error => {
+      if (!(error instanceof AccountError) || error.status !== 409) throw error;
+      await loadLibrary();
+      setNotice("Review the current price and provider. Start a new request.");
+    });
+    if (!result) return;
+    const { id } = result;
     setHistory(undefined);
     setLibrary(undefined);
     await show(id);
@@ -198,10 +206,30 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const operation = form.get("operation") === "research" ? "research" : "assistant";
-          if (!window.confirm("Submit this request against your Premium allowance?")) return;
-          void run(() => submitted(api.start(operation, questionFrom(form))));
+          const allowance = library.allowance;
+          if (!allowance) return;
+          void run(async () => {
+            const body = questionFrom(form);
+            if (allowance.defaultProvider !== "local" && body.preferences?.some(p => p.importance !== "ignore")) {
+              setNotice("Remove listening rules or wait for local processing.");
+              return;
+            }
+            const request = api.quote(operation, body, allowance);
+            const { route, ceilingMicros } = request.confirmation;
+            const name = route === "local" ? "local processing" : providerNames[route];
+            if (window.confirm("Reserve " + ceilingMicros + " USD millionths for " + name + "?"))
+              await submitted(api.start(operation, request));
+          });
         }}>
-          <label>Request type <select name="operation"><option>assistant</option><option>research</option></select></label>
+          <label>Request type <select name="operation" value={deep ? "research" : "assistant"}
+            onChange={event => setDeep(event.target.value === "research")}>
+            <option>assistant</option><option>research</option></select></label>
+          {deep && !!library.allowance.providers?.length && <label>Research provider
+            <select name="provider">
+              <option value="">Default</option>
+              {library.allowance.providers.map(id => <option key={id} value={id}>{providerNames[id]}</option>)}
+            </select>
+          </label>}
           <label>Language <select name="lang"><option>en</option><option>tr</option></select></label>
           <label>Question <textarea name="question" required /></label>
           <label>Variant IDs <input name="variants" /></label>

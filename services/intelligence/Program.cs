@@ -5,18 +5,28 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-if (args is not (["local"] or ["local", "--once"]) ||
+bool once = args is [.., "--once"];
+var command = once ? args[..^1] : args;
+if (command is not (["local"] or ["reviewed", _]) ||
     Environment.GetEnvironmentVariable("RESEARCH_DATABASE") is not { Length: > 0 } connection)
 {
     Console.Error.WriteLine("Set RESEARCH_DATABASE and choose local or local --once.");
     return 2;
 }
+IResearchProvider? provider = command.Length == 1 ? new LocalResearch() :
+    ProviderProtocol.Load(command[1], Environment.GetEnvironmentVariable);
+if (provider == null)
+{
+    Console.Error.WriteLine("A current provider review and matching key are required.");
+    return 2;
+}
+using var connectionPool = provider as IDisposable;
 var database = new NpgsqlConnectionStringBuilder(connection);
 if (database.Host is not ("127.0.0.1" or "::1") && database.SslMode != SslMode.VerifyFull)
     throw new InvalidOperationException("Remote PostgreSQL requires SSL Mode=VerifyFull.");
 await using var data = ResearchWorker.CreateSource(database);
-var worker = new ResearchWorker(data, new LocalResearch());
-if (args.Length == 2)
+var worker = new ResearchWorker(data, provider);
+if (once)
 {
     Console.WriteLine(await worker.RunOnce(CancellationToken.None));
     return 0;

@@ -28,6 +28,10 @@ export class AccountError extends Error {
   }
 }
 
+export class ReservationDeclined extends AccountError {
+  constructor() { super(503); }
+}
+
 export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -180,8 +184,8 @@ function validItems(section: Section, items: unknown[]): boolean {
   }
 }
 
-// Preserve the exact download bytes. A repeated JSON key must not hide a second value in them.
-async function readAttachment(file: Blob): Promise<unknown> {
+// A duplicate key could hide another value in a download or a reservation refusal.
+async function readPrivateJson(file: Blob | Response): Promise<unknown> {
   const raw = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
   let properties = 0;
   const value: unknown = JSON.parse(raw, (_, item) => {
@@ -253,6 +257,16 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
     if (response.status === 401) {
       clear("signed-out");
       throw new AccountError(401);
+    }
+    if (key && response.status === 503 &&
+        response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/problem+json") {
+      privateResponse(response);
+      const cache = response.headers.get("cache-control")!.toLowerCase().split(",").map(value => value.trim());
+      check(cache.includes("private") && !cache.includes("public"));
+      const problem = await readPrivateJson(response).catch(() => undefined);
+      signal.throwIfAborted();
+      if (object(problem) && problem.status === 503 && problem.type === "/problems/reservation-declined")
+        throw new ReservationDeclined();
     }
     if (!response.ok) throw new AccountError(response.status, response.headers.get("retry-after"));
     privateResponse(response);
@@ -341,7 +355,7 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
       }
       requireJson(response);
       const file = await response.blob();
-      const page = await readAttachment(file);
+      const page = await readPrivateJson(file);
       signal.throwIfAborted();
       if (!exact(page, ["version", "section", "items", "next"]) || page.version !== 1 || page.section !== section ||
           !Array.isArray(page.items) || page.items.length > 25 || !validItems(section, page.items)) {

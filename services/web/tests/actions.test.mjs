@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAccount } from "../app/account.ts";
-import { actions } from "../app/actions.ts";
+import { actions, providerNames, questionFrom } from "../app/actions.ts";
 import { signInOptions } from "../app/access.ts";
 
 const id = "55555555-5555-4555-8555-555555555555";
@@ -260,3 +260,216 @@ test("unrelated refresh and collection changes cannot discard an uncertain reser
   assert.equal(calls[0].headers.get("Idempotency-Key"),calls[1].headers.get("Idempotency-Key"));
   assert.equal(await controller.refresh(),true);
 });
+
+for (const provider of ["openrouter", "claude", "openai", "gemini", "deepseek"]) {
+  test("research pins " + provider + " across a lost receipt", async () => {
+    const form = new FormData();
+    form.set("question", "Comfort");
+    form.set("provider", provider);
+    const body = questionFrom(form);
+    assert.equal(body.provider, provider);
+    const { api, calls } = await session(() => { throw new TypeError("lost"); }, accepted("research", 200));
+    await assert.rejects(api.start("research", body), TypeError);
+    delete body.provider;
+    await api.retry();
+    assert.equal(JSON.parse(calls[0].body).provider, provider);
+    assert.equal(calls[1].body, calls[0].body);
+    assert.equal(calls[1].headers.get("Idempotency-Key"), calls[0].headers.get("Idempotency-Key"));
+  });
+}
+
+test("provider selection stays out of chat and active listening rules", async () => {
+  const { api, calls } = await session(accepted("research"));
+  const body = { ...question, provider: "claude" };
+  assert.throws(() => api.start("assistant", body), {status:422});
+  assert.throws(() => api.start("research", { ...body, preferences: [
+    { field:"form", importance:"prefer", value:"over-ear" }] }), {status:422});
+  for (const provider of ["local", "Claude", "openai ", null, "https://example.invalid", ""]) {
+    assert.throws(() => api.start("research", { ...body, provider }), {status:422});
+  }
+  assert.equal(calls.length, 0);
+  await api.start("research", question);
+  assert.equal(Object.hasOwn(JSON.parse(calls[0].body), "provider"), false);
+});
+
+test("the library only offers distinct, known research providers", async () => {
+  const page = providers => json({ items: [], next: null, allowance: { asOf: time,
+    dailyRemainingMicros: 100, monthlyRemainingMicros: 200, openSlots: 1, researchCeilingMicros: 12, providers } });
+  const { api } = await session(page(["openai", "openai"]), page(["unknown"]), page(null), page(["gemini"]));
+  for (let i = 0; i < 3; i++) await assert.rejects(api.library(), {status:502});
+  assert.deepEqual((await api.library()).allowance.providers, ["gemini"]);
+});
+
+test("a retired selection releases the key but an ambiguous 503 keeps it", async () => {
+  const { api, calls } = await session(json({},409), json({},503), accepted("research",200));
+  await assert.rejects(api.start("research", { ...question, provider: "claude" }), {status:409});
+  assert.equal(api.canRetry(), false);
+  await assert.rejects(api.start("research", { ...question, provider: "openai" }), {status:503});
+  assert.equal(api.canRetry(), true);
+  await api.retry();
+  const keys = calls.map(c => c.headers.get("Idempotency-Key"));
+  assert.notEqual(keys[0], keys[1]);
+  assert.equal(keys[1], keys[2]);
+  assert.deepEqual(calls.map(c => JSON.parse(c.body).provider), ["claude","openai","openai"]);
+});
+
+const allowance = { defaultProvider: "local", assistantCeilingMicros: 20, researchCeilingMicros: 100,
+  dailyRemainingMicros: 200, monthlyRemainingMicros: 500, openSlots: 2, asOf: time, providers: ["gemini"] };
+
+test("research retries carry the exact confirmed price and selected route", async () => {
+  const { api, calls } = await session(json({},503), accepted("research",200));
+  const body = { ...question, provider: "gemini" };
+  const offer = structuredClone(allowance);
+  const confirmed = api.quote("research", body, offer);
+  assert.deepEqual(confirmed.confirmation, { route:"gemini", ceilingMicros:100 });
+  await assert.rejects(api.start("research", confirmed), {status:503});
+  offer.researchCeilingMicros++;
+  confirmed.confirmation.ceilingMicros = 1;
+  await api.retry();
+  assert.equal(calls[0].body, calls[1].body);
+  assert.deepEqual(JSON.parse(calls[1].body).confirmation, { route:"gemini", ceilingMicros:100 });
+  assert.equal(calls[0].headers.get("Idempotency-Key"), calls[1].headers.get("Idempotency-Key"));
+});
+
+test("a changed default releases the pending request before a new choice", async () => {
+  const { api, calls } = await session(json({},409), accepted("assistant"));
+  await assert.rejects(api.start("research", api.quote("research", question, allowance)), {status:409});
+  assert.equal(api.canRetry(), false);
+  const next = api.quote("assistant", question, { ...allowance, defaultProvider:"openrouter" });
+  await api.start("assistant", next);
+  assert.deepEqual(calls.map(row => JSON.parse(row.body).confirmation), [
+    { route:"local", ceilingMicros:100 }, { route:"openrouter", ceilingMicros:20 }
+  ]);
+  assert.notEqual(calls[0].headers.get("Idempotency-Key"), calls[1].headers.get("Idempotency-Key"));
+});
+
+test("private preferences require local processing before confirmation", async () => {
+  const { api, calls } = await session();
+  const rule = { field:"form", importance:"must", value:"over-ear" };
+  const body = { ...question, preferences:[rule] };
+  const remote = { ...allowance, defaultProvider:"openrouter" };
+  assert.throws(() => api.quote("research", body, remote), {status:409});
+  assert.equal(api.quote("research", body, allowance).confirmation.route, "local");
+  assert.throws(() => api.quote("research", { ...question, provider:"claude" }, allowance), {status:409});
+  assert.equal(calls.length, 0);
+  assert.equal(api.canRetry(), false);
+});
+
+test("unrepresentable or incomplete reservation offers cannot be confirmed", async () => {
+  const { api, calls } = await session();
+  const limit = Number.MAX_SAFE_INTEGER;
+  assert.equal(api.quote("research", question, { ...allowance, researchCeilingMicros:limit }).confirmation.ceilingMicros, limit);
+  for (const offer of [{ researchCeilingMicros:limit+1 }, { defaultProvider:"other" }, { defaultProvider:undefined }])
+    assert.throws(() => api.quote("research", question, { ...allowance, ...offer }), {status:409});
+  assert.throws(() => api.start("research", { ...question, confirmation:{route:"local",ceilingMicros:limit+1} }), {status:422});
+  assert.equal(calls.length, 0);
+});
+
+test("the allowance rejects malformed confirmation terms before submission", async () => {
+  const page = patch => json({ items:[], next:null, allowance:{ ...allowance, ...patch } });
+  const { api } = await session(page({defaultProvider:"other"}),page({assistantCeilingMicros:0}),
+    page({assistantCeilingMicros:undefined}),page({assistantCeilingMicros:101}),page({}));
+  for (let i = 0; i < 4; i++) await assert.rejects(api.library(), {status:502});
+  assert.deepEqual((await api.library()).allowance, allowance);
+});
+
+const declined = { status:503, type:"/problems/reservation-declined" };
+const problem = (body = declined, extra = {}) => json(body,503,{"Content-Type":"application/problem+json",...extra});
+
+test("a definitive refresh refusal releases the account and permits a new request", async () => {
+  const {controller,calls} = await session(problem(), accepted("research"), empty());
+  const locks = [], memory = {};
+  const api = actions(controller.session(), flag => locks.push(flag), memory);
+  await assert.rejects(api.renew(id,100), {status:503});
+  assert.equal(api.canRetry(),false);
+  assert.equal(memory.saved,undefined);
+  assert.deepEqual(locks,[true,false]);
+  await api.start("research",api.quote("research",question,allowance));
+  assert.notEqual(calls[0].headers.get("Idempotency-Key"),calls[1].headers.get("Idempotency-Key"));
+  assert.equal(await controller.setCollected("saved",true),true);
+  assert.equal(calls[2].path,"/api/v1/collection/saved");
+});
+
+test("only a private, typed 503 refusal can release a pending refresh", async () => {
+  for (const reply of [problem({status:503}), problem({...declined,status:500}),
+    problem({...declined,type:declined.type+"-other"}), json(declined,503),
+    problem(declined,{"Cache-Control":"private"}),
+    problem(declined,{"Cache-Control":"no-store"}),
+    problem(declined,{"Cache-Control":"public, no-store"}),
+    problem(declined,{"Cache-Control":"private, PUBLIC, no-store"}),
+    problem(declined,{"Cache-Control":"public"}), new Response("{",{status:503,
+      headers:{...cache,"Content-Type":"application/problem+json"}}),
+    json(declined,502,{"Content-Type":"application/problem+json"})]) {
+    const {api,controller,calls} = await session(reply,accepted("research",200));
+    await assert.rejects(api.renew(id,100));
+    assert.equal(api.canRetry(),true);
+    assert.equal(await controller.setCollected("saved",true),false);
+    await api.retry();
+    assert.equal(calls[0].headers.get("Idempotency-Key"),calls[1].headers.get("Idempotency-Key"));
+    assert.equal(calls[0].body,calls[1].body);
+  }
+});
+
+test("a quota retry uses the same confirmation until a conflict releases it", async () => {
+  for (const change of [{defaultProvider:"openrouter"},{researchCeilingMicros:101}]) {
+    const {api,calls} = await session(json({},429,{"Retry-After":"60"}),json({},409),accepted("research"));
+    const first = api.quote("research",question,allowance);
+    await assert.rejects(api.start("research",first),{status:429,retryAfter:60});
+    const next = api.quote("research",question,{...allowance,...change});
+    assert.throws(() => api.start("research",next),{status:409});
+    await assert.rejects(api.retry(),{status:409});
+    assert.equal(api.canRetry(),false);
+    await api.start("research",next);
+    const keys = calls.map(c => c.headers.get("Idempotency-Key"));
+    assert.equal(calls.length,3);
+    assert.equal(keys[0],keys[1]);
+    assert.notEqual(keys[1],keys[2]);
+    assert.equal(calls[0].body,calls[1].body);
+    assert.deepEqual(JSON.parse(calls[1].body).confirmation,first.confirmation);
+    assert.deepEqual(JSON.parse(calls[2].body).confirmation,next.confirmation);
+    assert.notDeepEqual(first.confirmation,next.confirmation);
+  }
+});
+
+test("named providers must match the confirmed route", async () => {
+  const names = Object.keys(providerNames);
+  assert.equal(names.length,5);
+  for (const provider of names) {
+    const body = {...question,provider};
+    const {api,calls} = await session(accepted("research"),accepted("research"));
+    await api.start("research",body);
+    for (const route of [...names,"local"]) {
+      const confirmed = {...body,confirmation:{route,ceilingMicros:100}};
+      if (route === provider) await api.start("research",confirmed);
+      else assert.throws(() => api.start("research",confirmed), {status:422});
+    }
+    assert.equal(calls.length,2);
+    assert.equal(JSON.parse(calls[1].body).confirmation.route,provider);
+  }
+});
+
+const refusalJson = JSON.stringify(declined);
+for (const [field, bytes] of [
+  ["duplicate status", '{"status":500,' + refusalJson.slice(1)],
+  ["duplicate type", '{"type":"about:blank",' + refusalJson.slice(1)],
+  ["escaped duplicate", '{"\\u0074ype":"about:blank",' + refusalJson.slice(1)],
+  ["invalid UTF-8", Uint8Array.from([...new TextEncoder().encode('{"title":"'), 255,
+    ...new TextEncoder().encode('",' + refusalJson.slice(1))])]
+]) {
+  test("a refusal with " + field + " preserves the original request", async () => {
+    const reply = new Response(bytes,{status:503,headers:{...cache,"Content-Type":"application/problem+json"}});
+    const {controller,calls} = await session(reply,accepted("research",200));
+    const locks = [], memory = {};
+    const api = actions(controller.session(), flag => locks.push(flag), memory);
+    await assert.rejects(api.renew(id,100),{status:503});
+    assert.equal(api.canRetry(),true);
+    assert.equal(memory.saved.attempt.key,calls[0].headers.get("Idempotency-Key"));
+    assert.deepEqual(locks,[true]);
+    assert.equal(await controller.setCollected("saved",true),false);
+    await api.retry();
+    assert.equal(calls[0].body,calls[1].body);
+    assert.equal(calls[0].headers.get("Idempotency-Key"),calls[1].headers.get("Idempotency-Key"));
+    assert.deepEqual(locks,[true,false]);
+    assert.equal(memory.saved,undefined);
+  });
+}

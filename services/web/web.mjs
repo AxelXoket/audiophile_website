@@ -13,7 +13,7 @@ if (process.versions.node !== manifest.engines.node ||
 
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
-  if (/^(?:npm_config_|node_options$|node_path$|account_|google_|turnstile_|resend_|risk_networks$)/i.test(key))
+  if (/^(?:npm_config_|node_options$|node_path$|account_|research_|google_|turnstile_|resend_|risk_networks$)/i.test(key))
     delete env[key];
 }
 Object.assign(env, {

@@ -72,6 +72,9 @@ internal static class AccountDatabase
             ]::regprocedure[])
         )
         SELECT session_user=current_user AND login.rolcanlogin AND NOT role.rolcanlogin
+            AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=(SELECT oid FROM pg_class WHERE relnamespace=(SELECT oid
+                FROM pg_namespace WHERE nspname='billing') AND relname='policy')
+                AND attname='research_providers' AND NOT attisdropped)
             AND current_setting('transaction_read_only')='off' AND current_setting('row_security')='on'
             AND NOT EXISTS (
                 SELECT FROM pg_roles WHERE oid IN (login.oid,role.oid)

@@ -128,7 +128,11 @@ try {
     process.stdout.write(request + "\n");
     return (await reply)[0];
   };
-  page.on("dialog", dialog => dialog.accept());
+  const reservations = [];
+  page.on("dialog", dialog => {
+    if (dialog.message().startsWith("Reserve ")) reservations.push(dialog.message());
+    return dialog.accept();
+  });
   const cookie = async () => (await profile.cookies()).find(row => row.name === "__Host-session");
   await button("Continue with Google").waitFor();
   const form = page.locator("form[action='/auth/google']");
@@ -384,6 +388,30 @@ try {
   await text("Request status Cancelled");
   assert.deepEqual(await page.evaluate(() => window.requestProof), { count:2, same:true, statuses:[202,200] });
   passed("lost receipt, simulated visibility reset and manual replay with one key");
+  stage = "named research provider";
+  assert.equal(await exchange("PRESELECT"), "ready");
+  await button("Research library").click();
+  await page.getByLabel("Request type").selectOption("assistant");
+  assert.equal(await page.getByLabel("Research provider").count(), 0);
+  await page.getByLabel("Request type").selectOption("research");
+  const route = page.getByLabel("Research provider");
+  assert.deepEqual(await route.locator("option").allTextContents(),
+    ["Default", "Claude", "DeepSeek", "Gemini", "OpenAI", "OpenRouter"]);
+  await route.selectOption("gemini");
+  await fill("Question", "Compare comfort");
+  await fill("Variant IDs", "s12-pro");
+  await button("Submit request").click();
+  await text("Request status Queued");
+  assert.equal(await exchange("SELECTED"), "selected");
+  await button("Cancel request").click();
+  await text("Request status Cancelled");
+  assert.deepEqual(reservations.slice(-3), [
+    "Reserve 20 USD millionths for local processing?",
+    "Reserve 100 USD millionths for local processing?",
+    "Reserve 100 USD millionths for Gemini?"
+  ]);
+  passed("confirmed the assistant and research ceilings with their effective providers");
+  passed("five research providers, selected Gemini reservation, no dispatch, cancelled");
   stage = "privacy deletion";
   await button("Request history").click();
   await page.getByText(/assistant /).filter({ has: button("Delete request") }).getByRole("button").click();

@@ -78,22 +78,36 @@ internal static class ResearchEndpoints
     private static async Task<IResult> Submit(HttpContext http, AccountSession session, AccessSecurity security, string operation)
     {
         var ct = http.RequestAborted;
-        if (!await Enabled(session, ct)) return Results.Problem(statusCode: 503);
         var key = http.Request.Headers["Idempotency-Key"].ToString();
-        if (!ValidKey(key)) return Results.Problem(statusCode: 422);
-        if (!http.Request.HasJsonContentType()) return Results.Problem(statusCode: 415);
+        bool validKey = ValidKey(key), json = http.Request.HasJsonContentType();
+        // Let the reservation distinguish an unavailable default from a retired explicit choice.
+        if ((!validKey || !json) && !await Enabled(session, ct))
+            return Results.Problem(statusCode: 503);
+        if (!validKey) return Results.Problem(statusCode: 422);
+        if (!json) return Results.Problem(statusCode: 415);
         ResearchRequest? body;
         try { body = await http.Request.ReadFromJsonAsync<ResearchRequest>(ResearchJson.Options, ct); }
         catch (JsonException) { return Results.Problem(statusCode: 422); }
         if (body == null || ListeningIntent.Parse(body) is not { } intent) return Results.Problem(statusCode: 422);
+
+        if (body.Provider != null && (operation != "research" || !ResearchRoutes.External(body.Provider)
+            || intent.Preferences != null)) return Results.Problem(statusCode: 422);
+
+        if (body.Confirmation is { } quote &&
+            (quote.CeilingMicros is <= 0 or > 9007199254740991 ||
+             (body.Provider != null ? quote.Route != body.Provider : quote.Route is not ("local" or "openrouter"))))
+            return Results.Problem(statusCode: 422);
 
         await using var cmd = new NpgsqlCommand("SELECT * FROM research.submit($1,$2,$3,$4,$5)", session.Connection);
         cmd.Parameters.AddWithValue(session.TokenHash);
         cmd.Parameters.AddWithValue(operation);
         cmd.Parameters.AddWithValue(security.Index("operation", key));
         cmd.Parameters.AddWithValue(security.Index("question", JsonSerializer.Serialize(body, ResearchJson.Options)));
-        if (operation == "research") intent = intent with { Deep = true, ReviewTopic = null };
-        cmd.Parameters.AddWithValue(NpgsqlDbType.Jsonb, JsonSerializer.Serialize(intent, ResearchJson.Options));
+        if (operation == "research") intent = intent with { Deep = true, ReviewTopic = null, Provider = body.Provider };
+        var request = JsonSerializer.SerializeToNode(intent, ResearchJson.Options)!.AsObject();
+        if (body.Confirmation != null)
+            request["confirmation"] = JsonSerializer.SerializeToNode(body.Confirmation, ResearchJson.Options);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Jsonb, request.ToJsonString());
         return await Receipt(cmd, operation, http);
     }
 
@@ -102,6 +116,8 @@ internal static class ResearchEndpoints
         await using var rows = await cmd.ExecuteReaderAsync(http.RequestAborted);
         await rows.ReadAsync(http.RequestAborted);
         int code = rows.GetInt32(0);
+        // Only the reservation function can attest that it declined the operation.
+        if (code == 503) return Results.Problem(statusCode: code, type: "/problems/reservation-declined");
         if (code == 429) http.Response.Headers.RetryAfter = "60";
         if (code is not (200 or 202)) return Results.Problem(statusCode: code);
         Guid id = rows.GetGuid(1);

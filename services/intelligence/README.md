@@ -61,19 +61,54 @@ Active rules stay in the private job. Even an ordered list of product forms coul
 
 New research and chat jobs also bind live product identities to their permitted source documents and grant versions. Losing a supporting source hides the report even when other sources still confirm the product. Earlier jobs keep their original evidence format. Refresh an earlier research report to use the new checks.
 
+## Provider Selection
+
+Apply [041](../../database/041_research_providers.sql) before updating Accounts and the worker. The migration leaves the default in `billing.policy.provider` unchanged and starts with an empty `research_providers` array. A local policy needs no external credentials. An existing OpenRouter default also appears in the choices.
+
+Read `allowance.providers` from `GET /api/v1/research`. An absent list means there are no external choices. Send one listed identifier in `POST /api/v1/research` or omit the field for the default. For example, when Gemini is enabled, the request body can be:
+
+```json
+{"question":"Compare wireless headphones","lang":"en","variantIds":[],"provider":"gemini"}
+```
+
+Only Premium research accepts this field. Chat, explicit nulls, unknown routes and combinations with active listening rules return 422. An explicit choice is part of the request fingerprint and follows the report through refresh. Use the original key and body after an uncertain response. A disabled selection returns 409 for a new reservation. When the original request omitted the provider and the default has changed, start a new request to confirm the route. A refresh normally returns 409 in this case. A private ranking requires local processing. Switching the default to a remote provider blocks its refresh with 503. The problem type `/problems/reservation-declined` confirms that no new reservation was created. Other 503 responses leave the outcome uncertain. Retry an uncertain operation with its original key. A replay can still recover the original receipt. Each worker claims only its own route. There is no automatic switch or second paid request.
+
+### Worker setup
+
+1. Keep the database policy local until review is complete. Verify transfer and summary rights, model features, account limits, regional processing, retention terms and the current rate schedule. Recheck after any change. These checks require external evidence from the account. The worker cannot attest to provider settings.
+2. Supply `RESEARCH_DATABASE` and just the selected worker's `RESEARCH_<ID>_KEY` and `RESEARCH_<ID>_REVIEW` through a private process environment. Use uppercase for the variable prefix, such as `RESEARCH_CLAUDE_REVIEW`. Keep all three settings out of web, account and browser environments. Each review is a single JSON object with case-sensitive camelCase keys. Supply all fields. A missing, malformed or expired review blocks that route.
+3. Start a separate process per reviewed route with `dotnet services/intelligence/bin/Debug/net10.0/Intelligence.dll reviewed <id>`. Replace the placeholder with one lowercase identifier from the table. Append `--once` for a single poll. An enabled route with queued work can incur charges even in this mode.
+4. After verifying each worker, add its identifier to the existing policy's `research_providers` array through the database administrator. Keep `provider` set to `local` to preserve local chat and defaults. The list describes policy, not worker health. Remove the identifier before stopping or rotating a worker. A route still configured as the default remains active. Retirement cancels queued and running jobs. Reconcile outstanding charges separately.
+
+| ID | API and response contract | Review requirement |
+| --- | --- | --- |
+| `openrouter` | [Regional chat completions](https://openrouter.ai/docs/guides/routing/provider-selection) with strict structured output | One exact endpoint slug, shared routing, total usage cost |
+| `claude` | [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) with `output_config.format` | US inference only in this implementation. Verify [residency](https://platform.claude.com/docs/en/build-with-claude/data-residency) and [retention](https://platform.claude.com/docs/en/build-with-claude/zero-data-retention) |
+| `openai` | [Responses](https://developers.openai.com/api/docs/guides/structured-outputs/) with strict JSON Schema and `store=false` | Match the [regional host](https://developers.openai.com/api/docs/guides/data-residency) and verify [retention controls](https://developers.openai.com/api/docs/guides/your-data) separately |
+| `gemini` | [generateContent](https://ai.google.dev/gemini-api/docs/generate-content/structured-output) with JSON Schema | Verify [data controls](https://ai.google.dev/gemini-api/docs/zdr) and [usage metadata](https://ai.google.dev/api/generate-content) including thought tokens |
+| `deepseek` | [Chat completions](https://api-docs.deepseek.com/api/create-chat-completion) with [JSON mode](https://api-docs.deepseek.com/guides/json_mode) and thinking disabled | Verify [cache pricing](https://api-docs.deepseek.com/quick_start/pricing) and a single applicable tariff. Blank answers cannot produce reports |
+
+For direct connections, [DirectApproval](DirectProvider.cs) binds `provider`, `endpoint`, `model`, `responseModel`, `region`, `accountRegion`, `keySha256` and `validUntil`. Use the exact HTTPS URL defined in the adapter, the returned model version, an independently verified matching region (`us` or `eu`), the lowercase SHA-256 of the UTF-8 key and an offset timestamp more than 60 seconds ahead. Gemini and DeepSeek use global hosts. Keep the route disabled unless account-level processing and retention guarantees are verified. Set `regionalProcessing`, `zdrOnly`, `jsonOutput` and `tokenBillingOnly` only when supported.
+
+Set `accountLimitMicros` and `maximumMicros` in millionths of a US dollar. Use `promptTokenBound` for the reviewed upper bound and `promptPerMillion`, `cachedPerMillion` and `completionPerMillion` for USD per million tokens including regional fees. The worker checks request bytes plus a 256-unit margin against the reviewed bound. This conservative admission check cannot replace a tokenizer or an account spending limit. The [usage reader](TokenUsage.cs) separates cached input from regular input and counts billable output once. It rounds the combined charge up to whole microdollars. A missing or contradictory receipt leaves the cost unresolved. OpenAI must return the default tier. Gemini and Claude must report the standard tier. Claude must also confirm standard speed and the reviewed region. Unexpected tool charges or cache creation prevent settlement.
+
+DeepSeek deployments require a listed [Flash or Pro model and tariff](https://api-docs.deepseek.com/quick_start/pricing/). Limit each review to the current UTC window and day. Peak windows run from 01:00 to 04:00 and 06:00 to 10:00 on weekdays outside [Chinese public holidays](https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml). The [2027 calendar](https://en.bjhd.gov.cn/home/focus/202611/t20261109_4833903.shtml) includes weekday holidays. Saturdays and Sundays keep off-peak rates even on make-up workdays. Unreviewed years are disabled. Requests require more than 60 seconds of remaining approval. A reply arriving after expiry leaves the cost open for reconciliation and the report unpublished.
+
+OpenRouter uses the distinct [RouterApproval and nested RouterControls](OpenRouterProvider.cs) fields. Its `endpoint` is the routing slug. Its `controls` object carries the reviewed endpoint list, key fingerprint, data region, shared routing, account limit, token bound and input and output prices. The [direct protocol](../../tests/postgres/ProviderTests.cs), [OpenRouter](../../tests/postgres/RouterTests.cs) and [routing](../../tests/postgres/ProviderRoutingTests.cs) tests use in-memory HTTP handlers. Live accounts and invoices are outside those tests.
+
 ## Model Boundary
 
-The command line starts only the local worker. The [OpenRouter adapter](OpenRouterProvider.cs) has no default region, model, approval or API key. The [protocol tests](../../tests/postgres/RouterTests.cs) use an in-memory HTTP handler. They do not establish that a real provider satisfies regional restrictions or respects a spending limit.
+The [OpenRouter adapter](OpenRouterProvider.cs) has no default region, model, approval or API key.
 
 An external route needs a dated review of the model, complete [endpoint inventory](https://openrouter.ai/docs/guides/routing/provider-selection#targeting-specific-provider-endpoints), regional processing, schema support and retention. A provider name, base slug or ambiguous prefix cannot select a route. The reviewed slug must occur once, with no more specific endpoint below it. The response provider label cannot attest to the endpoint used.
 
-Before activation, verify the account spending limit, key fingerprint, shared routing and the effective workspace or key [region restriction](https://openrouter.ai/docs/guides/features/sovereign-ai#enforcing-in-region-routing-with-guardrails). This adapter rejects BYOK. Any future BYOK deployment needs its own region review. Recheck the full inventory and the prompt token bound for this model and request shape whenever they change. The adapter checks a supplied review, not live account settings. No real account has been approved.
+Before activation, verify the account spending limit, key fingerprint, shared routing and the effective workspace or key [region restriction](https://openrouter.ai/docs/guides/features/sovereign-ai#enforcing-in-region-routing-with-guardrails). This adapter rejects BYOK. Any future BYOK deployment needs its own region review. Recheck the full inventory and the prompt token bound for this model and request shape whenever they change. No real account has been approved.
 
 The [unit price filters](https://openrouter.ai/docs/guides/routing/provider-selection#max-price) use dollars per million input and output tokens and allow no fixed request fee. The reviewed prompt bound and 128 output tokens must fit the reservation. Neither these filters nor the reservation guarantee the final invoice.
 
 Both independent feeds must allow summaries and transfer. Manually listed products alone do not qualify. Ordinary selection sends only numbered slots and headphone types. The model can select slots. The server resolves product IDs, totals, facts and reasons.
 
-The adapter restricts the provider, requests strict output, disables fallback, rejects redirects and caps the response at 64 KiB. A known charge survives an invalid answer. Unconfirmed charges require reconciliation. Review [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection), [retention exceptions](https://openrouter.ai/docs/guides/features/zdr), [regional coverage](https://openrouter.ai/docs/guides/features/sovereign-ai) and [usage accounting](https://openrouter.ai/docs/guides/guides/usage-accounting) before enabling any external use. A ZDR request alone does not exclude safety retention or cover external search tools.
+The adapter restricts the provider, requests strict output, disables fallback, rejects redirects and caps the response at 64 KiB. A known charge survives an invalid answer. Unconfirmed charges require reconciliation. Review [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection), [retention exceptions](https://openrouter.ai/docs/guides/features/zdr), [regional coverage](https://openrouter.ai/docs/guides/features/sovereign-ai) and [usage accounting](https://openrouter.ai/docs/cookbook/administration/usage-accounting) before enabling any external use. A ZDR request alone does not exclude safety retention or cover external search tools.
 
 ## Document Discovery
 
@@ -103,7 +138,7 @@ dotnet build services/intelligence/Intelligence.csproj --no-restore
 dotnet services/intelligence/bin/Debug/net10.0/Intelligence.dll local --once
 ```
 
-A fresh database has no policy. New requests return 503 and the worker prints `idle`. The integration fixture enables the local route for synthetic accounts. Omit `--once` to poll continuously. Stop with Ctrl+C.
+A fresh database has no policy. Requests for the default return 503 and the worker prints `idle`. The integration fixture enables the local route for synthetic accounts. Omit `--once` to poll continuously. Stop with Ctrl+C.
 
 ## Submit and resume
 

@@ -11,6 +11,7 @@ The account service accepts browser requests. Only public catalog queries and do
 - Browse and filter the catalog by language, market, delivery country and currency. Each cursor belongs to one query. Open a product for source links, measurements, offers and price history. Compare two to five variants with an explicit replacement at capacity.
 - Register by email or sign in with Google when configured. Handle a verification challenge, confirm an authenticator, view recovery codes, inspect sessions and sign out of one or all sessions.
 - Maintain a collection with either membership plan, choose whether to save new chats, delete a request or account and download one validated export page at a time.
+- Choose an enabled [research provider](../intelligence/README.md#provider-selection) or keep the default. Confirm the effective provider and spending ceiling before sending. A changed offer needs a new confirmation. An uncertain submission keeps the original body and key for a manual retry. A confirmed [reservation refusal](../intelligence/README.md#provider-selection) releases the account controls. Only the worker receives credentials.
 - Inspect Premium allowances and existing research. Submit, cancel or renew a request, check its cost separately, review choices and missing evidence, manage watches and acknowledge notifications.
 
 ## Architecture

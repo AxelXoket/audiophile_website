@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.16.0
+  version: 1.19.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -471,8 +471,10 @@ paths:
         '200': { $ref: '#/components/responses/Job' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '503': { $ref: '#/components/responses/Unavailable' }
-        '409': { description: Key already bound to another request for this operation. }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+          description: Only a private application/problem+json response with status 503 and type /problems/reservation-declined confirms a refusal. Otherwise retry with the same request and key.
+        '409': { description: Key conflict or changed price or default provider. Confirm again. }
         '415': { description: Send JSON. }
         '422': { description: Invalid key, unknown variant or invalid request. }
         '429':
@@ -506,14 +508,16 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/Question' }
+            schema: { $ref: '#/components/schemas/ResearchQuestion' }
       responses:
         '202': { $ref: '#/components/responses/Job' }
         '200': { $ref: '#/components/responses/Job' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '503': { $ref: '#/components/responses/Unavailable' }
-        '409': { description: Key already bound to another request for this operation. }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+          description: Only a private application/problem+json response with status 503 and type /problems/reservation-declined confirms a refusal. Otherwise retry with the same request and key.
+        '409': { description: Key conflict or changed ceiling or route. Confirm the current offer. }
         '415': { description: Send JSON. }
         '422': { description: Invalid key, unknown variant or invalid request. }
         '429':
@@ -544,14 +548,16 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Unknown research job. }
-        '409': { description: Request key conflict, incomplete job or changed ceiling. }
+        '409': { description: Request key conflict, incomplete job, changed ceiling, retired provider or changed default. Start a new request to change providers. }
         '415': { description: Send JSON. }
         '422': { description: Invalid key, unknown variant or invalid request. }
         '429':
           description: Daily budget, monthly budget or concurrency limit reached.
           headers:
             Retry-After: { schema: { type: integer, minimum: 1 } }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+          description: Only a private application/problem+json response with status 503 and type /problems/reservation-declined confirms a refusal. Otherwise retry with the same request and key.
   /api/v1/research/{id}:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
@@ -819,11 +825,28 @@ components:
       minProperties: 1
       propertyNames: { $ref: '#/components/schemas/ListeningPreference/properties/field' }
       additionalProperties: { enum: [match, different, unknown, mixed, incomplete] }
+    DefaultProvider:
+      enum: [local, openrouter]
+    ReservationConfirmation:
+      description: Bind a new request to its effective route and displayed spending ceiling. Omit only for legacy clients.
+      type: object
+      additionalProperties: false
+      required: [route, ceilingMicros]
+      properties:
+        route:
+          oneOf:
+            - { const: local }
+            - { $ref: '#/components/schemas/ResearchProvider' }
+        ceilingMicros: { type: integer, minimum: 1, maximum: 9007199254740991 }
     Question:
       type: object
       additionalProperties: false
       required: [question]
       properties:
+        confirmation:
+          $ref: '#/components/schemas/ReservationConfirmation'
+          properties:
+            route: { $ref: '#/components/schemas/DefaultProvider' }
         question: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
         preferences:
           description: One entry per field. Active rules require local processing. A mandatory form must respect any wireless requirement.
@@ -851,6 +874,52 @@ components:
       then:
         required: [destination]
         properties: { destination: { type: object } }
+    ResearchProvider:
+      type: string
+      enum: [openrouter, claude, openai, gemini, deepseek]
+    ResearchQuestion:
+      description: Omit provider for the policy default. An explicit provider is retained on refresh and requires an enabled route. Its confirmation must name the same provider. Active listening rules stay local.
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        confirmation: { $ref: '#/components/schemas/ReservationConfirmation' }
+        question: { $ref: '#/components/schemas/Question/properties/question' }
+        preferences: { $ref: '#/components/schemas/Question/properties/preferences' }
+        lang: { $ref: '#/components/schemas/Question/properties/lang' }
+        variantIds: { $ref: '#/components/schemas/Question/properties/variantIds' }
+        destination: { $ref: '#/components/schemas/Question/properties/destination' }
+        maximum: { $ref: '#/components/schemas/Question/properties/maximum' }
+        provider: { $ref: '#/components/schemas/ResearchProvider' }
+      allOf:
+        - if: { required: [maximum], properties: { maximum: { type: number } } }
+          then: { required: [destination], properties: { destination: { type: object } } }
+        - if: { required: [provider] }
+          else:
+            properties:
+              confirmation:
+                properties:
+                  route: { $ref: '#/components/schemas/DefaultProvider' }
+          then:
+            properties:
+              preferences:
+                items: { properties: { importance: { const: ignore } } }
+            oneOf:
+              - properties:
+                  provider: { const: openrouter }
+                  confirmation: { properties: { route: { const: openrouter } } }
+              - properties:
+                  provider: { const: claude }
+                  confirmation: { properties: { route: { const: claude } } }
+              - properties:
+                  provider: { const: openai }
+                  confirmation: { properties: { route: { const: openai } } }
+              - properties:
+                  provider: { const: gemini }
+                  confirmation: { properties: { route: { const: gemini } } }
+              - properties:
+                  provider: { const: deepseek }
+                  confirmation: { properties: { route: { const: deepseek } } }
     ResearchLibrary:
       type: object
       additionalProperties: false
@@ -871,10 +940,18 @@ components:
         allowance:
           type: [object, 'null']
           additionalProperties: false
-          required: [asOf, researchCeilingMicros, dailyRemainingMicros, monthlyRemainingMicros, openSlots]
+          required: [asOf, defaultProvider, assistantCeilingMicros, researchCeilingMicros, dailyRemainingMicros, monthlyRemainingMicros, openSlots]
           properties:
             asOf: { type: string, format: date-time }
-            researchCeilingMicros: { type: integer, minimum: 1 }
+            providers:
+              description: Named external routes for new research only. An absent list offers only the default.
+              type: array
+              maxItems: 5
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/ResearchProvider' }
+            defaultProvider: { $ref: '#/components/schemas/DefaultProvider' }
+            assistantCeilingMicros: { type: integer, minimum: 1, format: int64 }
+            researchCeilingMicros: { type: integer, minimum: 1, format: int64 }
             dailyRemainingMicros: { type: integer, minimum: 0 }
             monthlyRemainingMicros: { type: integer, minimum: 0 }
             openSlots: { type: integer, minimum: 0, maximum: 100 }

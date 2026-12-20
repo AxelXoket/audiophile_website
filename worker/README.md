@@ -72,6 +72,7 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [038](../database/038_payment_summary.sql) | [Payment summary](#operation-summaries) |
 | [039](../database/039_feed_replay.sql) | [Repeated feed events](#refresh-and-recovery) |
 | [040](../database/040_photo_editing.sql) | [Optional photo processing](#original-photo-import) |
+| [041](../database/041_research_providers.sql) | [Premium research provider selection](../services/intelligence/README.md#provider-selection) |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 

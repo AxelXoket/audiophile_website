@@ -59,7 +59,7 @@ public sealed partial class CatalogTests
         using var paid = await host.Client();
         var paidSession = await SignIn(host, paid, "103");
         await using var admin = await fixture.Connect(db);
-        await DatabaseFixture.Execute(admin, ActivateResearch);
+        await DatabaseFixture.Execute(admin, ActivateResearch + EnableProviders);
         var job = await CreatedJob(paid, paidSession.Token);
         await using var source = NpgsqlDataSource.Create(fixture.Connection(db, "test_intelligence"));
         Assert.Equal("processed", await new ResearchWorker(source, new SimulatedResearch("valid")).RunOnce(Cancel));
@@ -152,6 +152,20 @@ public sealed partial class CatalogTests
                             }, Cancel));
                             await run.StandardInput.WriteLineAsync("ready");
                         }
+                        else if (line == "PRESELECT")
+                        {
+                            Assert.Equal(4L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+                            await run.StandardInput.WriteLineAsync("ready");
+                        }
+                        else if (line == "SELECTED")
+                        {
+                            Assert.Equal(1L, await DatabaseFixture.Scalar(admin, """
+                                SELECT count(*) FROM research.job j JOIN billing.reservation r ON r.job_id=j.id
+                                WHERE j.state='Queued' AND j.provider='gemini' AND j.intent->>'provider'='gemini'
+                                    AND j.operation='research' AND r.status='Reserved' AND r.dispatched_at IS NULL
+                                """));
+                            await run.StandardInput.WriteLineAsync("selected");
+                        }
                         else if (line == "PHOTO")
                         {
                             await using var rights = await fixture.Connect(db, "test_rights");
@@ -196,7 +210,7 @@ public sealed partial class CatalogTests
             directory.Delete();
         }
 
-        Assert.Equal(4L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+        Assert.Equal(5L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
         await Request(disposable, HttpMethod.Get, "me", 401);
         await Request(first, HttpMethod.Get, "me", 401);
         Assert.Equal("s12-pro", (string?)Assert.Single((await Request(second, HttpMethod.Get, "collection", 200))!.AsArray())!["variantId"]);

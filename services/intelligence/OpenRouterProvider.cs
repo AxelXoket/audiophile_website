@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Catalog.Contracts;
 
 namespace Catalog.Intelligence;
@@ -28,8 +27,7 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
     public string Route => "openrouter";
 
     public OpenRouterProvider(RouterApproval approval, string token) : this(approval, token, TimeProvider.System,
-        new SocketsHttpHandler { AllowAutoRedirect=false, UseCookies=false, UseProxy=false,
-            ConnectTimeout=TimeSpan.FromSeconds(5), PooledConnectionLifetime=TimeSpan.FromMinutes(5) }) { }
+        ProviderProtocol.Transport()) { }
 
     internal OpenRouterProvider(RouterApproval approval, string token, TimeProvider time, HttpMessageHandler handler,
         SearchApproval? search = null)
@@ -39,7 +37,7 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
         this.time = time;
         this.search = search;
         this.token = token;
-        http = new HttpClient(handler) { Timeout=TimeSpan.FromSeconds(55), MaxResponseContentBufferSize=65536 };
+        http = ProviderProtocol.Client(handler);
     }
 
     private static bool Key(string? value) => value is { Length: > 0 and <= 128 } &&
@@ -68,7 +66,7 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
                 limit.CompletionPerMillion*CompletionLimit)<=approval.MaximumMicros;
     }
 
-    internal bool Allows(long ceiling, Variant[] products)
+    internal bool Approved(long ceiling)
     {
         return approval.Region is "eu" or "us" && approval.RegionalProcessing && approval.ZdrOnly &&
             approval.StrictOutput && approval.ValidUntil > time.GetUtcNow().AddSeconds(60) &&
@@ -76,22 +74,26 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
             !string.IsNullOrWhiteSpace(approval.ProviderName) &&
             Key(approval.Model) && approval.Model.Count(c=>c=='/')==1 && !approval.Model.StartsWith("openrouter/",StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(token) && token.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
-            ReviewedRoute() && ReviewedPrice() &&
-            products.Length is > 0 and <= 40 &&
-            products.All(p => p.Form is "wireless-in-ear" or "in-ear" or "over-ear" or "on-ear");
+            ReviewedRoute() && ReviewedPrice();
     }
+
+    internal bool Allows(long ceiling, Variant[] products) =>
+        Approved(ceiling) && ProviderProtocol.AllowedProducts(products) && Fits(products,null);
+
+    private bool Fits(Variant[] products, SearchScope? scope) =>
+        Payload(products,scope).Length + ProviderProtocol.FramingAllowance <= approval.Controls.PromptTokenBound;
 
     internal bool NeedsLookup(ResearchTask task) => search!=null && SearchScope.Requested(task);
 
     internal bool AllowsLookup(ResearchTask task, Variant[] products, SearchScope scope) =>
         search!=null && products.Length==1 && Allows(task.CeilingMicros,products) &&
         ReviewedPrice(search.SearchMicros) && scope.Approved(search,task,products[0],
-            approval.Region,time.GetUtcNow().AddSeconds(60));
+            approval.Region,time.GetUtcNow().AddSeconds(60)) && Fits(products,scope);
 
     private byte[] Payload(Variant[] products, SearchScope? scope)
     {
         string options=scope==null
-            ? JsonSerializer.Serialize(products.Select((p,i)=>new { slot=i, form=p.Form }))
+            ? ProviderProtocol.Options(products)
             : $"{products[0].Brand} {products[0].Model} {scope.Topic}";
         var body=JsonSerializer.SerializeToNode(new
         {
@@ -101,7 +103,7 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
                     completion=approval.Controls.CompletionPerMillion, request=0 } },
             messages=scope==null ? new[]
             {
-                new { role="system",content="Select up to five options. Prefer distinct forms and preserve the given order within a form. Return only slot numbers." },
+                new { role="system",content=ProviderProtocol.Instructions },
                 new { role="user",content=options }
             } : [new { role="user",content=options }],
             response_format=new
@@ -122,8 +124,6 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
         return JsonSerializer.SerializeToUtf8Bytes(body);
     }
 
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record Selection(int[] Slots);
 
     private static long? Cost(JsonElement response)
     {
@@ -139,7 +139,7 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
 
     internal async Task<ProviderReply> Send(ResearchTask task, Variant[] variants, SearchScope? scope, CancellationToken ct)
     {
-        if (task.Intent.Preferences != null || (scope==null ? !Allows(task.CeilingMicros, variants)
+        if (task.Intent.Provider != null && task.Intent.Provider != Route || task.Intent.Preferences != null || (scope==null ? !Allows(task.CeilingMicros, variants)
             : !AllowsLookup(task,variants,scope))) return new("Failed",0,null);
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://{approval.Region}.openrouter.ai/api/v1/chat/completions");
@@ -169,12 +169,8 @@ public sealed class OpenRouterProvider : IResearchProvider, IDisposable
                 message.TryGetProperty("tool_calls",out _) || message.TryGetProperty("function_call",out _) ||
                 message.TryGetProperty("refusal",out var refusal) && refusal.ValueKind!=JsonValueKind.Null) return rejected;
             var content=message.GetProperty("content").GetString();
-            if (content is not { Length: > 0 and <= 1024 }) return rejected;
-            var slots=JsonSerializer.Deserialize<Selection>(content,ResearchJson.Options)?.Slots;
-            if (slots is not { Length: > 0 and <= 5 } || slots.Any(i=>i<0 || i>=variants.Length) ||
-                slots.Distinct().Count()!=slots.Length) return rejected;
-            var picks=slots.Select(i=>variants[i]).ToArray();
-            var report=LocalResearch.Explain(task,picks);
+            var report=ProviderProtocol.Report(task,variants,content);
+            if (report==null) return rejected;
             if (scope==null) return new("Completed",spent,report);
             if (spent<search!.SearchMicros) return rejected;
             return new ProviderReply("Completed",spent,report with { Gaps=["evidence"] })

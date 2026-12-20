@@ -1,5 +1,5 @@
 import type { components, operations } from "./accounts.generated";
-import { AccountError, check, createAccount, destination, exact, identifier, integer, member,
+import { AccountError, ReservationDeclined, check, createAccount, destination, exact, identifier, integer, member,
   preference, preferenceOptions, unique, uuid, validDate, watch, watchTopics } from "./account.ts";
 import { broadcast } from "./access.ts";
 import { states, validateJob, watchJob } from "./research.ts";
@@ -10,7 +10,14 @@ type SessionPage = operations["listMySessions"]["responses"][200]["content"]["ap
 type Watch = Schema["Watch"];
 type Job = Schema["JobStatus"];
 type Receipt = Schema["JobReceipt"];
-type Request = Schema["Question"];
+type Request = Schema["ResearchQuestion"];
+export const providerNames = {
+  openrouter: "OpenRouter", claude: "Claude", openai: "OpenAI", gemini: "Gemini", deepseek: "DeepSeek"
+} satisfies Record<Schema["ResearchProvider"], string>;
+
+function knownProvider(value: unknown): value is Schema["ResearchProvider"] {
+  return typeof value === "string" && Object.hasOwn(providerNames, value);
+}
 type WatchRow = Watch & { id: string; paused: boolean };
 
 function key(value: unknown): value is string {
@@ -44,7 +51,10 @@ export function questionFrom(form: FormData): Request {
       name === "weight" ? { maximumGrams: Number(field(name)) } : { value: field(name) };
     preferences.push({ field: name, importance, ...condition });
   }
+  const provider = form.get("provider");
+  check(provider === null || provider === "" || knownProvider(provider), 422);
   const result: Request = {
+    ...(provider ? { provider } : {}),
     question: field("question"), lang: field("lang") === "tr" ? "tr" : "en",
     variantIds: field("variants").split(/\s+/).filter(Boolean),
     ...(preferences.length ? { preferences } : {}),
@@ -55,15 +65,40 @@ export function questionFrom(form: FormData): Request {
   return result;
 }
 
+type Allowance = NonNullable<Schema["ResearchLibrary"]["allowance"]>;
+
+function validDefault(route: unknown) {
+  return route === "local" || route === "openrouter";
+}
+
+function quote(operation: Receipt["operation"], body: Request, allowance: Allowance) {
+  validateQuestion(body);
+  const route = body.provider ?? allowance.defaultProvider;
+  const ceilingMicros = operation === "research" ? allowance.researchCeilingMicros : allowance.assistantCeilingMicros;
+  check(validDefault(allowance.defaultProvider) && integer(ceilingMicros, 1) &&
+    (!body.provider || (operation === "research" && allowance.providers?.includes(body.provider))) &&
+    (route === "local" || !body.preferences?.some(item => item.importance !== "ignore")), 409);
+  return { ...body, confirmation: { route, ceilingMicros } };
+}
+
 function validateQuestion(body: Request) {
-  const { question, lang, variantIds, preferences, maximum } = body;
-  check(fields(body, ["question","lang","variantIds","preferences","maximum","destination"]) &&
+  const { question, lang, variantIds, preferences, maximum, confirmation } = body;
+  if (confirmation !== undefined) {
+    check(confirmation && fields(confirmation, ["route", "ceilingMicros"]) &&
+      integer(confirmation.ceilingMicros, 1) &&
+      (body.provider ? confirmation.route === body.provider : validDefault(confirmation.route)) &&
+      (confirmation.route === "local" || !Array.isArray(preferences) ||
+        preferences.every(p => p?.importance === "ignore")), 422);
+  }
+  check(fields(body, ["question","lang","variantIds","preferences","maximum","destination","provider","confirmation"]) &&
+    (body.provider === undefined || knownProvider(body.provider)) &&
     typeof question === "string" && question.trim() && question.length <= 2000 &&
     (lang === undefined || lang === "en" || lang === "tr") &&
     (variantIds == null || (Array.isArray(variantIds) && variantIds.length <= 5 && unique(variantIds) &&
       variantIds.every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id)))) &&
     (preferences == null || (Array.isArray(preferences) && preferences.length <= 12 &&
-      preferences.every(preference) && unique(preferences.map(p => p.field)))) &&
+      preferences.every(preference) && unique(preferences.map(p => p.field)) &&
+      (!body.provider || preferences.every(p => p.importance === "ignore")))) &&
     (body.destination == null || destination(body.destination)) &&
     (maximum == null || (typeof maximum === "number" && maximum > 0 && maximum <= 1e8 &&
       body.destination != null)), 422);
@@ -130,7 +165,8 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
       pending = undefined;
       return result;
     } catch (error) {
-      if (error instanceof AccountError && error.status < 500 && error.status !== 429) pending = undefined;
+      if (error instanceof ReservationDeclined ||
+          (error instanceof AccountError && error.status < 500 && error.status !== 429)) pending = undefined;
       throw error;
     } finally {
       submitting = false;
@@ -240,15 +276,22 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
       const a = page.allowance;
       check(a === null || (a && date(a.asOf) && integer(a.researchCeilingMicros, 1) &&
         integer(a.dailyRemainingMicros) && integer(a.monthlyRemainingMicros) && integer(a.openSlots) && a.openSlots <= 100));
+      if (a && (a.defaultProvider !== undefined || a.assistantCeilingMicros !== undefined))
+        check(validDefault(a.defaultProvider) && integer(a.assistantCeilingMicros, 1) &&
+          a.assistantCeilingMicros <= a.researchCeilingMicros);
+      if (a?.providers !== undefined)
+        check(Array.isArray(a.providers) && a.providers.every(knownProvider) && unique(a.providers));
       return page;
     },
     async job(id: string) {
       const expected = pathId(id);
       return validateJob(await data<Job>(await request("research/" + expected)), expected);
     },
+    quote,
     start(operation: Receipt["operation"], body: Request) {
       check(operation === "research" || operation === "assistant", 422);
       validateQuestion(body);
+      check(operation === "research" || body.provider === undefined, 422);
       return begin(operation === "research" ? "research" : "assistant/messages", body, operation);
     },
     renew(id: string, ceilingMicros: number) {

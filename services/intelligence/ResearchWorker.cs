@@ -54,9 +54,14 @@ public sealed class ResearchWorker(NpgsqlDataSource data, IResearchProvider prov
         var snapshot = JsonSerializer.Deserialize<Context>(raw, ResearchJson.Options)!;
         if (snapshot.Route!=provider.Route) return "stale";
         task=task with { CeilingMicros=snapshot.Ceiling, Operation=snapshot.Operation, Intent=snapshot.Intent };
-        if (snapshot.Missing || provider.Route!="local" &&
-            (task.Intent.Preferences != null ||
-             provider is not OpenRouterProvider router || !router.Allows(task.CeilingMicros,snapshot.Variants)))
+        bool approved = provider switch
+        {
+            OpenRouterProvider router => router.Allows(task.CeilingMicros, snapshot.Variants),
+            DirectProvider direct => direct.Allows(task, snapshot.Variants),
+            _ => provider.Route == "local"
+        };
+        if (snapshot.Missing || !approved || task.Intent.Provider != null && task.Intent.Provider != provider.Route ||
+            provider.Route != "local" && task.Intent.Preferences != null)
             return await Finish(task, new("Failed", 0, null), ct);
 
         var discovery=provider as OpenRouterProvider;
