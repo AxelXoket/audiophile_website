@@ -1,4 +1,4 @@
-import { Outlet, Scripts, useLoaderData } from "react-router";
+import { Links, Outlet, Scripts, useLoaderData } from "react-router";
 import type { Route } from "./+types/root";
 
 export function loader({ request }: Route.LoaderArgs) {
@@ -12,5 +12,6 @@ export default function Root() {
     <meta charSet="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The Audiophile Catalog</title>
+    <Links nonce={nonce} />
   </head><body><main><Outlet /></main><Scripts nonce={nonce} /></body></html>;
 }

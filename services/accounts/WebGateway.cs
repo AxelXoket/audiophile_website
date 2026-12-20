@@ -45,8 +45,10 @@ internal static class WebGateway
                 Forward(http, pages, "/" + language + "/compare", "html"));
         }
         app.MapGet("/assets/{file}", (HttpContext http, string file) =>
-            Safe(file) && file.EndsWith(".js", StringComparison.Ordinal)
-                ? Forward(http, pages, "/assets/" + file, "script") : Missing(http));
+            !Safe(file) ? Missing(http) :
+            file.EndsWith(".js", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "script") :
+            file.EndsWith(".css", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "style") :
+            Missing(http));
         foreach (var route in new[] { "products", "search", "filters" })
             app.MapGet("/api/v1/" + route, (HttpContext http) => Forward(http, products, "/api/v1/" + route));
         foreach (var suffix in new[] { "", "/offers", "/price-history", "/measurements" })
@@ -112,6 +114,7 @@ internal static class WebGateway
             {
                 "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 503,
                 "script" => media?.MediaType is "application/javascript" or "text/javascript" && status == 200,
+                "style" => media?.MediaType == "text/css" && status == 200,
                 "jpeg" => media?.MediaType == "image/jpeg" && status == 200 && result.Headers.Contains("Link"),
                 _ => media?.MediaType == "application/json" && status == 200
             };
@@ -130,7 +133,7 @@ internal static class WebGateway
                 var forms = login ? "'self' https://accounts.google.com" : "'self'";
                 var frames = login ? "https://challenges.cloudflare.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
-                    $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; connect-src 'self'; img-src 'self'";
+                    $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; connect-src 'self'; img-src 'self'";
                 response.Headers["X-Robots-Tag"] = "noindex";
             }
             await result.Content.CopyToAsync(response.Body, timeout.Token);

@@ -173,6 +173,13 @@ public sealed partial class CatalogTests
                                 new(photo.GrantVersion, Catalog.Contracts.ProductPhoto.Required, Now.AddHours(1)), Cancel);
                             await run.StandardInput.WriteLineAsync(photo.Sha256);
                         }
+                        else if (line == "WITHDRAW_PHOTO")
+                        {
+                            await using var rights = await fixture.Connect(db, "test_rights");
+                            await Catalog.Publication.PostgresPublisher.ChangeGrantAsync(rights, photo.GrantKey,
+                                new(photo.GrantVersion + 1, Catalog.Contracts.Usage.None, Now.AddHours(1)), Cancel);
+                            await run.StandardInput.WriteLineAsync("withdrawn");
+                        }
                         else if (line == "ALERT")
                         {
                             await using var alerts = await fixture.Connect(db, "test_alerts");

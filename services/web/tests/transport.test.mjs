@@ -13,7 +13,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers });
 const fixture = (override = {}, inspect = () => {}) => catalog("https://sample.invalid", async request => {
   inspect(request);
   return json({ context, publicationVersion: 4, rightsVersion: 1, synthetic: true,
-    asOf: "2026-12-19T10:00:00Z", data: [product], ...override });
+    asOf: "2026-12-19T10:00:00Z", displayUntil: "2026-12-19T10:02:00Z", data: [product], ...override });
 });
 
 test("market, destination and repeated filters remain independent", async () => {
@@ -43,6 +43,9 @@ for (const [name, change] of Object.entries({
   otherDestination: { context: { ...context, shipTo: "FR" } },
   otherLanguage: { context: { ...context, lang: "en" } },
   otherCurrency: { context: { ...context, currency: "USD" } },
+  noDeadline: { displayUntil: null },
+  expired: { displayUntil: "2026-12-19T10:00:00Z" },
+  malformedDeadline: { displayUntil: "2027-02-30T10:05:00Z" },
   wrongRights: { rightsVersion: 0 },
   invalidPublication: { publicationVersion: 0 },
   missingVersion: { publicationVersion: null },
@@ -63,13 +66,13 @@ test("only the requested product may supply the detail", async () => {
 });
 
 test("reject a price for another destination under a valid envelope", async () => {
-  const data = [{ total: 80, quote: { variantId: variant.id, deliveryConfirmed: true,
+  const data = [{ expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1, total: 80, quote: { variantId: variant.id, deliveryConfirmed: true,
     price: 80, tax: 0, shipping: 0, destination: { market: "DE", shipTo: "FR", currency: "EUR" } } }];
   await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
 });
 
 test("a partial total cannot be shown as a delivered price", async () => {
-  const data = [{ total: 80, quote: { variantId: variant.id, deliveryConfirmed: false,
+  const data = [{ expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1, total: 80, quote: { variantId: variant.id, deliveryConfirmed: false,
     price: 80, tax: null, shipping: null, destination: { market: "DE", shipTo: "TR", currency: "EUR" } } }];
   await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
 });
@@ -77,8 +80,10 @@ test("a partial total cannot be shown as a delivered price", async () => {
 test("only complete totals match the quoted amounts", async () => {
   const quote = { variantId: variant.id, deliveryConfirmed: true,
     price: 77.1, tax: 1.1, shipping: 1.1, destination: { market: "DE", shipTo: "TR", currency: "EUR" } };
-  const prices = total => fixture({ data: [{ quote, total }] }).prices(context, variant.id, false, signal);
-  assert.equal((await prices(79.3)).data[0].total, 79.3);
+  const prices = total => fixture({ data: [{ quote, total, expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1 }] }).prices(context, variant.id, false, signal);
+  const valid = prices(79.3);
+  await assert.doesNotReject(valid);
+  assert.equal((await valid).data[0].total, 79.3);
   await assert.rejects(prices(79.31), { status: 502 });
   await assert.rejects(prices(null), { status: 502 });
 });
@@ -181,4 +186,9 @@ test("changing sessions cancels pending events", async () => {
     return stream(record(1, "Completed"));
   }), { name: "AbortError" });
   assert.equal(received.length, 0);
+});
+
+test("a real February date remains a valid display bound", async () => {
+  const displayUntil = "2027-02-28T10:05:00Z";
+  assert.equal((await fixture({ displayUntil }).browse(context, signal)).displayUntil, displayUntil);
 });

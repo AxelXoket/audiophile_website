@@ -2,6 +2,8 @@
 
 Pass the language, seller market, shipping destination, and currency separately as defined in the [OpenAPI contract](../../contracts/public-api.yaml). For example, use `lang=en&market=DE&shipTo=FR&currency=EUR`. The API validates the format of country and currency codes. It returns an empty list when no offers match.
 
+Each successful JSON response includes `asOf` and `displayUntil`. Stop displaying the result at the earlier of a withdrawal and this exclusive deadline. It covers the page window, photo grants, supporting evidence and current quote freshness. Historical exchange rates use the observation time for the rate period and the current time for display permission. A deadline does not guarantee that a grant will remain active.
+
 ## Reference prices
 
 On offers and price history, add `sourceCurrency=EUR` to `lang=en&market=DE&shipTo=FR&currency=TRY` to see EUR quotes with an informational TRY estimate. Without a distinct source currency the response retains its original shape. An estimate never changes the seller's quote, total, delivery section or stock. Converted results cannot trigger price alerts or change catalog ordering.

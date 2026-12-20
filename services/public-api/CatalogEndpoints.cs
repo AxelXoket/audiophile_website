@@ -110,7 +110,8 @@ public static class CatalogEndpoints
             var view = new CatalogView(snapshot, context, now, route == "search", photos);
             IResult Ok(object data, string? nextCursor = null) => Results.Ok(new
             {
-                synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now, data, nextCursor
+                synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now,
+                displayUntil = view.DisplayUntil, data, nextCursor
             });
 
             if (page != null)
@@ -120,9 +121,10 @@ public static class CatalogEndpoints
                     return Results.Problem(statusCode: 409);
                 var window = snapshot.Window ?? page.Select(snapshot, view, now);
                 if (window.Missing || window.Until <= now) return Results.Problem(statusCode: 409);
+                view.LimitDisplay(window.Until);
                 if (page.Facets) return Ok(new { window.Brands, window.Forms });
                 var index = snapshot.Variants.ToDictionary(v => v.Id);
-                return Ok(window.Ids.Select(id => view.Product(index[id])), page.Next(context, snapshot, window));
+                return Ok(window.Ids.Select(id => view.Product(index[id])).ToArray(), page.Next(context, snapshot, window));
             }
 
             var variants = snapshot.Variants.ToDictionary(v => v.Id);
@@ -130,7 +132,7 @@ public static class CatalogEndpoints
             {
                 if (!ids.All(variants.ContainsKey)) return Results.Problem(statusCode: 404);
                 var selected = ids.Select(id => variants[id]).ToArray();
-                return Ok(selected.Select(v => view.Product(v, selected)));
+                return Ok(selected.Select(v => view.Product(v, selected)).ToArray());
             }
 
             var id = (string)request.RouteValues["id"]!;
@@ -138,9 +140,9 @@ public static class CatalogEndpoints
                 return Results.Problem(statusCode: 404);
             return route switch
             {
-                "products/{id}/offers" => Ok(view.Offers(id)),
-                "products/{id}/price-history" => Ok(view.Offers(id, history: true).OrderBy(o => o.Quote.ObservedAt)),
-                "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null)),
+                "products/{id}/offers" => Ok(view.Offers(id).ToArray()),
+                "products/{id}/price-history" => Ok(view.Offers(id, history: true).OrderBy(o => o.Quote.ObservedAt).ToArray()),
+                "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null).ToArray()),
                 _ => Ok(view.Product(variant))
             };
         }

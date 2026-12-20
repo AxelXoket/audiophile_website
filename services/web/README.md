@@ -18,6 +18,8 @@ The account service accepts browser requests. Only public catalog queries and do
 
 The [account contract](../../contracts/accounts-api.yaml) and [catalog contract](../../contracts/public-api.yaml) supply the generated types. Document loaders use a fixed HTTPS origin. The browser reads private data after hydration. Identity, export and research streams stay on the account service. The account panel requires a valid session tag from `GET /api/v1/me` before requesting any other private section. Deploy the matching account service first. The same job validator checks a direct read and the saved snapshot used for stream recovery. Missing API paths never return a document.
 
+Catalog, product and comparison documents include a server snapshot. The browser keeps it hidden until a fresh read succeeds. It clears the results on page hide, checks again on return and polls visible pages every 15 seconds. A withdrawal can take until the next read completes to appear. Known [display deadlines](../public-api/README.md) hide the results even when a poll is pending. A failed recheck clears the affected data. Product details remain available during temporary outages of offers, price history or measurements. Missing products, conflicting versions and invalid responses prevent display.
+
 ## Quick Start
 
 Use Node.js 24.24.0 and npm 12.2.3. On Windows place the verified Node executable at `.runtime/node.exe` and the unpacked npm distribution at `.runtime/package` inside this directory. The launcher selects the sibling npm distribution and keeps the runtime, cache and dependencies local. Run these commands from this directory.
@@ -26,6 +28,7 @@ Use Node.js 24.24.0 and npm 12.2.3. On Windows place the verified Node executabl
 .\.runtime\node.exe web.mjs ci
 .\.runtime\node.exe web.mjs build
 .\.runtime\node.exe web.mjs test
+.\.runtime\node.exe --require ./tests/offline.cjs --test --test-isolation=none tests/documents.mjs
 ```
 
 Serve the production build from this directory. Replace the sample origin with the exact HTTPS origin of the [account service](../accounts/README.md). Its certificate must be trusted by the browser and Node. For a local CA, supply only the public CA file through `NODE_EXTRA_CA_CERTS`.
@@ -42,7 +45,7 @@ Open `/account`, `/en`, `/tr` or `/en/catalog?market=DE&shipTo=FR&currency=EUR` 
 
 ## Privacy and Security
 
-The gateway discards incoming identity headers on public reads and accepts only known routes. It disables upstream redirects and cookie storage. HTML uses a new script nonce on each request. Private responses and catalog documents use `private, no-store`. No credentials are written to browser storage. The account service issues the session cookie. A 30-day session never saves the password. A challenge pauses sign-in. The web form requests the verification widget only on demand and leaves that document before loading private content. See the [account flow](../accounts/README.md#request-flow) for the Google return paths and session binding.
+The gateway discards incoming identity headers on public reads and accepts only known routes. It disables upstream redirects and cookie storage. HTML uses a new script nonce on each request. The renderer links compiled stylesheets through the route manifest. The gateway accepts same-origin CSS assets only with a successful `text/css` response. Private responses and catalog documents use `private, no-store`. No credentials are written to browser storage. The account service issues the session cookie. A 30-day session never saves the password. A challenge pauses sign-in. The web form requests the verification widget only on demand and leaves that document before loading private content. See the [account flow](../accounts/README.md#request-flow) for the Google return paths and session binding.
 
 Only public comparison IDs and a random tab identifier use session storage. A hidden account page clears its displayed data and aborts private reads. A pending paid request can survive this reset in page memory. The client offers a manual retry with the same payload and key only after checking the same session and Premium access. A reload loses the pending request. Check the library before submitting again. The event reader resumes by event ID, retries interrupted reads with bounded backoff and requests a snapshot after HTTP 410. Reconnecting never submits paid work.
 
@@ -54,7 +57,7 @@ Only public comparison IDs and a random tab identifier use session storage. A hi
 
 ## Verification
 
-Build and run the web tests first. For the optional test use the repository's [PostgreSQL test prerequisites](../../README.md#verification), the [reviewed original JPEG](../ingestion/README.md#product-photos), a compatible local Chromium executable and the project runtime. From the repository root on Windows run the following commands. The web test build includes an extra xUnit case. Build without that property for the standard suite.
+Deploy the catalog API with `displayUntil` before updating the renderer. Catalog pages require JavaScript for live permission checks. Build and run the web tests first. For the optional test use the repository's [PostgreSQL test prerequisites](../../README.md#verification), the [reviewed original JPEG](../ingestion/README.md#product-photos), a compatible local Chromium executable and the project runtime. From the repository root on Windows run the following commands. The web test build includes an extra xUnit case. Build without that property for the standard suite.
 
 ```powershell
 $env:WEB_TEST_BROWSER = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"

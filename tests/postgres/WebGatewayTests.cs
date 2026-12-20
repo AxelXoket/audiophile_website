@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Catalog.Accounts;
+using Catalog.Contracts;
+using Catalog.PublicApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +16,10 @@ public class WebGatewayTests
 {
     [Theory]
     [InlineData("document")]
+    [InlineData("style")]
+    [InlineData("style-media")]
+    [InlineData("style-redirect")]
+    [InlineData("style-map")]
     [InlineData("catalog")]
     [InlineData("private-query")]
     [InlineData("private-body")]
@@ -35,9 +41,15 @@ public class WebGatewayTests
         server.Run(async context => {
             Interlocked.Increment(ref calls);
             leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For");
+            if (scenario.StartsWith("style", StringComparison.Ordinal))
+                leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") ||
+                    context.Request.Path != "/assets/main-1_a.css" || context.Request.QueryString.HasValue;
             context.Response.Headers.SetCookie = "example=wrong";
             var result = scenario switch {
                 "document" => Results.Content("<html></html>", "text/html"),
+                "style" => Results.Content("/* fixture */", "text/css"),
+                "style-media" => Results.Content("not CSS", "text/javascript"),
+                "style-redirect" => Results.Redirect("/assets/other.css"),
                 "photo-404" => Results.Problem(statusCode: 404),
                 "photo-503" => Results.Problem(statusCode: 503),
                 "redirect" => Results.Redirect("/unexpected"),
@@ -48,7 +60,7 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = scenario is "document" or "private-query";
+        bool render = scenario is "document" or "private-query" or "style" or "style-media" or "style-redirect";
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
             routes: app => WebGateway.Map(app, render ? url : closed, render ? closed : url));
@@ -59,6 +71,8 @@ public class WebGatewayTests
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.1");
         var path = scenario switch {
             "document" => "/account",
+            "style" or "style-media" or "style-redirect" => "/assets/main-1_a.css",
+            "style-map" => "/assets/main-1_a.css.map",
             "private-query" => "/tr/catalog?email=fixture&token=private",
             "photo-404" or "photo-503" => "/media/products/fixture/" + new string('a', 64) + ".jpg",
             "missing" => "/api/v1/unknown",
@@ -71,18 +85,88 @@ public class WebGatewayTests
         };
         var expected = scenario switch {
             "private-query" => 400, "private-body" or "invalid-selection" => 422,
-            "missing" or "photo-404" => 404, "photo-503" => 503, "redirect" or "wrong-media" => 502, _ => 200
+            "missing" or "style-map" or "photo-404" => 404, "photo-503" => 503,
+            "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(scenario is "missing" or "private-query" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(scenario is "missing" or "style-map" or "private-query" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.False(response.Headers.Contains("Link"));
-        if (expected >= 400 && scenario != "missing")
+        if (scenario == "document")
+        {
+            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("style-src 'self'", policy.Split("; "));
+            Assert.DoesNotContain("unsafe-inline", policy);
+            Assert.Contains("'strict-dynamic'", policy);
+        }
+        if (scenario == "style")
+        {
+            Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("/* fixture */", await response.Content.ReadAsStringAsync(ct));
+        }
+        if (expected >= 400 && scenario is not ("missing" or "style-map"))
         {
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
+        }
+        await server.StopAsync(ct);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Theory]
+    [InlineData("products/demo", 1)]
+    [InlineData("comparisons", 1)]
+    [InlineData("products", 1)]
+    [InlineData("filters", 3)]
+    [InlineData("products/demo/offers", 2)]
+    [InlineData("products/demo/price-history", 4)]
+    public async Task DisplayWindowEndsAtTheFirstRelevantDeadline(string route, int seconds)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new Clock();
+        var start = clock.Now;
+        var model = new Variant("demo", "Fixture", "One", "in-ear");
+        var hash = new string('a', 64);
+        var photo = new ProductPhoto(model, hash, 1, new("/photo", 10, 10, "source", "credit", "license"),
+            () => true, _ => throw new InvalidOperationException());
+        var photos = new Dictionary<string, ProductPhoto> { [model.Id] = photo };
+        var price = new Listing("shop", 1, new(model.Id, new("DE", "FR", "EUR"), 5, 1, 1, 1, true,
+            start.AddMinutes(-30).AddSeconds(2)));
+        var snapshot = new Snapshot(7, 3, [model, model with { Id = "other" }],
+            System.Collections.Immutable.ImmutableDictionary<string, Grant>.Empty
+                .Add(photo.GrantKey, new(1, ProductPhoto.Required, start.AddSeconds(1)))
+                .Add("shop", new(1, Usage.Display | Usage.History, start.AddSeconds(4))), [price], [price]);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        server.MapCatalog((_, _) => Task.FromResult(route is "products" or "filters"
+            ? snapshot with { Window = new(["demo"], false, start.AddSeconds(3), [], []) }
+            : snapshot), clock, () => photos);
+        await server.StartAsync(ct);
+        using var client = LoopbackClient.Create(new Uri(server.Urls.Single()));
+        var url = "/api/v1/" + route + "?lang=en&market=DE&shipTo=FR&currency=EUR";
+        using var response = route == "comparisons"
+            ? await client.PostAsJsonAsync(url, new { ids = new[] { "demo", "other" } }, ct)
+            : await client.GetAsync(url, ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = (await response.Content.ReadFromJsonAsync<JsonNode>(ct))!;
+        Assert.Equal(start.AddSeconds(seconds), (DateTimeOffset?)body["displayUntil"]);
+        if (route == "products/demo")
+        {
+            clock.Now = start.AddSeconds(1);
+            var next = (await client.GetFromJsonAsync<JsonNode>(url, ct))!;
+            Assert.Equal((long?)body["rightsVersion"], (long?)next["rightsVersion"]);
+            Assert.NotNull(body["data"]!["photo"]);
+            Assert.Null(next["data"]!["photo"]);
+            Assert.Equal(start.AddSeconds(2), (DateTimeOffset?)next["displayUntil"]);
         }
         await server.StopAsync(ct);
     }

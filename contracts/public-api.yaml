@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.9.0
+  version: 1.10.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -354,12 +354,16 @@ components:
   schemas:
     Envelope:
       type: object
-      required: [synthetic, publicationVersion, rightsVersion, asOf, context, data]
+      required: [synthetic, publicationVersion, rightsVersion, asOf, displayUntil, context, data]
       properties:
         synthetic: { type: boolean }
         publicationVersion: { type: integer, minimum: 0 }
         rightsVersion: { type: integer, minimum: 0 }
         asOf: { type: string, format: date-time }
+        displayUntil:
+          type: string
+          format: date-time
+          description: Exclusive upper bound on display of this response. Recheck for earlier withdrawals.
         nextCursor: { type: [string, 'null'], description: Null on the final page and unpaged responses. }
         context:
           type: object

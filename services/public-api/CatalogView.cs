@@ -17,6 +17,14 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
     IReadOnlyDictionary<string, ProductPhoto>? photos = null)
 {
     internal static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
+    // Only evidence used by this request may shorten the display window.
+    internal DateTimeOffset DisplayUntil { get; private set; } = now.AddMinutes(5);
+
+    internal void LimitDisplay(DateTimeOffset end)
+    {
+        if (end < DisplayUntil) DisplayUntil = end;
+    }
+
     private ILookup<string, Listing>? byVariant;
     private readonly Destination requested = new(context.Market, context.ShipTo, context.SourceCurrency ?? context.Currency);
 
@@ -45,10 +53,16 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             decimal? total = q.DeliveryConfirmed ? q.Price + q.Shipping + q.Tax : null;
             bool eligible = !history && context.SourceCurrency == null && total.HasValue && q.Stock > 0 &&
                 grant.Allows(item.GrantVersion, Usage.Notify, now);
-            yield return new(item.Source, item.GrantVersion, grant.ExpiresAt, q, section, total, eligible)
+            var estimate = Estimate(item, total, history ? q.ObservedAt : now);
+            LimitDisplay(grant.ExpiresAt);
+            if (!history) LimitDisplay(q.ObservedAt + MaxAge);
+            if (estimate?.Rate is { } rate)
             {
-                Estimate = Estimate(item, total, history ? q.ObservedAt : now)
-            };
+                LimitDisplay(rate.ExpiresAt);
+                if (!history) LimitDisplay(rate.ValidUntil);
+            }
+            yield return new(item.Source, item.GrantVersion, grant.ExpiresAt, q, section, total, eligible)
+                { Estimate = estimate };
         }
     }
 
@@ -101,6 +115,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             }
             return result.ToArray();
         }
+        foreach (var proof in selected[variant].SelectMany(field => field.Proofs)) LimitDisplay(proof.ExpiresAt);
         return selected[variant].Select(f => new PublishedField(f.Value, f.Proofs, Limits(f.Value))).ToArray();
     }
 
@@ -113,6 +128,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         if (support == null) return null;
         var current = support.Results.Where(x => x.Proofs is [_, _] &&
             x.Proofs.All(p => p.ObservedAt <= now && now < p.ExpiresAt)).ToArray();
+        foreach (var proof in current.SelectMany(test => test.Proofs)) LimitDisplay(proof.ExpiresAt);
         return current.Length == 0 ? null : support with { Results = current };
     }
 
@@ -126,14 +142,16 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             _ => variant.Form
         };
         var total = Offers(variant.Id).Where(o => o.Quote.Stock > 0).Min(o => o.Total);
-        var photo = photos?.GetValueOrDefault(variant.Id);
+        var photo = photos?.GetValueOrDefault(variant.Id)?.Select(snapshot, variant, now, search);
+        if (photo != null) LimitDisplay(snapshot.Grants[photo.GrantKey].ExpiresAt);
         var text = search || snapshot.Window != null ? [] : snapshot.Editorial.Where(t =>
             t.VariantId == variant.Id && t.Lang == context.Lang && now < t.ExpiresAt).ToArray();
-        return new(variant, type, total,
-            photo?.Select(snapshot, variant, now, search)?.Info,
-            snapshot.Fields.IsDefaultOrEmpty ? [] : Fields(variant, comparison),
-            search ? [] : snapshot.Reviews.Where(r => r.VariantId == variant.Id &&
-                r.ObservedAt <= now && now < r.ExpiresAt).ToArray(), Compatibility(variant.Id))
+        var reviews = search ? [] : snapshot.Reviews.Where(r => r.VariantId == variant.Id &&
+            r.ObservedAt <= now && now < r.ExpiresAt).ToArray();
+        foreach (var item in text) LimitDisplay(item.ExpiresAt);
+        foreach (var review in reviews) LimitDisplay(review.ExpiresAt);
+        return new(variant, type, total, photo?.Info,
+            snapshot.Fields.IsDefaultOrEmpty ? [] : Fields(variant, comparison), reviews, Compatibility(variant.Id))
             { Editorial = text.Length == 0 ? null : text };
     }
 }

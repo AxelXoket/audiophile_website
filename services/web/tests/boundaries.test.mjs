@@ -52,10 +52,10 @@ test("a malformed event time cannot advance the cursor", async () => {
 const context = { lang: "en", market: "DE", shipTo: "TR", currency: "EUR" };
 const variant = { id: "model", brand: "Demo", model: "Unit" };
 const page = { variant, lowestTotal: null };
-const api = (data, act = () => {}) => catalog("https://test.invalid", async req => {
+const api = (data, act = () => {}, displayUntil = "2026-12-19T00:01:00Z") => catalog("https://test.invalid", async req => {
   act(req);
   return json({ context, synthetic: true, publicationVersion: 1, rightsVersion: 1,
-    asOf: "2026-12-19T00:00:00Z", data });
+    asOf: "2026-12-19T00:00:00Z", displayUntil, data });
 });
 test("filter values match the normalized public query", async () => {
   const parsed = parsePage("en", new URLSearchParams("market=de&shipTo=TR&currency=EUR&brand=b&brand=A&brand=B&limit=2&after=old"));
@@ -85,7 +85,7 @@ test("incomplete measurement evidence is rejected", async () => {
 test("a missing tax cannot qualify for a price alert", async () => {
   const quote = { variantId: "model", destination: {market:"DE",shipTo:"TR",currency:"EUR"},
     price: 5, shipping: 0, tax: null, stock: 1, deliveryConfirmed: true };
-  await assert.rejects(api([{ total: null, quote, alertEligible: true }]).prices(context, "model", false, signal), { status: 502 });
+  await assert.rejects(api([{ expiresAt: later, grantVersion: 1, total: null, quote, alertEligible: true }]).prices(context, "model", false, signal), { status: 502 });
 });
 test("a photo URL cannot switch products", async () => {
   const data = { ...page, photo: { url: "/media/products/other/" + "a".repeat(64) + ".jpg" } };
@@ -96,7 +96,7 @@ test("same currency uses the original eligible offer", async () => {
   const quote = { variantId:"model",destination:{market:"DE",shipTo:"TR",currency:"EUR"},
     price:5,shipping:0,tax:1,stock:1,deliveryConfirmed:true };
   let url;
-  const data = [{total:6,quote,alertEligible:true}];
+  const data = [{expiresAt:later,grantVersion:1,total:6,quote,alertEligible:true}];
   const offer = await api(data,r=>url=new URL(r.url)).prices({...context,sourceCurrency:"EUR"},"model",false,signal);
   assert.equal(offer.data[0].total,6);
   assert.equal(url.searchParams.has("sourceCurrency"),false);
@@ -143,12 +143,40 @@ test("a historical conversion uses the observation instant and an active grant",
   const rate = {...proof,fromCurrency:"TRY",toCurrency:"EUR",multiplier:0.5,digits:2,
     publishedAt:"2026-12-18T06:00:00+03:00",validUntil:"2026-12-18T20:00:00Z"};
   const read = (extra,history=true) => catalog("https://test.invalid",async () => json({
-    context:foreign, synthetic:true, publicationVersion:1,rightsVersion:1,asOf:now,
-    data:[{quote,total:20,alertEligible:false,estimate:{currency:"EUR",price:10,total:10,rate:{...rate,...extra}}}]
+    context:foreign, synthetic:true, publicationVersion:1,rightsVersion:1,asOf:now,displayUntil:later,
+    data:[{expiresAt:later,grantVersion:1,quote,total:20,alertEligible:false,estimate:{currency:"EUR",price:10,total:10,rate:{...rate,...extra}}}]
   })).prices(foreign,"model",history,signal);
-  assert.equal((await read({})).data[0].estimate.total,10);
+  const result = read({});
+  await assert.doesNotReject(result);
+  assert.equal((await result).data[0].estimate.total,10);
   await assert.rejects(read({},false),{status:502});
   for(const delta of [{expiresAt:now},{publishedAt:later},{validUntil:quote.observedAt},{digits:5},
     {grantVersion:0},{publishedAt:"2026-02-30T00:00:00Z"},{toCurrency:"TRY"}])
     await assert.rejects(read(delta),{status:502});
 });
+
+for (const history of [false, true]) {
+  const scope = history ? "historical" : "current";
+  const quote = { variantId:"model",destination:{market:"DE",shipTo:"TR",currency:"EUR"},
+    price:5,shipping:0,tax:1,stock:1,deliveryConfirmed:true,observedAt:now };
+  function read(expiresAt, deadline) {
+    return api([{ expiresAt, grantVersion: 1, total: 6, quote, alertEligible: false }], undefined, deadline)
+      .prices(context, "model", history, signal);
+  }
+  test(scope + " offer may expire at the display deadline", async () => {
+    const result = read("2026-12-19T00:01:00Z");
+    await assert.doesNotReject(result);
+    assert.equal((await result).data[0].total, 6);
+  });
+  test(scope + " offer checks the final fractional digit across offsets", async () => {
+    const deadline = "2026-12-19T03:01:00.0000002+03:00";
+    await assert.rejects(read("2026-12-19T00:01:00.0000001Z", deadline), { status: 502 });
+    await assert.doesNotReject(read("2026-12-19T00:01:00.0000002Z", deadline));
+    await assert.doesNotReject(read("2026-12-19T00:01:00.0000003Z", deadline));
+  });
+  for (const [label, expiry] of Object.entries({ past: "2026-12-18T23:59:59Z", equal: now,
+      malformed: "invalid", earlier: "2026-12-19T00:00:59Z" }))
+    test(scope + " offer rejects " + label + " grant", async () => {
+      await assert.rejects(read(expiry), { status: 502 });
+    });
+}

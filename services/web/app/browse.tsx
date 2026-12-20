@@ -2,34 +2,39 @@ import { useEffect, useState } from "react";
 import { capacity, distinguishTab, selection } from "./selection";
 import { data, useLoaderData } from "react-router";
 import type { Route } from "./+types/browse";
-import { catalog, CatalogError, parsePage, publicQuery } from "./catalog";
+import { useCatalog } from "./useCatalog";
+import { catalog, CatalogError, displayTime, parsePage, publicQuery } from "./catalog";
+
+async function readBrowse(origin: string, url: URL, params: { lang?: string }, signal: AbortSignal) {
+  const query = parsePage(params.lang ?? "", url.searchParams);
+  const reader = catalog(origin);
+  const [page, filters] = await Promise.all([reader.browse(query, signal), reader.filters(query, signal)]);
+  const remaining = displayTime(page, filters);
+  // Only transfer the fields used by the document to the browser.
+  const items = page.data!.map(({ variant }) => ({ id: variant.id, brand: variant.brand, model: variant.model }));
+  const { market, shipTo, currency } = query;
+  const destination = { market, shipTo, currency };
+  return { ok: true as const, items, remaining, destination, facets: filters.data!,
+    selection: { ...query, after: undefined },
+    next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
+}
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const url = new URL(request.url);
   try {
-    const query = parsePage(params.lang, url.searchParams);
-    const reader = catalog(process.env.BFF_ORIGIN ?? "");
-    const [page, filters] = await Promise.all([
-      reader.browse(query, request.signal), reader.filters(query, request.signal)
-    ]);
-    if (filters.publicationVersion !== page.publicationVersion || filters.rightsVersion !== page.rightsVersion)
-      throw new CatalogError(409);
-    // Only transfer the fields used by the document to the browser.
-    const items = page.data!.map(({ variant }) => ({ id: variant.id, brand: variant.brand, model: variant.model }));
-    const { market, shipTo, currency } = query;
-    const destination = { market, shipTo, currency };
-    return { ok: true as const, items, destination, facets: filters.data!,
-      selection: { ...query, after: undefined },
-      next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
+    return await readBrowse(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
   } catch (error) {
     request.signal.throwIfAborted();
     const code = error instanceof CatalogError ? error.status : 503;
-    return data({ ok: false as const }, { status: [400, 422].includes(code) ? 400 : code === 409 ? 409 : 503 });
+    const url = new URL(request.url);
+    const reset = code === 409 && url.searchParams.has("after");
+    url.searchParams.delete("after");
+    const restart = reset ? url.pathname + url.search : undefined;
+    return data({ ok: false as const, restart }, { status: [400, 422].includes(code) ? 400 : code === 409 ? 409 : 503 });
   }
 }
 
 export default function Browse({ params }: Route.ComponentProps) {
-  const page = useLoaderData<typeof loader>();
+  const { page, hidden } = useCatalog(useLoaderData<typeof loader>(), params, readBrowse);
   const tr = params.lang === "tr";
   const [chosen, setChosen] = useState<string[]>([]);
   const [replacement, setReplacement] = useState("");
@@ -49,8 +54,9 @@ export default function Browse({ params }: Route.ComponentProps) {
     setChosen(ids);
     setReplacement("");
   }
-  if (!page.ok) return <a href={"/" + params.lang}>{tr ? "Yeniden başla" : "Start over"}</a>;
-  return <>
+  if (!page && hidden) return null;
+  if (!page) return <a href={"/" + params.lang}>{tr ? "Yeniden başla" : "Start over"}</a>;
+  return <div hidden={hidden}>
     <a href={(tr ? "/en" : "/tr") + "/catalog?" + publicQuery(page.selection)} lang={tr ? "en" : "tr"}>
       {tr ? "English" : "Türkçe"}
     </a>
@@ -105,5 +111,5 @@ export default function Browse({ params }: Route.ComponentProps) {
       <button disabled={chosen.length < 2 || !!replacement}>Compare products</button>
     </form>
     {page.next && <a href={page.next}>{tr ? "Sonraki" : "Next"}</a>}
-  </>;
+  </div>;
 }
