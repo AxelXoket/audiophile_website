@@ -26,6 +26,7 @@ public sealed partial class CatalogTests
         var node = Environment.GetEnvironmentVariable("WEB_TEST_NODE") ?? Path.Combine(web, ".runtime/node.exe");
         Assert.True(Path.IsPathFullyQualified(node) && File.Exists(node));
         var db = await Published();
+        await ConfigureReview(db);
         await using var data = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
         var photos = DemoServer.LoadPhotos();
         Assert.True(photos.ContainsKey("airpods-pro-3"), "Prepare the reviewed JPEG fixture before running the web test.");
@@ -81,10 +82,11 @@ public sealed partial class CatalogTests
         using var second = await host.Client();
         var a = await SignIn(host, first, "101");
         var b = await SignIn(host, second, "102");
+        string discussionCookie;
         await Request(second, HttpMethod.Put, "collection/s12-pro", 204, b.Token);
 
         // Exercise the browser redirect without visiting an external identity service.
-        using (var google = await host.Client())
+        using var google = await host.Client();
         {
             var options = await google.GetFromJsonAsync<JsonNode>("/auth/session", Cancel);
             using var form = new FormUrlEncodedContent(new Dictionary<string,string> {
@@ -95,6 +97,8 @@ public sealed partial class CatalogTests
             Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
             Assert.Equal("/account#signed-in", callback.Headers.Location?.OriginalString);
             await Request(google, HttpMethod.Get, "me", 200);
+            discussionCookie = Assert.Single(callback.Headers.GetValues("Set-Cookie"),
+                cookie => cookie.StartsWith("__Host-session=", StringComparison.Ordinal));
         }
 
         using var disposable = await host.Client();
@@ -194,7 +198,7 @@ public sealed partial class CatalogTests
                 var stdout = ReadOutput();
                 var stderr = run.StandardError.ReadToEndAsync(Cancel);
                 await run.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {
-                    a = a.Cookie, b = b.Cookie, c = paidSession.Cookie, d = remove.Cookie, job, pass = Pass, factor = Code(uri, local.Clock.Now)
+                    a = a.Cookie, b = b.Cookie, discussionSession = discussionCookie.Split(';')[0], c = paidSession.Cookie, d = remove.Cookie, job, pass = Pass, factor = Code(uri, local.Clock.Now)
                 }));
                 await run.WaitForExitAsync(Cancel).WaitAsync(TimeSpan.FromSeconds(90), Cancel);
                 var output = await stdout;
@@ -220,6 +224,7 @@ public sealed partial class CatalogTests
         Assert.Equal(5L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
         await Request(disposable, HttpMethod.Get, "me", 401);
         await Request(first, HttpMethod.Get, "me", 401);
+        await Request(google, HttpMethod.Get, "me", 401);
         Assert.Equal("s12-pro", (string?)Assert.Single((await Request(second, HttpMethod.Get, "collection", 200))!.AsArray())!["variantId"]);
         await catalog.StopAsync(Cancel);
     }

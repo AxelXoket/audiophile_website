@@ -17,6 +17,46 @@ public sealed partial class CatalogTests
     private const string DestinationQuery = "?lang=tr&market=DE&shipTo=FR&currency=EUR";
 
     [Fact]
+    public async Task TenThousandModelsUseStablePagesWithTiedNames()
+    {
+        var db = await Published();
+        var variants = Enumerable.Range(0, 10000).Select(i =>
+            new Variant($"scale-{i:D5}", "Test" + i % 25, $"Studio {i / 4:D5}", "over-ear")).ToArray();
+        await using var writer = await fixture.Connect(db, "test_projection");
+        Assert.True(await PublishAsync(writer, Seed with { PublicationVersion = Seed.PublicationVersion + 1,
+            Variants = [.. variants], Listings = [], History = [] }, Cancel));
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        const string market = "?lang=tr&market=TR&shipTo=TR&currency=TRY";
+        const int limit = 49; // Split equal names across multiple cursor boundaries.
+        var elapsed = new List<double>();
+        var at = 0;
+        string? cursor = null;
+        do
+        {
+            var request = "products" + market + "&limit=" + limit + (cursor == null ? "" : "&after=" + cursor);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var page = (await client.GetFromJsonAsync<JsonNode>(request, Cancel))!;
+            elapsed.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            var rows = page["data"]!.AsArray();
+            Assert.Equal(Math.Min(limit, variants.Length - at), rows.Count);
+            foreach (var row in rows)
+                Assert.Equal(variants[at++].Id, (string?)row!["variant"]!["id"]);
+            var next = (string?)page["nextCursor"];
+            Assert.True(next == null || at < variants.Length && next != cursor);
+            cursor = next;
+        } while (cursor != null);
+        Assert.Equal(variants.Length, at);
+        var search = await client.GetFromJsonAsync<JsonNode>("search" + market + "&q=Studio%2002499&brand=Test24", Cancel);
+        Assert.Equal("scale-09999", (string?)Assert.Single(search!["data"]!.AsArray())!["variant"]!["id"]);
+        elapsed.Sort();
+        TestContext.Current.TestOutputHelper!.WriteLine(
+            $"scale variants={at} pages={elapsed.Count} p95ms={elapsed[(int)Math.Ceiling(elapsed.Count * .95)-1]:F3}");
+    }
+
+    [Fact]
     public async Task CatalogPageIsBoundedAndDestinationSpecific()
     {
         var db = await Published();

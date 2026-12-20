@@ -27,6 +27,35 @@ public static class DiscoveryChecks
 
     public static async Task Run()
     {
+        await Case("discovery_parallel_conditions", () =>
+        {
+            var list = List(Now);
+            var product = Product(list);
+            var fresh = product["offers"]!.DeepClone();
+            fresh["itemCondition"] = "https://schema.org/NewCondition";
+            var used = fresh.DeepClone();
+            used["itemCondition"] = "https://schema.org/UsedCondition";
+            used["url"] = "https://shop.example/used";
+            used["price"] = 200;
+            product["offers"] = new JsonArray(fresh, used);
+            var quotes = Read(list).Items.Select(i => i.Quote!).ToArray();
+            That(quotes.Length == 2 && quotes[0].Condition == "new" && quotes[1].Condition == "used"
+                && quotes[1].Url == "https://shop.example/used" && quotes[1].Price == 200);
+            used["itemCondition"] = fresh["itemCondition"]!.DeepClone();
+            Reject(Bytes(list));
+            return Task.CompletedTask;
+        });
+        await Case("discovery_public_product_url", () =>
+        {
+            var list = List(Now, null);
+            const string link = "https://shop.example/aurora";
+            Product(list)["url"] = link;
+            That(JsonSerializer.Serialize(Read(list).Items.Single()).Contains(link, StringComparison.Ordinal));
+            foreach (var address in new[] { "https://other.example/item", Source("shop").Endpoint,
+                "http://shop.example/item", "https://shop.example/item?x=1" })
+                Reject(p => p["url"] = address);
+            return Task.CompletedTask;
+        });
         await Case("discovery_identity", () =>
         {
             var list = List(Now);

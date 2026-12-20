@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Catalog.Contracts;
 
 namespace Catalog.Ingestion;
 
 public sealed record FeedSource(string Source, string Endpoint, string Brand, Destination Destination);
-public sealed record ProductClaim(Variant Variant, string Mpn, Quote? Quote);
+public sealed record ProductClaim(Variant Variant, string Mpn, Quote? Quote,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductUrl = null);
 public sealed record FeedDocument(DateTimeOffset Modified, string Digest, ProductClaim[] Items);
 
 public static class ProductFeed
@@ -26,7 +28,8 @@ public static class ProductFeed
             !count.TryGetInt32(out var size) || size != list.GetArrayLength())
             throw Invalid();
         var modified = Timestamp(root, now);
-        var items = new Dictionary<string, ProductClaim>();
+        var products = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<ProductClaim>();
         foreach (var entry in list.EnumerateArray())
         {
             var product = Text(entry, "@type") == "ListItem" ? Field(entry, "item") : entry;
@@ -50,11 +53,27 @@ public static class ProductFeed
                 throw Invalid();
             var id = "gtin-" + Identifier(product);
             var variant = new Variant(id, name, model, form);
-            var offer = product.TryGetProperty("offers", out var value)
-                ? ReadOffer(value, id, source, modified) : null;
-            if (!items.TryAdd(id, new(variant, mpn, offer))) throw Invalid();
+            if (!products.Add(id)) throw Invalid();
+            string? link = product.TryGetProperty("url", out _) ? PublicAddress(product, source) : null;
+            if (!product.TryGetProperty("offers", out var value))
+                items.Add(new(variant, mpn, null, link));
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                if (value.GetArrayLength() is < 1 or > 4) throw Invalid();
+                var states = new HashSet<string>();
+                var pages = new HashSet<string>();
+                foreach (var entryOffer in value.EnumerateArray())
+                {
+                    var offer = ReadOffer(entryOffer, id, source, modified);
+                    if (value.GetArrayLength() > 1 && (offer.Condition == null ||
+                        !states.Add(offer.Condition) || !pages.Add(offer.Url!))) throw Invalid();
+                    items.Add(new(variant, mpn, offer, link));
+                }
+            }
+            else items.Add(new(variant, mpn, ReadOffer(value, id, source, modified), link));
+            if (items.Count > 2000) throw Invalid();
         }
-        return new(modified, Convert.ToHexStringLower(SHA256.HashData(bytes.Span)), [.. items.Values]);
+        return new(modified, Convert.ToHexStringLower(SHA256.HashData(bytes.Span)), [.. items]);
     }
 
     private static string Identifier(JsonElement product)
@@ -83,12 +102,28 @@ public static class ProductFeed
         return value.PadLeft(14, '0');
     }
 
+    private static string PublicAddress(JsonElement item, FeedSource source)
+    {
+        var feed = new Uri(source.Endpoint);
+        if (!FeedClient.IsEndpoint(Text(item, "url", 1024), out var url) ||
+            url!.IdnHost != feed.IdnHost || url.AbsolutePath == "/" || url == feed) throw Invalid();
+        return url.AbsoluteUri;
+    }
+
     private static Quote ReadOffer(JsonElement value, string id, FeedSource source, DateTimeOffset modified)
     {
-        if (Text(value, "@type") != "Offer" || Text(value, "priceCurrency") != source.Destination.Currency ||
-            !FeedClient.IsEndpoint(Text(value, "url", 1024), out var url) ||
-            url!.IdnHost != new Uri(source.Endpoint).IdnHost) throw Invalid();
+        if (Text(value, "@type") != "Offer" || Text(value, "priceCurrency") != source.Destination.Currency)
+            throw Invalid();
+        var address = PublicAddress(value, source);
 
+        var condition = value.TryGetProperty("itemCondition", out _) ? Text(value, "itemCondition") switch
+        {
+            "https://schema.org/NewCondition" => "new",
+            "https://schema.org/UsedCondition" => "used",
+            "https://schema.org/RefurbishedCondition" => "refurbished",
+            "https://schema.org/DamagedCondition" => "damaged",
+            _ => throw Invalid()
+        } : null;
         var price = Money(value, "price");
         if (price is null or <= 0) throw Invalid();
         var stock = value.TryGetProperty("inventoryLevel", out var level)
@@ -109,7 +144,7 @@ public static class ProductFeed
         var delivered = value.TryGetProperty("deliveryConfirmed", out var confirmed) &&
             (confirmed.ValueKind is JsonValueKind.True or JsonValueKind.False ? confirmed.GetBoolean() : throw Invalid());
         return new(id, source.Destination, price, Money(value, "shipping"), Money(value, "tax"), quantity,
-            delivered, Timestamp(value, modified), url.AbsoluteUri);
+            delivered, Timestamp(value, modified), address, condition);
     }
 
     private static decimal? Money(JsonElement obj, string key)

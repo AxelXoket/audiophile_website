@@ -10,7 +10,7 @@ import { watchJob } from "../app/research.ts";
 
 const origin = process.env.BFF_ORIGIN;
 const input = createInterface({ input: process.stdin });
-const { a, b, c, d, job, pass, factor } = JSON.parse((await once(input, "line"))[0]);
+const { a, b, discussionSession, c, d, job, pass, factor } = JSON.parse((await once(input, "line"))[0]);
 const renderer = spawn(process.execPath, ["start.mjs"], {
   stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true
 });
@@ -93,7 +93,12 @@ try {
   const rejected = [];
   const failures = [];
   let challengeScripts = 0;
+  const frames = [];
   await profile.route("**/*", route => {
+    if (route.request().url() === "https://www.youtube-nocookie.com/embed/abcdefghijk") {
+      frames.push(route.request().headers());
+      return route.fulfill({ contentType:"text/html", body:"<p>Fixture player</p>" });
+    }
     if (route.request().url() === "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit") {
       challengeScripts++;
       return route.fulfill({ contentType: "application/javascript", body:
@@ -236,7 +241,7 @@ try {
   await button("Stop saving new chats").waitFor();
   await button("Stop saving new chats").click();
   await button("Save new chats").waitFor();
-  for (const section of ["collection", "profile", "requests", "watches"]) {
+  for (const section of ["collection", "profile", "requests", "watches", "comments", "likes"]) {
     stage = "export " + section;
     const pending = page.waitForEvent("download");
     await button("Export " + section).click();
@@ -246,7 +251,7 @@ try {
     assert.equal(parsed.version, 1);
     if (section === "collection") assert.equal(parsed.items.length, 1);
   }
-  passed("history preference and four private attachments");
+  passed("history preference and six private attachments");
   stage = "same-plan account change";
   const other = await profile.newPage();
   await other.goto(origin + "/en");
@@ -264,6 +269,95 @@ try {
   await changed(a, "he1000se", "s12-pro");
   await button("Remove").click();
   await page.locator("li").waitFor({ state: "detached" });
+  await text("member");
+  page.on("response", res => {
+    if (/^\/api\/v1\/(member-)?comments\//.test(new URL(res.url()).pathname))
+      passed("thread transport " + res.request().method() + " " + res.status());
+  });
+  stage = "member discussion";
+  const discussion = origin + "/en/products/ananda-stealth?market=DE&shipTo=FR&currency=EUR";
+  const announceChange = () => other.evaluate(() => {
+    const channel = new BroadcastChannel("account-change");
+    channel.postMessage("refresh");
+    channel.close();
+  });
+  await page.goto(discussion);
+  await button("Open video review").waitFor();
+  assert.equal(frames.length, 0);
+  await button("Open video review").click();
+  const player = page.frameLocator('iframe[title="Review by Review desk"]');
+  await player.getByText("Fixture player").waitFor();
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].referer, origin + "/");
+  assert.equal(frames[0].cookie, undefined);
+  await button("Close player").click();
+  assert.equal(await page.locator('iframe[title="Review by Review desk"]').count(), 0);
+  await fill("Display name", "Scope One");
+  await fill("Comment", "Sound <b>stage</b>");
+  await button("Post comment").click();
+  stage = "first public note";
+  await text("Scope One");
+  await text("Sound <b>stage</b>");
+  await fill("Comment", "private draft");
+  await session(discussionSession);
+  await announceChange();
+  await page.getByLabel("Display name").waitFor();
+  assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "");
+  assert.equal(await button("Delete comment").count(), 0);
+  await button("Like").click();
+  stage = "like on first";
+  await text("Likes 1");
+  const repliesLoaded = page.waitForResponse(res => {
+    const target = new URL(res.url());
+    return target.pathname.includes("/member-comments/") && target.searchParams.has("parent");
+  });
+  await button("Reply (0)").click();
+  assert.equal((await repliesLoaded).status(), 200);
+  await page.getByRole("heading", {name:"Replies", exact:true}).waitFor();
+  await fill("Display name", "Scope Two");
+  await fill("Comment", "A reply");
+  assert.equal(await page.getByLabel("Display name").inputValue(), "Scope Two");
+  assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "A reply");
+  stage = "sending second reply";
+  const posted = page.waitForResponse(res => res.request().method() === "POST" &&
+    new URL(res.url()).pathname.includes("/comments/"));
+  await button("Post reply").click();
+  assert.equal((await posted).status(), 201);
+  stage = "second reply";
+  await text("Scope Two");
+  await fill("Comment", "unfinished reply");
+  await button("Like").click();
+  await button("Unlike").waitFor();
+  assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "unfinished reply");
+  await button("Unlike").click();
+  stage = "reply unlike";
+  await text("Likes 0");
+  assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "unfinished reply");
+  stage = "discussion guest view";
+  await other.goto(origin + "/account");
+  await other.getByRole("button", {name:"Sign out",exact:true}).click();
+  await other.getByText("signed-out", {exact:true}).waitFor();
+  await text("Anonymous");
+  await text("Sound <b>stage</b>");
+  await button("Replies (1)").click();
+  stage = "guest reply";
+  await text("A reply");
+  await text("Anonymous");
+  assert.equal(await button("Like").count(), 0);
+  assert.equal(await page.locator("textarea").count(), 0);
+  assert.doesNotMatch(await page.content(), /Scope One|Scope Two|private draft|unfinished reply/);
+  const [documentText, guestJson] = await page.evaluate(async () =>
+    Promise.all([location.href, "/api/v1/comments/ananda-stealth"].map(async url => {
+      const response = await fetch(url);
+      if (!response.ok || !response.headers.get("cache-control")?.includes("no-store")) throw new Error();
+      return response.text();
+    })));
+  assert.doesNotMatch(documentText + guestJson, /Scope One|Scope Two|private draft|unfinished reply/);
+  assert.equal(JSON.parse(guestJson).items[0].text, "Sound <b>stage</b>");
+  passed("member discussion, nested reply, likes and anonymous HTML and JSON");
+  stage = "resume member";
+  await session(a);
+  await page.goto(origin + "/account");
   await text("member");
   stage = "session end";
   const status = await page.evaluate(async () => {
@@ -291,7 +385,7 @@ try {
   await page.getByText(/Delivered total 515 EUR/).first().waitFor();
   const outages = origin + "/api/v1/products/*/measurements?*";
   await page.route(outages, route => route.fulfill({ status: 503, json: {} }));
-  await restorePage("article", 1);
+  await restorePage("article:has(> h1)", 1);
   await text("Measurements unavailable.");
   await page.getByText(/Delivered total 515 EUR/).first().waitFor();
   await page.unroute(outages);
@@ -306,9 +400,9 @@ try {
   await page.locator('input[type="hidden"][name="id"]').nth(1).waitFor({state:"attached"});
   assert.equal(await page.locator('input[type="hidden"][name="id"]').count(), 2);
   await button("Compare products").click();
-  await page.locator("article").nth(1).waitFor();
-  assert.equal(await page.locator("article").count(), 2);
-  await restorePage("article", 2);
+  await page.locator("article:has(> h1)").nth(1).waitFor();
+  assert.equal(await page.locator("article:has(> h1)").count(), 2);
+  await restorePage("article:has(> h1)", 2);
   passed("list, product and comparison restored after pagehide, partial service interruption");
   passed("server product documents, delivered costs and two-product comparison");
   stage = "research library";
@@ -523,7 +617,7 @@ try {
   const detail = await page.goto(origin + "/en/products/airpods-pro-3?market=DE&shipTo=FR&currency=EUR");
   assert.equal(detail.status(), 200);
   assert.equal((await busy).status(), 503);
-  await page.locator("article").waitFor();
+  await page.locator("article:has(> h1)").waitFor();
   await page.locator("figure").waitFor({ state: "detached" });
   const image = page.waitForResponse(origin + photoPath);
   await page.clock.fastForward(15_100);
@@ -543,14 +637,14 @@ try {
   assert.equal(await exchange("WITHDRAW_PHOTO"), "withdrawn");
   await page.clock.fastForward(15_100);
   await page.locator("figure").waitFor({ state: "detached" });
-  await page.locator("article").waitFor();
+  await page.locator("article:has(> h1)").waitFor();
   passed("open product rechecked the withdrawn photo without navigation");
-  await restorePage("article", 1);
+  await restorePage("article:has(> h1)", 1);
   assert.equal(await page.locator("figure").count(), 0);
   assert.equal((await fetch(origin + photoPath)).status, 404);
   await page.goto(origin + "/en");
   await page.goBack();
-  await page.locator("article").waitFor();
+  await page.locator("article:has(> h1)").waitFor();
   assert.equal(await page.locator("figure").count(), 0);
   passed("withdrawn image absent on restore and history navigation");
   stage = "stale first document";

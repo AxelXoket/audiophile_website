@@ -131,7 +131,7 @@ export default function Member() {
       {view.save !== null && <button disabled={busy || reserved} onClick={() => void run(c => c.setHistory(!view.save))}>
         {view.save ? "Stop saving new chats" : "Save new chats"}
       </button>}
-      {(["profile", "collection", "watches", "requests"] as const).map(section =>
+      {(["profile", "collection", "watches", "requests", "comments", "likes"] as const).map(section =>
         <button key={section} disabled={busy || reserved} onClick={() => void download(section)}>Export {section}</button>)}
       {tools && <AccountTools key={generation} api={tools} premium={premiumVisible(view, Date.now())} />}
     </>}

@@ -1,18 +1,28 @@
+import { condition, secureLink } from "./catalog.ts";
 import { createParser } from "eventsource-parser";
 import type { components } from "./accounts.generated";
 import { AccountError, check, destination, exact, identifier, integer, member, object, unique, validDate } from "./account.ts";
 
 type Job = components["schemas"]["JobStatus"];
 export const states = ["Queued", "Running", "Completed", "Failed", "Interrupted", "Cancelled"];
+// Reports stored before listing conditions have neither field.
+export function saleContext(state: unknown, url: unknown) {
+  return state == null ? url == null : condition(state) && (url == null || secureLink(url));
+}
+
+function adviceOffer(offer: unknown) {
+  return offer == null || (object(offer) && identifier(offer.source) && destination(offer.destination) &&
+    typeof offer.total === "number" && Number.isFinite(offer.total) && offer.total >= 0 &&
+    typeof offer.observedAt === "string" && validDate(offer.observedAt) &&
+    typeof offer.validUntil === "string" && validDate(offer.validUntil) && saleContext(offer.condition, offer.url));
+}
+
 function evidenceItem(row: unknown) {
   const fields = ["variantId", "offer", "facts", "opinions", "measurements", "issueGroups"];
   if (!object(row) || !exact(row, "fit" in row ? [...fields, "fit"] : fields)) return false;
   const { variantId, offer, facts, opinions, measurements, issueGroups } = row;
   if (typeof variantId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(variantId)) return false;
-  if (offer !== null && !(object(offer) && typeof offer.source === "string" && destination(offer.destination) &&
-    typeof offer.total === "number" && Number.isFinite(offer.total) && offer.total >= 0 &&
-    typeof offer.observedAt === "string" && validDate(offer.observedAt) &&
-    typeof offer.validUntil === "string" && validDate(offer.validUntil))) return false;
+  if (!adviceOffer(offer)) return false;
   return Array.isArray(facts) && facts.length <= 5 && facts.every(object) &&
     exact(opinions, ["truncated", "groups"]) && typeof opinions.truncated === "boolean" &&
     Array.isArray(opinions.groups) && opinions.groups.length <= 120 && opinions.groups.every(object) &&
@@ -37,7 +47,7 @@ export function validateJob(row: Job, id: string) {
     check(report && member(report.lang, ["en","tr"]) && Array.isArray(report.gaps) && report.gaps.length <= 12 &&
       report.gaps.every(g => member(g, ["price","measurement","evidence","availability","preferences"])) &&
       Array.isArray(report.choices) && report.choices.length <= 5 &&
-      report.choices.every(c => identifier(c?.variantId) && member(c.reason,
+      report.choices.every(c => identifier(c?.variantId) && adviceOffer(c.offer) && member(c.reason,
         ["catalog","reference","wireless","within-budget"])) &&
       unique(report.choices.map(c => c.variantId)));
   }

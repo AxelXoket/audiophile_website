@@ -32,7 +32,7 @@ public sealed class PhotoLibrary
     internal sealed record Review(string OriginalSha256, string Sha256, string Recipe);
     internal sealed record Approval(Variant Variant, string Source, string Original, string Credit,
         string License, string Sha256, int Width, int Height, long GrantVersion, int Quality = 0,
-        bool EditAllowed = false, Review? Presentation = null);
+        bool EditAllowed = false, Review? Presentation = null, bool DetailOnly = false, SubjectMask? Mask = null);
 
     public static bool FullHd(int width, int height) =>
         Math.Max(width, height) >= 1920 && Math.Min(width, height) >= 1080;
@@ -57,12 +57,18 @@ public sealed class PhotoLibrary
                 string.IsNullOrWhiteSpace(entry.Credit) || !Secure(entry.Source) ||
                 !Secure(entry.Original) || !Secure(entry.License) || !Add(entry.Sha256))
                 throw new InvalidDataException("Incomplete photo approval.");
+            if (entry.Mask is { } mask && (!entry.EditAllowed || entry.DetailOnly ||
+                !mask.Fits(entry.Sha256, entry.Width, entry.Height)))
+                throw new InvalidDataException("Invalid subject mask.");
             if (entry.Presentation is { } edit && (!entry.EditAllowed || edit.Recipe != PhotoPreview.Recipe ||
                 edit.OriginalSha256 != entry.Sha256 || !Add(edit.Sha256) ||
                 !PhotoPreview.CanProcess(entry.Width, entry.Height)))
                 throw new InvalidDataException("Invalid presentation approval.");
         }
-        return items.OrderByDescending(e => FullHd(e.Width, e.Height))
+        if (items.Where(e => e.DetailOnly).GroupBy(e => e.Variant.Id).Any(group => group.Count() > 8))
+            throw new InvalidDataException("Too many gallery approvals.");
+        return items.OrderBy(e => e.DetailOnly).ThenByDescending(e => FullHd(e.Width, e.Height))
+            .ThenByDescending(e => e.Mask != null)
             .ThenByDescending(e => e.Quality).ThenByDescending(e => (long)e.Width * e.Height)
             .ThenBy(e => e.Sha256, StringComparer.Ordinal).ToArray();
     }
@@ -115,7 +121,8 @@ public sealed class PhotoLibrary
                 entry.Source, entry.Credit, entry.License) { Original = origin, Processing = recipe };
 
         var original = new ProductPhoto(entry.Variant, entry.Sha256, entry.GrantVersion,
-            Info(entry.Sha256, entry.Width, entry.Height, null), source.Available, source.ReadAsync);
+            Info(entry.Sha256, entry.Width, entry.Height, null), source.Available, source.ReadAsync)
+            { DetailOnly = entry.DetailOnly, Mask = entry.Mask };
         if (entry.Presentation is not { } edit || !files.TryGetValue(edit.Sha256, out var derived))
             return original;
 
@@ -125,6 +132,7 @@ public sealed class PhotoLibrary
             Presentation = new(entry.Variant, edit.Sha256, entry.GrantVersion, Info(edit.Sha256, width, height, edit.Recipe),
                 () => source.Available() && derived.Available(), async cancel =>
                     await source.Matches(cancel) ? await derived.ReadAsync(cancel) : default)
+                { DetailOnly = entry.DetailOnly, Mask = entry.Mask }
         };
     }
 

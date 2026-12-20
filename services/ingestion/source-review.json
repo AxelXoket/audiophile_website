@@ -1,0 +1,567 @@
+{
+  "reviewed": "2026-12-20",
+  "brands": {
+    "beyerdynamic": [
+      "north-america.beyerdynamic.com",
+      "global.beyerdynamic.com"
+    ],
+    "Sennheiser": [
+      "us.sennheiser-hearing.com",
+      "global.sennheiser-hearing.com"
+    ],
+    "Audio-Technica": [
+      "www.audio-technica.com",
+      "docs.audio-technica.com"
+    ],
+    "JBL": [
+      "be.jbl.com"
+    ],
+    "Sony": [
+      "www.sony.co.uk"
+    ],
+    "Apple": [
+      "www.apple.com"
+    ],
+    "AKG": [
+      "global.akg.com"
+    ],
+    "Shure": [
+      "content-files.shure.com"
+    ]
+  },
+  "stores": {
+    "www.do-re.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.zuhalmuzik.com": {
+      "market": "TR",
+      "prefix": "SK-"
+    },
+    "kulaklik.com": {
+      "market": "TR",
+      "prefix": "SK-"
+    },
+    "www.ariamusic.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.laptop.com.tr": {
+      "market": "TR",
+      "prefix": "SK-"
+    },
+    "cangozmuzik.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.pt.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.mediamarkt.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.teknosa.com": {
+      "market": "TR",
+      "prefix": ""
+    }
+  },
+  "products": [
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 770 PRO",
+      "option": "80 ohm",
+      "form": "over-ear",
+      "part": "474746",
+      "manufacturer": "https://north-america.beyerdynamic.com/amfile/file/download/file/865",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-770-pro-80-ohm-studyo-referans-kulakligi",
+          "code": "474746",
+          "proof": "page",
+          "gtin": "4010118474743"
+        }
+      ],
+      "review": {
+        "id": "es16wbyxAAI",
+        "channel": "wikisound",
+        "published": "2020-12-25",
+        "scope": "Comparison of three impedances. The channel also sells these models."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 770 PRO",
+      "option": "250 ohm",
+      "form": "over-ear",
+      "part": "459046",
+      "manufacturer": "https://north-america.beyerdynamic.com/amfile/file/download/file/865",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-770-pro-250-ohm-studyo-referans-kulakligi",
+          "code": "459046",
+          "proof": "page",
+          "gtin": "4010118459047"
+        }
+      ],
+      "review": {
+        "id": "es16wbyxAAI",
+        "channel": "wikisound",
+        "published": "2020-12-25",
+        "scope": "Comparison of three impedances. The channel also sells these models."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 770 PRO",
+      "option": "32 ohm",
+      "form": "over-ear",
+      "part": "483664",
+      "manufacturer": "https://north-america.beyerdynamic.com/amfile/file/download/file/865",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-770-pro-32-ohm-studyo-referans-kulakligi",
+          "code": "483664",
+          "proof": "page",
+          "gtin": "4010118483660"
+        }
+      ],
+      "review": {
+        "id": "es16wbyxAAI",
+        "channel": "wikisound",
+        "published": "2020-12-25",
+        "scope": "Comparison of three impedances. The channel also sells these models."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 880 PRO",
+      "option": "250 ohm",
+      "form": "over-ear",
+      "part": "490970",
+      "manufacturer": "https://global.beyerdynamic.com/p/dt-880-pro",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-880-pro-250-ohm-studyo-referans-kulakligi",
+          "code": "490970",
+          "proof": "page",
+          "gtin": "4010118490972"
+        }
+      ],
+      "review": {
+        "id": "xSsW3Lq5Y5M",
+        "channel": "Auriculares Argentina",
+        "published": "2020-11-30",
+        "scope": "Review and measurements of the 250 ohm model."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 990 PRO",
+      "option": "250 ohm",
+      "form": "over-ear",
+      "part": "459038",
+      "manufacturer": "https://north-america.beyerdynamic.com/amfile/file/download/file/862",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-990-pro-250-ohm-studyo-referans-kulakligi",
+          "code": "459038",
+          "proof": "page",
+          "gtin": "4010118459030"
+        }
+      ],
+      "review": {
+        "id": "kyzua0fZhzA",
+        "channel": "HEADPHONES",
+        "published": "2025-02-08",
+        "scope": "250 ohm measurement demonstration. Listening verdict not established."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 700 PRO X",
+      "option": "48 ohm",
+      "form": "over-ear",
+      "part": "737704",
+      "manufacturer": "https://global.beyerdynamic.com/p/dt-700-pro-x",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-700-pro-x-48-ohm-studyo-referans-kulakligi",
+          "code": "737704",
+          "proof": "page",
+          "gtin": "4010118737701"
+        }
+      ],
+      "review": {
+        "id": "Xq7pnOFbhYs",
+        "channel": "The Headphone Show",
+        "published": "2021-12-02",
+        "scope": "Comparison of closed and open PRO X models. Retail links."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 900 PRO X",
+      "option": "48 ohm",
+      "form": "over-ear",
+      "part": "729906",
+      "manufacturer": "https://global.beyerdynamic.com/p/dt-900-pro-x",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-900-pro-x-48-ohm-studyo-referans-kulakligi",
+          "code": "729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        }
+      ],
+      "review": {
+        "id": "Xq7pnOFbhYs",
+        "channel": "The Headphone Show",
+        "published": "2021-12-02",
+        "scope": "Comparison of closed and open PRO X models. Retail links."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 600",
+      "option": "508824",
+      "form": "over-ear",
+      "part": "508824",
+      "manufacturer": "https://us.sennheiser-hearing.com/collections/over-ear-headphones/products/hd-600",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.zuhalmuzik.com/sennheiser-hd-600-hi-fi-kulaklik-sk-508824",
+          "code": "SK-508824",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "DNLKR1Yd0ac",
+        "channel": "The Headphone Show",
+        "published": "2023-06-23",
+        "scope": "Comfort, design and performance. Check the tested revision."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 650",
+      "option": "508825",
+      "form": "over-ear",
+      "part": "508825",
+      "manufacturer": "https://global.sennheiser-hearing.com/collections/allproducts/products/hd-650",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://kulaklik.com/products/sennheiser-hd-650-v2-kulak-ustu-high-end-kulaklik",
+          "code": "SK-508825",
+          "proof": "page",
+          "hold": "packaging-or-display-unit"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.ariamusic.com.tr/sennheiser-hd-650-kulak-ustu-high-end-kulaklik-v2",
+          "code": "508825",
+          "proof": "search"
+        }
+      ],
+      "review": {
+        "id": "c2Es9S9tXTY",
+        "channel": "InnerFidelity",
+        "published": "2013-03-13",
+        "scope": "Historical HD 580, 600 and 650 measurements. Verify the revision separately."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "IE 200",
+      "option": "700249",
+      "form": "in-ear",
+      "part": "700249",
+      "manufacturer": "https://global.sennheiser-hearing.com/collections/allproducts/products/ie-200",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.laptop.com.tr/urun/527711/sennheiser-ie-200-high-end-kulak-ici-kulaklik/",
+          "code": "SK-700249",
+          "proof": "page",
+          "gtin": "4260752331098"
+        },
+        {
+          "market": "TR",
+          "url": "https://kulaklik.com/products/sennheiser-ie-200-high-end-kulak-i%CC%87ci-kulaklik",
+          "code": "SK-700249",
+          "proof": "page",
+          "hold": "multiple-variants"
+        }
+      ],
+      "review": {
+        "id": "wcLybffXE9A",
+        "channel": "The Headphone Show",
+        "published": "2023-01-22",
+        "scope": "Compares the IE 200 and IE 600. Retail links."
+      }
+    },
+    {
+      "brand": "Audio-Technica",
+      "model": "ATH-M50x",
+      "option": "standard",
+      "form": "over-ear",
+      "part": "ATH-M50x",
+      "manufacturer": "https://www.audio-technica.com/en-us/ath-m50x",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://cangozmuzik.com.tr/urun/audio-technica-ath-m50x-studyo-referans-kulakligi-1042",
+          "code": "ATH-M50X",
+          "proof": "page"
+        },
+        {
+          "market": "TR",
+          "code": "ATH-M50X",
+          "url": "https://www.do-re.com.tr/audio-technica-ath-m50x-studyo-kulakligi",
+          "gtin": "4961310125431",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "GAi6jsO5gzA",
+        "channel": "askdrtk",
+        "published": "2022-04-12",
+        "scope": "Covers studio monitoring and casual listening. Check wired version."
+      }
+    },
+    {
+      "brand": "JBL",
+      "model": "Tune 520BT",
+      "option": "black EU",
+      "form": "on-ear",
+      "part": "JBLT520BTBLKEU",
+      "manufacturer": "https://be.jbl.com/nl/TUNE520BT.html",
+      "tier": "entry",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.pt.com.tr/jbl-tune-520bt-multi-connect-kablosuz-kulaklik-siyah-jblt520btblkeu",
+          "code": "JBLT520BTBLKEU",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "JoPoG5cEfDU",
+        "channel": "HardReset.Info",
+        "published": "2025-04-28",
+        "scope": "Microphone demonstration in several environments. Partial coverage."
+      }
+    },
+    {
+      "brand": "Sony",
+      "model": "WH-1000XM5",
+      "option": "black CE7",
+      "form": "over-ear",
+      "part": "WH1000XM5B.CE7",
+      "manufacturer": "https://www.sony.co.uk/store/product/wh1000xm5b.ce7/WH-1000XM5-Wireless-Noise-Cancelling-Headphones",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.mediamarkt.com.tr/tr/product/_sony-wh-1000xm5-nc-kulak-ustu-bluetooth-kulaklik-siyah-1221863.html",
+          "code": "WH1000XM5B.CE7",
+          "proof": "search"
+        }
+      ],
+      "review": {
+        "id": "6WTHBCZBt_E",
+        "channel": "This is Tech Today",
+        "published": null,
+        "scope": "Comparison with XM4, AirPods Max and QC45. Confirm upload date."
+      }
+    },
+    {
+      "brand": "Apple",
+      "model": "AirPods Pro 3",
+      "option": "white TR",
+      "form": "wireless-in-ear",
+      "part": null,
+      "manufacturer": "https://www.apple.com/tr/shop/buy-airpods/airpods-pro-3",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.teknosa.com/apple-airpods-pro-3-nesil-mfhp4tua-bluetooth-kulak-ici-kulaklik-p-100000058886",
+          "code": "MFHP4TU/A",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "j-d0H_5lAfQ",
+        "channel": "The Headphone Show",
+        "published": "2025-09-26",
+        "scope": "Comparison against Pro 2, including measurements. Confirm regional hardware."
+      }
+    },
+    {
+      "brand": "AKG",
+      "model": "K361",
+      "option": "wired",
+      "form": "over-ear",
+      "part": "K361",
+      "manufacturer": "https://global.akg.com/K361.html",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "K361",
+          "url": "https://www.do-re.com.tr/akg-k361-studyo-referans-kulakligi",
+          "gtin": "9002761040722",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "DXNdqD4MzFQ",
+        "channel": "metal571",
+        "published": "2019-12-21",
+        "scope": "Compares both wired models. Exclude Bluetooth editions."
+      }
+    },
+    {
+      "brand": "AKG",
+      "model": "K702",
+      "option": "wired",
+      "form": "over-ear",
+      "part": "K702",
+      "manufacturer": "https://global.akg.com/K702.html",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "K702",
+          "url": "https://www.do-re.com.tr/akg-k702-studyo-referans-kulakligi",
+          "gtin": "9002761021219",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "lcUlxMLqD9c",
+        "channel": "askdrtk",
+        "published": "2023-09-07",
+        "scope": "Covers imaging and studio use. Check commercial disclosures."
+      }
+    },
+    {
+      "brand": "AKG",
+      "model": "K371",
+      "option": "wired",
+      "form": "over-ear",
+      "part": "K371",
+      "manufacturer": "https://global.akg.com/K371-.html",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "K371",
+          "url": "https://www.do-re.com.tr/akg-k371-kapali-studyo-referans-kulakligi",
+          "gtin": "9002761040715",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "DXNdqD4MzFQ",
+        "channel": "metal571",
+        "published": "2019-12-21",
+        "scope": "Compares both wired models. Exclude Bluetooth editions."
+      }
+    },
+    {
+      "brand": "Shure",
+      "model": "SE215",
+      "option": "black EFS",
+      "form": "in-ear",
+      "part": "SE215-K-EFS",
+      "manufacturer": "https://content-files.shure.com/publications/declarationOfConformity/en/se215-declarations-of-conformity-eu.pdf",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "SE215-K-EFS",
+          "url": "https://www.do-re.com.tr/shure-se215-k-kulakici-in-ear-kulaklik",
+          "gtin": "042406196918",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "f6sdES4KN1U",
+        "channel": "Musician Wave",
+        "published": "2023-03-12",
+        "scope": "Personal use review. Check cable and edition before approval."
+      }
+    },
+    {
+      "brand": "Shure",
+      "model": "SE215",
+      "option": "clear EFS",
+      "form": "in-ear",
+      "part": "SE215-CL-EFS",
+      "manufacturer": "https://content-files.shure.com/publications/declarationOfConformity/en/se215-declarations-of-conformity-eu.pdf",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "SE215-CL-EFS",
+          "url": "https://www.do-re.com.tr/shure-se215-cl-efs-kulakici-in-ear-kulaklik-clear",
+          "gtin": "042406196956",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "f6sdES4KN1U",
+        "channel": "Musician Wave",
+        "published": "2023-03-12",
+        "scope": "Personal use review. Check cable and edition before approval."
+      }
+    },
+    {
+      "brand": "Audio-Technica",
+      "model": "ATH-M40x",
+      "option": "standard",
+      "form": "over-ear",
+      "part": "ATH-M40X",
+      "manufacturer": "https://docs.audio-technica.com/eu/M-Series_leaflet_ENG_L00053_V1.0.pdf",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "code": "ATH-M40X",
+          "url": "https://www.do-re.com.tr/audio-technica-ath-m40x-studyo-kulakligi",
+          "gtin": "4961310125424",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "jjkDInbbC2c",
+        "channel": "askdrtk",
+        "published": "2021-06-29",
+        "scope": "Studio use and listening. Check commercial disclosures."
+      }
+    }
+  ]
+}

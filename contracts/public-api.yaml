@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.10.0
+  version: 1.13.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -477,6 +477,8 @@ components:
         observedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         license: { type: string }
+    OfferCondition:
+      enum: [new, used, refurbished, open-box, demo, damaged, unknown]
     Product:
       type: object
       required: [variant, formLabel, lowestTotal]
@@ -490,6 +492,16 @@ components:
             model: { type: string }
             form: { type: string }
         formLabel: { type: string }
+        lowestOffer:
+          description: In-stock listing behind the lowest delivered total.
+          type: object
+          required: [source, observedAt, currency, condition]
+          properties:
+            source: { type: string }
+            observedAt: { type: string, format: date-time }
+            currency: { type: string }
+            condition: { $ref: '#/components/schemas/OfferCondition' }
+            url: { type: [string, 'null'], format: uri }
         fields:
           type: array
           items: { $ref: '#/components/schemas/PublishedField' }
@@ -510,40 +522,95 @@ components:
             - { type: 'null' }
             - { $ref: '#/components/schemas/DeviceSupport' }
         lowestTotal: { $ref: '#/components/schemas/Amount' }
-        photo:
-          description: Show credit, source and license. Label enhanced photos and use original dimensions for resolution claims.
-          type: [object, 'null']
-          required: [url, width, height, source, credit, license, kind, original]
+        reviewVideo:
+          description: At most one authorized review for this hardware revision and market, on detail only.
+          type: object
+          additionalProperties: false
+          required: [variantId, revision, market, videoId, channel, lang, publishedAt, checkedAt, expiresAt, method, disclosure]
           properties:
-            url: { type: string, pattern: '^/media/products/[a-z0-9-]+/[a-f0-9]{64}\.jpg$' }
+            variantId: { type: string }
+            revision: { type: string, pattern: '^[a-zA-Z0-9_.-]{1,96}$' }
+            market: { type: string, pattern: '^[A-Z]{2}$' }
+            videoId: { type: string, pattern: '^[a-zA-Z0-9_-]{11}$' }
+            channel: { type: string, minLength: 1, maxLength: 100 }
+            lang: { type: string, pattern: '^[a-z]{2}$' }
+            publishedAt: { type: string, format: date-time }
+            checkedAt: { type: string, format: date-time }
+            expiresAt: { type: string, format: date-time }
+            method: { enum: [listening, measurement, comparison] }
+            disclosure: { enum: [independent, sample, affiliate, sponsored, unknown] }
+        identitySources:
+          type: array
+          items:
+            type: object
+            required: [variantId, source, manufacturer, checkedAt, expiresAt]
+            properties:
+              variantId: {type: string}
+              source: {type: string, minLength: 1}
+              manufacturer: {type: boolean}
+              url: {type: [string, 'null'], format: uri}
+              checkedAt: {type: string, format: date-time}
+              expiresAt: {type: string, format: date-time}
+        photo: { $ref: '#/components/schemas/Photo' }
+        gallery:
+          type: array
+          description: Additional angles with separate grants on the detail route only.
+          maxItems: 8
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Photo'
+              - type: object
+                not: { required: [mask] }
+    Photo:
+      description: Show credit, source and license. Label enhanced photos and use original dimensions for resolution claims.
+      type: [object, 'null']
+      required: [url, width, height, source, credit, license, kind, original]
+      properties:
+        url: { type: string, pattern: '^/media/products/[a-z0-9-]+/[a-f0-9]{64}\.jpg$' }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        source: { type: string, format: uri }
+        credit: { type: string, minLength: 1 }
+        license: { type: string, format: uri }
+        kind: { enum: [original, enhanced] }
+        processing: { enum: [null, soft-luma-v1] }
+        mask:
+          type: object
+          description: Reviewed headphone outline on the original, with alternating x and y coordinates.
+          required: [originalSha256, contours]
+          additionalProperties: false
+          properties:
+            originalSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+            contours:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items:
+                type: array
+                minItems: 6
+                maxItems: 8192
+                items: {type: integer, minimum: 0}
+        original:
+          type: object
+          required: [sha256, width, height]
+          properties:
+            sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
             width: { type: integer, minimum: 1 }
             height: { type: integer, minimum: 1 }
-            source: { type: string, format: uri }
-            credit: { type: string, minLength: 1 }
-            license: { type: string, format: uri }
-            kind: { enum: [original, enhanced] }
-            processing: { enum: [null, soft-luma-v1] }
-            original:
-              type: object
-              required: [sha256, width, height]
-              properties:
-                sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
-                width: { type: integer, minimum: 1 }
-                height: { type: integer, minimum: 1 }
-          if:
-            type: object
-            properties: { kind: { const: enhanced } }
-          then:
-            required: [processing]
-            properties:
-              processing: { const: soft-luma-v1 }
-              original:
-                not:
-                  anyOf:
-                    - properties: { width: { minimum: 1920 }, height: { minimum: 1080 } }
-                    - properties: { height: { minimum: 1920 }, width: { minimum: 1080 } }
-          else:
-            properties: { processing: { type: 'null' } }
+      if:
+        type: object
+        properties: { kind: { const: enhanced } }
+      then:
+        required: [processing]
+        properties:
+          processing: { const: soft-luma-v1 }
+          original:
+            not:
+              anyOf:
+                - properties: { width: { minimum: 1920 }, height: { minimum: 1080 } }
+                - properties: { height: { minimum: 1920 }, width: { minimum: 1080 } }
+      else:
+        properties: { processing: { type: 'null' } }
     Measurements:
       type: array
       description: Reviewed series for this variant. An empty array means no eligible evidence.
@@ -630,6 +697,7 @@ components:
             properties:
               variantId: { type: string }
               url: { type: string, format: uri }
+              condition: { $ref: '#/components/schemas/OfferCondition' }
               destination:
                 type: object
                 required: [market, shipTo, currency]

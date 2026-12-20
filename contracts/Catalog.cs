@@ -7,7 +7,11 @@ public sealed record Variant(string Id, string Brand, string Model, string Form)
 public sealed record Destination(string Market, string ShipTo, string Currency);
 public sealed record Quote(string VariantId, Destination Destination, decimal? Price,
     decimal? Shipping, decimal? Tax, int? Stock, bool DeliveryConfirmed, DateTimeOffset ObservedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Condition = null);
+
+public sealed record IdentitySource(string VariantId, string Source, bool Manufacturer, string? Url,
+    DateTimeOffset CheckedAt, DateTimeOffset ExpiresAt);
 
 public sealed record Observation(long Sequence, string Source, long GrantVersion,
     string Kind, string Model, Quote Quote);
@@ -35,6 +39,10 @@ public sealed record Listing(string Source, long GrantVersion, Quote Quote)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReferenceRate? Reference { get; init; }
 }
+public sealed record ReviewVideo(string VariantId, string Revision, string Market, string VideoId,
+    string Channel, string Lang, DateTimeOffset PublishedAt, DateTimeOffset CheckedAt, DateTimeOffset ExpiresAt,
+    string Method, string Disclosure);
+
 public sealed record ReviewReference(string VariantId, string Revision, string Category, string Source,
     string Url, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt, string License);
 
@@ -45,6 +53,8 @@ public sealed record Snapshot(long PublicationVersion, long RightsVersion,
     ImmutableArray<Variant> Variants, ImmutableDictionary<string, Grant> Grants,
     ImmutableArray<Listing> Listings, ImmutableArray<Listing> History)
 {
+    public ImmutableArray<ReviewVideo> ReviewVideos { get; init; } = [];
+    public ImmutableArray<IdentitySource> IdentitySources { get; init; } = [];
     public ImmutableArray<VerifiedField> Fields { get; init; } = [];
     public ImmutableArray<ReviewReference> Reviews { get; init; } = [];
     public ImmutableArray<CatalogText> Editorial { get; init; } = [];

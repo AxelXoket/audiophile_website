@@ -17,6 +17,14 @@ Use the [approved direct rate](../publication/README.md#reference-rates) availab
 
 Shared caching is disabled for all responses. Price history is not used to trigger alerts. The [HTTP checks](tests/ApiChecks.cs) start a real server on a temporary local port. See [Verification](../../README.md#verification).
 
+## Product sources and offers
+
+Migrations 043 and 044 carry the declared item condition and the references supporting a model. Each entry in `identitySources` identifies a current feed and its check time. A matching seller can include a product link. A missing manufacturer link stays absent. Feed endpoints stay private. Curated records without references have no external attribution.
+
+Read `lowestOffer` together with `lowestTotal`. The source, condition, observation time and optional link refer to the same in-stock offer with a known delivered total. Unknown condition never implies a new item. The minimum spans all eligible conditions for the requested destination. It is not a new-only price.
+
+Product details may include up to eight extra photos in `gallery`. Each angle has its own approval, source and license. A comparison frame requires a reviewed mask and a fresh JPEG read with `?purpose=frame`. Losing editing rights hides the mask and closes that read. The separately licensed original may remain available.
+
 ## Catalog text
 
 With [migration 031](../../database/031_catalog_text.sql), PostgreSQL search prefers matching names and model codes that pass the filters. If none qualify and the query contains no digits, all terms left after stemming and stop word removal must match a single approved description, keyword list or review excerpt in the requested language. For example, `GET /api/v1/search?q=bass+comfort&lang=en&market=DE&shipTo=FR&currency=EUR` can match an approved English description. Model searches keep decimal digits in their original script and require the complete number sequence. Search ignores operators and does not translate between languages. The in-memory demo only searches catalog identifiers and names.

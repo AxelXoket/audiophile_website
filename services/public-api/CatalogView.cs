@@ -132,7 +132,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         return current.Length == 0 ? null : support with { Results = current };
     }
 
-    public Product Product(Variant variant, Variant[] comparison)
+    public Product Product(Variant variant, Variant[] comparison, bool detail = false)
     {
         var type = (context.Lang, variant.Form) switch
         {
@@ -141,24 +141,55 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             ("tr", "wireless-in-ear") => "Kablosuz kulak içi",
             _ => variant.Form
         };
-        var total = Offers(variant.Id).Where(o => o.Quote.Stock > 0).Min(o => o.Total);
+        var sources = snapshot.IdentitySources.Where(x => x.VariantId == variant.Id &&
+            x.CheckedAt <= now && now < x.ExpiresAt).ToArray();
+        foreach (var source in sources) LimitDisplay(source.ExpiresAt);
+        var lowest = Offers(variant.Id).Where(o => o.Quote.Stock > 0 && o.Total != null)
+            .MinBy(o => o.Total);
+        var total = lowest?.Total;
         var photo = photos?.GetValueOrDefault(variant.Id)?.Select(snapshot, variant, now, search);
+        var info = photo?.CanFrame(snapshot, now) == true ? photo.Info with { Mask = photo.Mask } : photo?.Info;
+        ProductPhoto[] angles = detail && photo != null
+            ? photos![variant.Id].Authorized(snapshot, variant, now, false).Where(p => p.DetailOnly).Take(8).ToArray()
+            : [];
+        foreach (var angle in angles) LimitDisplay(snapshot.Grants[angle.GrantKey].ExpiresAt);
         if (photo != null) LimitDisplay(snapshot.Grants[photo.GrantKey].ExpiresAt);
         var text = search || snapshot.Window != null ? [] : snapshot.Editorial.Where(t =>
             t.VariantId == variant.Id && t.Lang == context.Lang && now < t.ExpiresAt).ToArray();
+        var video = detail && !search ? snapshot.ReviewVideos.SingleOrDefault(v =>
+            v.VariantId == variant.Id && v.Market == context.Market && v.PublishedAt <= v.CheckedAt &&
+            v.CheckedAt <= now && now < v.ExpiresAt) : null;
+        if (video != null) LimitDisplay(video.ExpiresAt);
         var reviews = search ? [] : snapshot.Reviews.Where(r => r.VariantId == variant.Id &&
             r.ObservedAt <= now && now < r.ExpiresAt).ToArray();
         foreach (var item in text) LimitDisplay(item.ExpiresAt);
         foreach (var review in reviews) LimitDisplay(review.ExpiresAt);
-        return new(variant, type, total, photo?.Info,
+        return new(variant, type, total, info,
             snapshot.Fields.IsDefaultOrEmpty ? [] : Fields(variant, comparison), reviews, Compatibility(variant.Id))
-            { Editorial = text.Length == 0 ? null : text };
+        {
+            ReviewVideo = video,
+            IdentitySources = sources.Length == 0 ? null : sources,
+            Gallery = angles.Length == 0 ? null : angles.Select(p => p.Info).ToArray(),
+            Editorial = text.Length == 0 ? null : text,
+            LowestOffer = lowest == null ? null : new(lowest.Source, lowest.Quote.ObservedAt,
+                lowest.Quote.Destination.Currency, lowest.Quote.Condition ?? "unknown", lowest.Quote.Url)
+        };
     }
 }
+
+public sealed record OfferOrigin(string Source, DateTimeOffset ObservedAt, string Currency, string Condition, string? Url);
 
 public sealed record Product(Variant Variant, string FormLabel, decimal? LowestTotal, PhotoInfo? Photo,
     PublishedField[] Fields, ReviewReference[] Reviews, DeviceSupport? Compatibility)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewVideo? ReviewVideo { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IdentitySource[]? IdentitySources { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PhotoInfo[]? Gallery { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CatalogText[]? Editorial { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OfferOrigin? LowestOffer { get; init; }
 }

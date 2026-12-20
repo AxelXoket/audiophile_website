@@ -502,4 +502,261 @@ public sealed partial class CatalogTests
         if (outcome == "notified") Assert.Single(await Inbox(client));
         else Assert.Empty(await Inbox(client));
     }
+
+    [Fact]
+    public async Task AReceiptPairSupportsOneNoticeAcrossConditions()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds, forAccount: true);
+        await using var admin = await fixture.Connect(db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var publisher = await fixture.Connect(db, "test_projection");
+        foreach (var source in new[] { "maker", "shop" })
+            Assert.Equal(true, await Scalar(publisher, $"""
+                SELECT projection.record_receipt('{FeedFixture.Id}','update','{source}',1,
+                    sha256('{source}-update'),now()+interval '2 hours')
+                """));
+        Assert.Equal(true, await Scalar(rights, $"""
+            SELECT rights.approve_notice('{FeedFixture.Id}','update','maker','shop',
+                sha256('maker-update'),sha256('shop-update'),now()-interval '1 minute',now()+interval '1 hour')
+            """));
+        const string target = """{"Market":"DE","ShipTo":"FR","Currency":"EUR"}""";
+        var claims = $"SELECT count(*) FROM rights.current_claims('{FeedFixture.Id}','{target}') WHERE topic='notice-update'";
+        Assert.Equal(1L, await Scalar(admin, claims));
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM alerts.documents"));
+        Assert.Equal(2L, await Scalar(admin,
+            $"SELECT count(*) FROM rights.current_claims('{FeedFixture.Id}','{target}') WHERE topic='offer'"));
+        await feeds.Grant("shop", 2, FeedRights);
+        Assert.Equal(0L, await Scalar(admin, claims));
+    }
+
+    [Fact]
+    public async Task BudgetAdviceKeepsTheWinningConditionAndLink()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds, forAccount: true);
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"));
+        using var client = await host.Client();
+        var auth = await SignIn(host, client, "751");
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, ActivateResearch);
+        var job = await Advice(client, auth.Token, new("Price", [FeedFixture.Id], Destination: France, Maximum: 150));
+        var report = await AdviceResult(db, client, job);
+        var offer = Assert.Single(report["choices"]!.AsArray())!["offer"]!;
+        Assert.Equal(100m, (decimal)offer["total"]!);
+        Assert.Equal("used", (string?)offer["condition"]);
+        Assert.Equal("https://shop.example/used", (string?)offer["url"]);
+        Assert.Equal("shop", (string?)offer["source"]);
+    }
+
+    [Fact]
+    public async Task SwitchingConditionReplacesOnlyTheMatchingAlert()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds, forAccount: true);
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"));
+        using var client = await host.Client();
+        var auth = await SignIn(host, client, "752");
+        await using var admin = await fixture.Connect(db);
+        await using var worker = await fixture.Connect(db, "test_alerts");
+        await Execute(admin, Premium);
+        await Watch(client, auth.Token, maximum: 150, variant: FeedFixture.Id);
+        Assert.Equal("notified", await Evaluate(worker));
+        var first = Assert.Single(await Inbox(client))!;
+        var details = first["details"]!;
+        Assert.Equal(100m, (decimal)details["total"]!);
+        Assert.Equal("used", (string?)details["condition"]);
+        Assert.Equal("https://shop.example/used", (string?)details["url"]);
+
+        // Same shop, destination and total. Only the winning listing changes.
+        var replacement = FeedFixture.List(FeedTime.AddMinutes(1), 85);
+        FeedFixture.Product(replacement)["offers"]!["itemCondition"] = "https://schema.org/NewCondition";
+        await Due(admin, "shop");
+        await feeds.Import("shop", replacement);
+        Assert.Empty(await Inbox(client));
+        await Execute(admin, DueWatches);
+        Assert.Equal("notified", await Evaluate(worker));
+        var second = Assert.Single(await Inbox(client))!;
+        Assert.NotEqual((Guid)first["id"]!, (Guid)second["id"]!);
+        Assert.Equal("new", (string?)second["details"]!["condition"]);
+        Assert.Equal("https://shop.example/item", (string?)second["details"]!["url"]);
+        await Execute(admin, DueWatches);
+        Assert.Equal("evaluated", await Evaluate(worker));
+        Assert.Equal((Guid)second["id"]!, (Guid)Assert.Single(await Inbox(client))!["id"]!);
+        // Either part of a listing's identity can change on its own.
+        async Task<Guid> Move(string condition, string path, int minutes, Guid prior)
+        {
+            var update = FeedFixture.List(FeedTime.AddMinutes(minutes), 85);
+            var entry = FeedFixture.Product(update)["offers"]!;
+            entry["itemCondition"] = "https://schema.org/" + condition + "Condition";
+            entry["url"] = "https://shop.example/" + path;
+            await Due(admin, "shop");
+            await feeds.Import("shop", update);
+            Assert.Empty(await Inbox(client));
+            await Execute(admin, DueWatches);
+            Assert.Equal("notified", await Evaluate(worker));
+            var latest = Assert.Single(await Inbox(client))!;
+            Assert.NotEqual(prior, (Guid)latest["id"]!);
+            Assert.Equal(condition.ToLowerInvariant(), (string?)latest["details"]!["condition"]);
+            Assert.Equal((string?)entry["url"], (string?)latest["details"]!["url"]);
+            return (Guid)latest["id"]!;
+        }
+        var changedUrl = await Move("New", "another", 2, (Guid)second["id"]!);
+        await Move("Used", "another", 3, changedUrl);
+        await feeds.Grant("shop", 2, FeedRights);
+        Assert.Empty(await Inbox(client));
+    }
+
+    [Fact]
+    public async Task AnAlternativeOfferIdentifiesBothListings()
+    {
+        var db = await Priced();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds, forAccount: true);
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"));
+        using var client = await host.Client();
+        var auth = await SignIn(host, client, "753");
+        await using var admin = await fixture.Connect(db);
+        await using var worker = await fixture.Connect(db, "test_alerts");
+        await Execute(admin, Premium);
+        await Watch(client, auth.Token, "alternative", null, alternative: FeedFixture.Id);
+        Assert.Equal("notified", await Evaluate(worker));
+        var offer = Assert.Single(await Inbox(client))!["details"]!;
+        Assert.Equal(515m, (decimal)offer["total"]!);
+        Assert.Equal("unknown", (string?)offer["condition"]);
+        Assert.Equal("used", (string?)offer["alternativeCondition"]);
+        Assert.Equal("https://shop.example/used", (string?)offer["alternativeUrl"]);
+        Assert.Equal(100m, (decimal)offer["alternativeTotal"]!);
+        var prior = (Guid)Assert.Single(await Inbox(client))!["id"]!;
+        foreach (var (condition, path, minutes) in new[] { ("Used", "other", 1), ("New", "other", 2) })
+        {
+            var update = FeedFixture.List(FeedTime.AddMinutes(minutes), 85);
+            var entry = FeedFixture.Product(update)["offers"]!;
+            entry["itemCondition"] = "https://schema.org/" + condition + "Condition";
+            entry["url"] = "https://shop.example/" + path;
+            await Due(admin, "shop");
+            await feeds.Import("shop", update);
+            Assert.Empty(await Inbox(client));
+            await Execute(admin, DueWatches);
+            Assert.Equal("notified", await Evaluate(worker));
+            var current = Assert.Single(await Inbox(client))!;
+            Assert.NotEqual(prior, (Guid)current["id"]!);
+            Assert.Equal(condition.ToLowerInvariant(), (string?)current["details"]!["alternativeCondition"]);
+            Assert.Equal((string?)entry["url"], (string?)current["details"]!["alternativeUrl"]);
+            prior = (Guid)current["id"]!;
+            await Execute(admin, DueWatches);
+            Assert.Equal("evaluated", await Evaluate(worker));
+        }
+    }
+
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("ambiguous")]
+    [InlineData("replaced")]
+    [InlineData("revoked")]
+    [InlineData("later-listing")]
+    public async Task LegacyAlertsKeepOnlyProvenListings(string scenario)
+    {
+        var db = "upgrade_" + Guid.NewGuid().ToString("N");
+        await using var bootstrap = await fixture.Connect("postgres");
+        await Execute(bootstrap, $"CREATE DATABASE {db} TEMPLATE template0");
+        await using var admin = await fixture.Connect(db);
+        var assembly = typeof(LocalPostgres).Assembly;
+        var scripts = assembly.GetManifestResourceNames().Where(n => n.EndsWith(".sql"))
+            .Order(StringComparer.Ordinal).ToArray();
+        var cut = Array.FindIndex(scripts, n => n.EndsWith("045_offer_context.sql"));
+        Assert.True(cut > 0 && scripts[cut - 1].EndsWith("044_identity_sources.sql"));
+        async Task Apply(string name)
+        {
+            using var stream = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            var script = await stream.ReadToEndAsync(Cancel);
+            await Execute(admin, string.Join('\n', script.Split('\n')
+                .Where(line => !line.StartsWith("CREATE ROLE ", StringComparison.Ordinal))));
+        }
+        foreach (var name in scripts.Take(cut)) await Apply(name);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        var revision = await ChangeGrantAsync(rights, "demo", new(1, FeedRights | Usage.Notify, Now.AddDays(1)), Cancel);
+        Assert.True(await PublishAsync(writer, Seed with { RightsVersion = revision, History = [] }, Cancel));
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"));
+        using var client = await host.Client();
+        var auth = await SignIn(host, client, "754");
+        await using var worker = await fixture.Connect(db, "test_alerts");
+        await Execute(admin, Premium);
+        async Task Stock(int number)
+        {
+            await Execute(admin, $$"""
+                UPDATE projection.listing SET body=jsonb_set(body,'{Quote,Stock}','{{number}}')
+                    WHERE variant_id='ananda-stealth' AND destination->>'ShipTo'='FR' AND NOT history;
+                {{DueWatches}}
+                """);
+        }
+        await Stock(0);
+        await Watch(client, auth.Token, "restock", null);
+        Assert.Equal("evaluated", await Evaluate(worker));
+        await Stock(2);
+        await Watch(client, auth.Token);
+        await Watch(client, auth.Token, "alternative", null, alternative: "s12-pro");
+        for (int i = 0; i < 3; i++) Assert.Equal("notified", await Evaluate(worker));
+        var legacy = await Inbox(client);
+        Assert.Equal(3, legacy.Count);
+        foreach (var item in legacy)
+            await Request(client, HttpMethod.Put, "notifications/" + (string)item!["id"]! + "/read", 204, auth.Token);
+        const string snapshot = "SELECT jsonb_agg(jsonb_build_array(event_id,occurred_at,read_at) ORDER BY id)::text FROM alerts.watch";
+        var original = (string)(await Scalar(admin, snapshot))!;
+        Assert.All(await Inbox(client), n => Assert.True((bool)n!["read"]!));
+
+        if (scenario == "ambiguous")
+            await Execute(admin, """
+                INSERT INTO projection.listing
+                SELECT source,grant_version,variant_id,destination,observed_at,false,
+                    jsonb_set(jsonb_set(body,'{Quote,Condition}','"used"'),'{Quote,Url}','"https://demo.example/used"')
+                FROM projection.listing WHERE variant_id='ananda-stealth' AND NOT history;
+                """);
+        if (scenario == "later-listing")
+            await Execute(admin, """
+                UPDATE projection.listing SET body=jsonb_set(
+                    jsonb_set(body,'{Quote,Condition}','"used"'),'{Quote,Url}','"https://demo.example/other"')
+                WHERE variant_id='ananda-stealth' AND NOT history;
+                """);
+        if (scenario == "replaced")
+        {
+            await ChangeGrantAsync(rights, "second", new(1, FeedRights | Usage.Notify, Now.AddDays(1)), Cancel);
+            await Execute(admin, """
+                INSERT INTO projection.listing
+                SELECT 'second',1,variant_id,destination,observed_at,false,
+                    jsonb_set(jsonb_set(body,'{Source}','"second"'),'{Quote,Price}','400')
+                FROM projection.listing WHERE variant_id='ananda-stealth' AND NOT history;
+                """);
+        }
+        if (scenario == "revoked")
+            await ChangeGrantAsync(rights, "demo", new(2, FeedRights, Now.AddDays(1)), Cancel);
+        await Apply(scripts[cut]);
+        async Task Verify()
+        {
+            var current = await Inbox(client);
+            Assert.Equal(original, await Scalar(admin, snapshot));
+            if (scenario != "unchanged") Assert.Empty(current);
+            else
+            {
+                Assert.Equal(legacy.Select(n => (Guid)n!["id"]!).Order(), current.Select(n => (Guid)n!["id"]!).Order());
+                Assert.All(current, n => Assert.True((bool)n!["read"]!));
+            }
+        }
+        await Verify();
+        await Execute(admin, DueWatches);
+        for (int i = 0; i < 3; i++) Assert.Equal("evaluated", await Evaluate(worker));
+        await Verify();
+        if (scenario == "ambiguous")
+        {
+            await Stock(0);
+            for (int i = 0; i < 3; i++) Assert.Equal("evaluated", await Evaluate(worker));
+            await Stock(2);
+            for (int i = 0; i < 3; i++) Assert.Equal("notified", await Evaluate(worker));
+            Assert.Equal(3, (await Inbox(client)).Count);
+        }
+    }
 }

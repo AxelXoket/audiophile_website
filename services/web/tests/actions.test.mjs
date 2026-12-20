@@ -473,3 +473,23 @@ for (const [field, bytes] of [
     assert.equal(memory.saved,undefined);
   });
 }
+
+test("private quotes keep the condition and link together in notifications and advice", async () => {
+  const quote = { source: "shop", condition: "used", url: "https://shop.example/used", total: 100,
+    destination, observedAt: time, validUntil: "2027-01-01T00:00:00Z" };
+  const alert = details => json([{ id, watchId: other, read: false, topic: "alternative", destination,
+    occurredAt: time, variantId: "item", alternative: "second", details: { ...quote, alternativeCondition: "new",
+      alternativeUrl: "https://shop.example/new", alternativeSource: "shop", alternativeTotal: 90, ...details } }]);
+  const result = offer => json({ id, operation:"research", sequence:5, state:"Completed", events:null,
+    cost:{state:"Settled",spentMicros:12,ceilingMicros:100}, report: { lang:"en", gaps:[],
+      choices:[{ variantId:"item", reason:"within-budget", offer }] } });
+  const {api} = await session(alert({}), result(quote), alert({condition:"mint"}), alert({url:"http://shop.example"}),
+    alert({alternativeUrl:"https://wrong@shop.example"}), alert({alternativeCondition:"untested"}),
+    result({...quote,condition:"mint"}),result({...quote,url:"http://shop.example"}));
+  const details = (await api.notifications())[0].details;
+  assert.equal(details.condition, "used");
+  assert.equal(details.alternativeUrl, "https://shop.example/new");
+  assert.deepEqual((await api.job(id)).report.choices[0].offer, quote);
+  for (let i = 0; i < 4; i++) await assert.rejects(api.notifications(), {status:502});
+  for (let i = 0; i < 2; i++) await assert.rejects(api.job(id), {status:502});
+});

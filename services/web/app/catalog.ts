@@ -1,4 +1,5 @@
-import { validDate } from "./account.ts";
+import { frameGeometry } from "./frame.ts";
+import { exact, validDate } from "./account.ts";
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./catalog.generated";
 
@@ -98,7 +99,7 @@ export function productId(value: unknown) {
   return value;
 }
 
-function secureLink(value: unknown) {
+export function secureLink(value: unknown) {
   if (typeof value !== "string" || !value.startsWith("https://") || !URL.canParse(value)) return false;
   const url = new URL(value);
   return !url.username && !url.password;
@@ -111,6 +112,7 @@ function photoEntry(photo: NonNullable<components["schemas"]["Product"]["photo"]
     secureLink(photo.source) && secureLink(photo.license) && typeof photo.credit === "string" && photo.credit.trim() &&
     /^[a-f0-9]{64}$/.test(original.sha256) &&
     [original.width, original.height, photo.width, photo.height].every(x => Number.isSafeInteger(x) && x > 0));
+  if (photo.mask !== undefined) check(frameGeometry(photo));
   if (photo.kind === "original") {
     check(photo.processing == null && photo.width === original.width && photo.height === original.height &&
       photo.url.endsWith("/" + original.sha256 + ".jpg"));
@@ -130,6 +132,10 @@ function liveLink(row: {source: string; license: string; url: string; expiresAt:
     millisecondsLeft(row.expiresAt, displayUntil) >= 0);
 }
 
+export function condition(value: unknown) {
+  return typeof value === "string" && ["new","used","refurbished","open-box","demo","damaged","unknown"].includes(value);
+}
+
 function products(rows: unknown, envelope: Envelope, ids?: string[]) {
   check(Array.isArray(rows) && (!ids || rows.length === ids.length));
   const seen = new Set<string>();
@@ -139,7 +145,52 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
       (!ids || ids[index] === variant.id) && typeof variant.brand === "string" && typeof variant.model === "string" &&
       (row.lowestTotal === null || (Number.isFinite(row.lowestTotal) && row.lowestTotal >= 0)));
     const product: components["schemas"]["Product"] = row;
+    const clip = product.reviewVideo;
+    if (clip !== undefined) {
+      check(ids?.length === 1 && exact(clip, ["variantId","revision","market","videoId","channel","lang",
+        "publishedAt","checkedAt","expiresAt","method","disclosure"]) &&
+        clip.variantId === variant.id && clip.market === envelope.context.market &&
+        typeof clip.revision === "string" && /^[a-zA-Z0-9_.-]{1,96}$/.test(clip.revision) &&
+        typeof clip.videoId === "string" && /^[a-zA-Z0-9_-]{11}$/.test(clip.videoId) &&
+        typeof clip.channel === "string" && clip.channel.trim() && [...clip.channel].length <= 100 &&
+        typeof clip.lang === "string" && /^[a-z]{2}$/.test(clip.lang) &&
+        ["listening","measurement","comparison"].includes(clip.method) &&
+        ["independent","sample","affiliate","sponsored","unknown"].includes(clip.disclosure) &&
+        validDate(clip.publishedAt) && validDate(clip.checkedAt) && validDate(clip.expiresAt) &&
+        millisecondsLeft(clip.checkedAt,clip.publishedAt) >= 0 &&
+        millisecondsLeft(envelope.asOf,clip.checkedAt) >= 0 &&
+        millisecondsLeft(clip.expiresAt,envelope.displayUntil) >= 0 &&
+        millisecondsLeft(clip.expiresAt,clip.checkedAt) <= 7 * 86400000);
+    }
+    if (product.identitySources !== undefined) {
+      check(Array.isArray(product.identitySources));
+      const labels = new Set();
+      for (const item of product.identitySources) {
+        check(item?.variantId === variant.id && typeof item.manufacturer === "boolean" &&
+          typeof item.source === "string" && item.source.trim() && !labels.has(item.source) &&
+          (item.url == null || secureLink(item.url)) &&
+          validDate(item.checkedAt) && millisecondsLeft(envelope.asOf,item.checkedAt) >= 0 &&
+          validDate(item.expiresAt) && millisecondsLeft(item.expiresAt,envelope.displayUntil) >= 0);
+        labels.add(item.source);
+      }
+    }
+    if (product.lowestOffer) {
+      const entry = product.lowestOffer;
+      check(row.lowestTotal != null && typeof entry.source === "string" && entry.source.trim() &&
+        validDate(entry.observedAt) && entry.currency === (envelope.context.sourceCurrency ?? envelope.context.currency) &&
+        (entry.url == null || secureLink(entry.url)) && condition(entry.condition));
+    }
     if (product.photo != null) photoEntry(product.photo, variant.id);
+    if (product.gallery !== undefined) {
+      check(product.photo && Array.isArray(product.gallery) && product.gallery.length <= 8);
+      const files = new Set([product.photo.original.sha256]);
+      for (const angle of product.gallery) {
+        check(angle && angle.mask === undefined);
+        photoEntry(angle,variant.id);
+        check(!files.has(angle.original.sha256));
+        files.add(angle.original.sha256);
+      }
+    }
     for (const text of product.editorial ?? []) {
       liveLink(text, envelope.displayUntil);
       check(text.variantId === variant.id && text.lang === envelope.context.lang &&
@@ -286,6 +337,8 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
         check(quote?.variantId === id && quote.destination?.market === query.market &&
           quote.destination.shipTo === query.shipTo &&
           quote.destination.currency === (query.sourceCurrency ?? query.currency));
+        check((quote.url == null || secureLink(quote.url)) &&
+          (quote.condition == null || condition(quote.condition)));
         check(Number.isSafeInteger(offer.grantVersion) && offer.grantVersion > 0 &&
           validDate(offer.expiresAt) && millisecondsLeft(offer.expiresAt, page.displayUntil) >= 0);
         check(amount(quote.price) && (quote.shipping === null || amount(quote.shipping)) &&

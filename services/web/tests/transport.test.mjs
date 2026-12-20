@@ -192,3 +192,40 @@ test("a real February date remains a valid display bound", async () => {
   const displayUntil = "2027-02-28T10:05:00Z";
   assert.equal((await fixture({ displayUntil }).browse(context, signal)).displayUntil, displayUntil);
 });
+
+for (const condition of ["new", "used", "refurbished", "damaged", "unknown"]) {
+  test("seller links and " + condition + " condition survive the product and offer reads", async () => {
+    const url = "https://shop.example/p/1";
+    const lowestOffer = { source:"shop", currency:"EUR", observedAt:"2026-12-19T09:59:59Z", condition, url };
+    const data = { ...product, lowestTotal:75, lowestOffer };
+    const detail = await fixture({data}).product(context,variant.id,signal);
+    assert.deepEqual(detail.data.lowestOffer,lowestOffer);
+    const quote = { variantId:variant.id, destination:{market:"DE",shipTo:"TR",currency:"EUR"},
+      price:75,tax:0,shipping:0,deliveryConfirmed:true,condition,url };
+    const offer = { source:"shop", grantVersion:1,expiresAt:"2026-12-19T10:02:00Z",quote,total:75 };
+    const page = await fixture({data:[offer]}).prices(context,variant.id,false,signal);
+    assert.deepEqual(page.data[0].quote,quote);
+  });
+}
+
+test("seller links reject insecure or credential-bearing destinations", async () => {
+  for (const url of ["http://shop.example/item","https://me@shop.example/item","javascript:void(0)"]) {
+    const lowestOffer = { source:"shop", currency:"EUR", observedAt:"2026-12-19T09:59:59Z",condition:"used",url };
+    const data = { ...product,lowestTotal:75,lowestOffer };
+    await assert.rejects(fixture({data}).product(context,variant.id,signal),{status:502});
+  }
+});
+
+test("video approval binds playback to one market, variant and display window", async () => {
+  const clip = { variantId: variant.id, revision:"v1", market:"DE", videoId:"abcdefghijk", channel:"Studio",
+    lang:"en", publishedAt:"2025-10-03T00:00:00Z", checkedAt:"2026-12-19T09:59:00Z",
+    expiresAt:"2026-12-19T10:02:00Z", method:"comparison", disclosure:"sample" };
+  const read = fields => fixture({ data:{ ...product, reviewVideo:{ ...clip,...fields } } })
+    .product(context, variant.id, signal);
+  assert.deepEqual((await read({})).data.reviewVideo, clip);
+  for (const invalid of [{ market:"TR" }, { variantId:"other" }, { revision:"" }, { videoId:"abcdefghij/" },
+    { videoId:"abcdefghijk?autoplay=1" }, { channel:" " }, { method:"promo" }, { disclosure:null },
+    { lang:"english" }, { url:"https://other.invalid" }, { checkedAt:"2026-12-19T10:00:01Z" },
+    { expiresAt:"2026-12-19T10:01:59Z" }, { expiresAt:"2026-12-26T09:59:01Z" },
+    { publishedAt:"2026-12-19T09:59:01Z" }]) await assert.rejects(read(invalid), { status:502 });
+});

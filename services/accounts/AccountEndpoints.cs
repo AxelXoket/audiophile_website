@@ -22,6 +22,7 @@ internal static class AccountEndpoints
 
         var member = Protected();
         Membership.Map(app, member);
+        Discussion.Map(app, member);
         member.MapPost("/export", Export);
         member.MapDelete("/history/{id}", RemoveRequest);
         member.MapGet("/preferences/chat-history", ChatHistory);
@@ -55,12 +56,14 @@ internal static class AccountEndpoints
         ExportRequest? request;
         try { request = await http.Request.ReadFromJsonAsync<ExportRequest>(ResearchJson.Options, cancel); }
         catch (JsonException) { return Results.Problem(statusCode: 422); }
-        if (request?.Section is not ("profile" or "collection" or "watches" or "requests") ||
+        if (request?.Section is not ("profile" or "collection" or "watches" or "requests" or "comments" or "likes") ||
             request.After?.Contains('\0') == true || http.Request.QueryString.HasValue)
             return Results.Problem(statusCode: 422);
 
         await using var cmd = new NpgsqlCommand(
-            "SELECT code,document::text FROM accounts.export_page($1,$2,$3)", session.Connection);
+            request.Section is "comments" or "likes"
+                ? "SELECT code,document::text FROM accounts.discussion_export($1,$2,$3)"
+                : "SELECT code,document::text FROM accounts.export_page($1,$2,$3)", session.Connection);
         cmd.Parameters.AddWithValue(session.TokenHash);
         cmd.Parameters.AddWithValue(request.Section);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)request.After ?? DBNull.Value);

@@ -73,6 +73,10 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [039](../database/039_feed_replay.sql) | [Repeated feed events](#refresh-and-recovery) |
 | [040](../database/040_photo_editing.sql) | [Optional photo processing](#original-photo-import) |
 | [041](../database/041_research_providers.sql) | [Premium research provider selection](../services/intelligence/README.md#provider-selection) |
+| [042](../database/042_discussion.sql) | [Product discussions and moderation](../services/accounts/README.md#product-comments) |
+| [043](../database/043_offer_condition.sql) | [Separate listings by condition](#supported-product-list) |
+| [044](../database/044_identity_sources.sql) | [Product sources and review playback](../services/ingestion/README.md#review-playback) |
+| [045](../database/045_offer_context.sql) | [Preserve listing identity across alerts and recommendations](../services/accounts/README.md#offer-identity) |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 
@@ -225,6 +229,7 @@ This [ItemList](https://schema.org/ItemList) profile expects a complete list in 
 ```
 
 - This example represents a shop. A manufacturer can omit `offers` when confirming the product only. The product URL domain must match the source domain. The connector does not open product URLs.
+- Use a product-level `url` for the exact model page and a separate `url` on each offer. A single product can contain one offer or an array of up to four. Multiple offers require distinct conditions and distinct sales links. See [store review](../services/ingestion/README.md#store-and-review-candidates).
 - A GTIN is a string with 8, 12, 13, or 14 digits and a valid check digit. Short forms are padded to 14 digits. All supplied values in `gtin`, `gtin8`, `gtin12`, `gtin13`, and `gtin14` must agree after normalization. The check digit verifies the number format. Manufacturer code, brand, model, and form must also agree. Supported categories are `Over-Ear Headphones`, `In-Ear Headphones`, and `True Wireless Earbuds`. Other categories need review.
 - Empty, partial, duplicated, or invalid documents cannot replace the last snapshot. The same applies above 2 MiB or 2,000 products. A product omitted from a new list loses that source's current evidence. Register complete lists without mixed categories.
 - Corroboration requires a manufacturer and a second document with a different source root, domain, and normalized content digest. Changing titles or order is insufficient. Identical lists count as a single piece of evidence even if they come from independent sources. A conflict excludes the product from the public catalog. Personal collection records remain.

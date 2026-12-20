@@ -10,7 +10,37 @@ The [feed checks](tests/FeedChecks.cs) cover sequence, timestamps, and repeatabi
 
 [DiscoverySources](DiscoverySources.cs) extracts private review candidates from two fixed directory feeds. See [directory discovery](../../worker/README.md#directory-discovery) for permissions, limits, and commands. [ProductFeed](ProductFeed.cs) separately validates approved [product lists](../../worker/README.md#supported-product-list). A directory record cannot substitute for manufacturer evidence or a seller quote.
 
+A seller may include `itemCondition` on an offer. Use the HTTPS Schema.org identifiers for new, used, refurbished or damaged goods. A missing value remains unknown. Reject unfamiliar values. Validate the sales link against the approved feed host.
+
+## Store and review candidates
+
+[Source review](source-review.json) lists manufacturer records, Turkish sales pages and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
+
+Run these commands from the repository root with Python 3.14. The first lists references, the second reads a normalized `FeedDocument` on standard input and the third tests the join.
+
+```sh
+python -B services/ingestion/review_sources.py
+python -B services/ingestion/review_sources.py --claims < reviewed-feed.json
+python -B services/ingestion/test_review_sources.py
+```
+
+The [matcher](review_sources.py) runs locally and writes review candidates to stdout. Index by brand, part number and exact seller URL. Require the checked barcode from that page, model, form, market and matching variant ID. Compare impedance, finish, region, hardware revision and cable or case bundle before approval. A single storefront with several selectable variants needs a stable variant link. Keep search hits, uncertain condition, unsupported forms and missing identifiers on hold. A damaged box alone cannot establish a damaged product.
+
+These records grant no publication, collection or playback rights. Do not import prices, stock or artwork from the reference list. Only approved [feeds](../../worker/README.md#supported-product-list) may supply observations. A public offer includes the seller link and condition when supplied. Keep a missing condition unknown. Check shipping, tax, currency, stock and delivery separately.
+
+## Review playback
+
+[Migration 044](../../database/044_identity_sources.sql) keeps one review per hardware revision and catalog market. Prefer an exact revision with documented listening tests, repeatable measurements or a relevant comparison. Check commercial disclosures. A comparison or family review needs a separate match for each variant. Reject unrelated editions and promotional clips without a test.
+
+Before calling `rights.review_video`, verify the channel, publication date, language, [public availability, embed status and region restrictions](https://developers.google.com/youtube/v3/docs/videos), and the source grant including embedding. Renew within seven days. Revoke on a failed check. Approval follows the catalog market. The shipping destination and the viewer's actual playback location can differ. The platform can still deny playback.
+
+The product detail page loads the [privacy-enhanced player](https://support.google.com/youtube/answer/171780?hl=en) only after an explicit click. The channel and source link remain available if playback fails. No video files are mirrored.
+
 ## Product Photos
+
+Choose a headphone-only view for the primary photo. Keep extra approved angles under the same variant with `DetailOnly` set to true. Limit these to eight. They cannot replace the primary picture. A gallery entry needs its own digest and grant.
+
+To prepare a comparison, approve a `Mask` only after checking the silhouette, openings, headband and cable against the original. Bind it with `OriginalSha256`. Provide `Contours` as arrays of alternating integer x and y coordinates in original pixels. Use simple closed outlines and nest holes. Reject a mask that changes the product. Editing requires both `EditAllowed` and a current edit grant. Keep unreviewed originals out of the comparison frame.
 
 The [approval record](approved-photos.json) ties the exact product variant to the file digest, pixel dimensions, license, and source URLs. Before adding a photo, verify the product, the original capture, any personal information in the image, and the terms for commercial use. Reject accessories, nearby models, illustrations and files already enlarged by a supplier. Record separate approvals for distinct originals of the same exact variant. Confirm the model, color, visible fittings, source, photographer, license and applicable permissions for each file.
 

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { components } from "./catalog.generated";
+import { ModelSources, Photograph } from "./Photograph";
+import { Comments } from "./Comments";
 import { data, useLoaderData } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
@@ -44,19 +46,6 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   }
 }
 
-function Photograph({ photo, model }: { photo: NonNullable<components["schemas"]["Product"]["photo"]>; model: string }) {
-  // A new authorized read can retry the same URL after a temporary delivery error.
-  const [failed, setFailed] = useState<typeof photo>();
-  if (failed === photo) return null;
-  return <figure>
-    <img onError={() => setFailed(photo)} src={photo.url} alt={model} width={photo.width} height={photo.height} />
-    <figcaption>{photo.kind === "enhanced" ? "Enhanced" : "Original"} {photo.original.width} x {photo.original.height}
-      {" "}<a href={photo.source} rel="noreferrer">{photo.credit}</a>{" "}
-      <a href={photo.license} rel="noreferrer">License</a>
-    </figcaption>
-  </figure>;
-}
-
 export default function Details({ params }: { params: { lang?: string; id?: string } }) {
   const { page, hidden } = useCatalog(useLoaderData<typeof loader>(), params, readDetails);
   if (!page && hidden) return null;
@@ -66,22 +55,36 @@ export default function Details({ params }: { params: { lang?: string; id?: stri
     {page.rows.map(row => <article key={row.variant.id}>
       <h1>{row.variant.brand} {row.variant.model}</h1>
       <p>{row.formLabel}</p>
-      {row.lowestTotal != null && <p>Lowest delivered total {row.lowestTotal}</p>}
+      <p>Catalog ID {row.variant.id}</p>
+      <ModelSources sources={row.identitySources} />
+      {params.id && !hidden && !row.reviewVideo && <p>No verified video review available.</p>}
+      {params.id && !hidden && row.reviewVideo && <ReviewPlayer
+        key={[row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
+          row.reviewVideo.checkedAt].join(":")} clip={row.reviewVideo} />}
+      {row.lowestOffer && <div>Lowest delivered total {row.lowestTotal} {row.lowestOffer.currency} ({row.lowestOffer.condition})
+        <div>Source {row.lowestOffer.url ? <a href={row.lowestOffer.url} rel="noreferrer">{row.lowestOffer.source}</a>
+          : row.lowestOffer.source} {row.lowestOffer.observedAt}</div>
+      </div>}
       {row.editorial?.map(item => <p key={item.digest}>
-        {item.body} <a href={item.url} rel="noreferrer">{item.source} {item.license}</a>
+        {item.body}<br />Source <a href={item.url} rel="noreferrer">{item.source} {item.license}</a>
       </p>)}
       {row.reviews?.map(review => <p key={review.url}>
-        {review.category} <a href={review.url} rel="noreferrer">{review.source} {review.license}</a>
+        {review.category}<br />Source <a href={review.url} rel="noreferrer">{review.source} {review.license}</a>
       </p>)}
       {row.fields?.map(({value,proofs},i) => <p key={i}>
         {value.kind} {value.label ?? value.number} {value.unit}
-        {proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
+        <br />Sources {proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
       </p>)}
       {row.compatibility?.results.map((test,i) => <p key={i}>
         {test.feature} {test.supported ? "Supported on" : "Unavailable on"} {Object.values(test.setup).join(" / ")}
-        {test.proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
+        <br />Sources {test.proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
       </p>)}
-      {row.photo && !hidden && <Photograph photo={row.photo} model={row.variant.model} />}
+      {row.photo && !hidden && <Photograph photo={row.photo} model={row.variant.model} compare={!params.id} />}
+      {params.id && !hidden && row.gallery?.length ? <details>
+        <summary>More product photos</summary>
+        {row.gallery.map((photo,index) => photo &&
+          <Photograph key={photo.url} photo={photo} model={row.variant.model + " view " + (index + 2)} />)}
+      </details> : null}
     </article>)}
     {page.offers !== undefined && <>
       {([["Offers", page.offers], ["Price history", page.prices]] as const).map(([title, rows]) =>
@@ -89,9 +92,10 @@ export default function Details({ params }: { params: { lang?: string; id?: stri
           <h2>{title}</h2>
           {!rows ? <p role="status">{title} unavailable.</p> : !rows.length ? <p>No results.</p> :
           rows.map(({ source, section, quote, total, estimate }, i) => <p key={i}>
-            {source} {section} {quote.destination.market} / {quote.destination.shipTo} {quote.observedAt}{" "}
+            {quote.condition ?? "unknown"} {section} {quote.destination.market} / {quote.destination.shipTo} {quote.observedAt}{" "}
             {quote.price} {quote.destination.currency}{" "}
             {total === null ? "Delivery total unknown" : "Delivered total " + total + " " + quote.destination.currency}
+            <br />Source {quote.url ? <a href={quote.url} rel="noreferrer">{source} product page</a> : source}
             {estimate && (estimate.rate && estimate.total != null ? <>
               {" Estimated " + estimate.total + " " + estimate.currency + " "}
               <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} {estimate.rate.publishedAt}</a>
@@ -102,8 +106,30 @@ export default function Details({ params }: { params: { lang?: string; id?: stri
       {!page.measurements ? <p role="status">Measurements unavailable.</p> :
         !page.measurements.length ? <p>No results.</p> : page.measurements.map(({value, proofs}, i) => <p key={i}>
         {value.kind} {value.unit} {value.curve?.rig} {value.curve?.channel} {value.curve?.points.length}
-        {proofs.map(proof => <a key={proof.digest} href={proof.url} rel="noreferrer"> {proof.source} {proof.license}</a>)}
+        <br />Sources {proofs.map(proof => <a key={proof.digest} href={proof.url} rel="noreferrer"> {proof.source} {proof.license}</a>)}
       </p>)}
     </>}
+    {params.id && !hidden && <Comments key={params.id} product={params.id} />}
   </div>;
+}
+
+type Clip = NonNullable<components["schemas"]["Product"]["reviewVideo"]>;
+function ReviewPlayer({ clip }: { clip: Clip }) {
+  const [open, play] = useState(false);
+  return <section aria-label="Video review">
+    <h2>Video review</h2>
+    <p>{clip.channel} ({clip.lang}) <time dateTime={clip.publishedAt}>{clip.publishedAt.slice(0,10)}</time></p>
+    <p>Review method {clip.method}. Disclosure {clip.disclosure}.</p>
+    <p>Video approval expires <time dateTime={clip.expiresAt}>{clip.expiresAt}</time>.</p>
+    <p>Opening the player connects your browser to YouTube.</p>
+    <button type="button" aria-expanded={open} onClick={() => play(!open)}>
+      {open ? "Close player" : "Open video review"}
+    </button>
+    {open && <iframe title={"Review by " + clip.channel} width="100%" height="270"
+      src={"https://www.youtube-nocookie.com/embed/" + clip.videoId}
+      referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowFullScreen />}
+    {open && <p>If playback fails, try the source below.</p>}
+    <p>Source <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
+      {clip.channel} on YouTube</a></p>
+  </section>;
 }

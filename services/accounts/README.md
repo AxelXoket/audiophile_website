@@ -14,7 +14,7 @@ The service checks membership on each private operation and before each status e
 
 ## Database Startup
 
-Apply [041](../../database/041_research_providers.sql) before starting the service. The startup check requires the research provider column. Use one explicit database, login and host in `ACCOUNT_DATABASE`. Require `SSL Mode=VerifyFull` except on numeric loopback (`127.0.0.1` or `::1`). Invalid connection settings return exit code 2. The service sets the search path to `pg_catalog`.
+Apply the [migrations](../../worker/README.md) through 045 before starting the service. The startup check requires the research provider column. Use one explicit database, login and host in `ACCOUNT_DATABASE`. Require `SSL Mode=VerifyFull` except on numeric loopback (`127.0.0.1` or `::1`). Invalid connection settings return exit code 2. The service sets the search path to `pg_catalog`.
 
 Before listening, the service uses its application pool to check a writable session, direct inherited access to `catalog_account`, row security, required functions and collection permissions. It rejects elevated role flags, other role memberships, delegation and unexpected access to application data. A failed check or database timeout returns exit code 1. The startup check has an eight-second cancellation budget. It does not monitor later permission changes. Request handlers still check access on each operation.
 
@@ -44,13 +44,27 @@ This removes one structured request, its events and report. It also stops unfini
 
 Removing a request releases an unsent reservation. A possible charge stays open for reconciliation. The original request date in UTC determines the quota period. Each [research worker](../intelligence/README.md) poll clears up to 100 unlocked charge links from earlier months. An account-specific key hash prevents a new charge on replay until account deletion. Use a new key for an intentional new request.
 
+## Product Comments
+
+Migration 042 adds threads on published variants. Anyone can read text, reply counts and like counts. Public responses omit names, votes by the current viewer and account identifiers even if a session cookie accompanies the request. The text itself is public. Members choose a separate display name with their first comment. A signed-in reader sees these names through the member route. Neither plan requires a purchase to post, reply or like.
+
+Follow the parent ID for direct replies. Read up to 25 entries at once, newest first. A like is unique per account and comment. Repeating the same PUT or DELETE is safe. Only the author may delete a comment. Deleting a comment removes its likes and moves its surviving replies to the top level. Deleting an account removes its name, comments and votes. A session that expires while waiting for a lock cannot finish the write.
+
+Members can report comments. The moderation role reads reported posts and resolves a report without access to account credentials. Duplicate posts to the same thread within one minute are rejected. See [discussion checks](../../tests/postgres/DiscussionTests.cs).
+
+## Offer identity
+
+A budget or watch without a condition filter can match a used item. The lowest eligible delivered total carries its own seller, condition and URL. The alternative keeps its own fields. Historical reports may lack this information. Treat those conditions as unknown. The inbox checks the winning listing again before delivery. A different listing cannot inherit a read receipt. Stock notices still require a transition from unavailable to available.
+
+[Migration 045](../../database/045_offer_context.sql) also counts each pair of notice receipts once, independent of the number of offers. It preserves the event ID, time and read state for a single eligible legacy listing with the same seller and grant observed by the event time. Old receipts cannot identify explicitly graded listings introduced in 043. A later feed publication also invalidates the old match. An expired, ambiguous or changed match stays hidden until a new transition, a threshold change or watch removal and recreation. See the [alert and recommendation checks](../../tests/postgres/WatchTests.cs).
+
 ## Private Account Export
 
 The service checks earlier saved items and listening inputs before creating a page. An invalid record returns 503 without an attachment. It cannot silently disappear from the export. A budget needs a market, delivery country and currency.
 
 Apply [022](../../database/022_export.sql). Sign in again if the current session is five minutes old. Send the session cookie and CSRF header with `POST /api/v1/export`. Start with `{"section":"collection"}`. Each JSON attachment contains up to 25 items. If `next` is a string, send it as `after` with the same section. If a cursor disappears, the service returns 409. Restart that section. Each page reflects current data, so changes during export can affect later pages.
 
-The [contract](../../contracts/accounts-api.yaml) covers four sections for both free and Premium accounts. Use `profile` for the sign-in method, authenticator status and plan, `collection` for saved IDs, `watches` for notification settings and `requests` for structured listening inputs. The export excludes credentials, payment references, source data and report content. No raw question is stored. The service streams no data to an external provider and keeps no export file.
+The [contract](../../contracts/accounts-api.yaml) covers six sections for both free and Premium accounts. Use `profile` for the sign-in method, authenticator status and plan, `collection` for saved IDs, `watches` for notification settings, `requests` for structured listening inputs, `comments` for personal posts and `likes` for saved votes. The export excludes credentials, payment references, source data and report content. No raw question is stored. The service streams no data to an external provider and keeps no export file.
 
 Use the lowercase UUID exactly as returned for watches and requests. An invalid cursor returns 422. If access expires while a page is being built, sign in again. A malformed destination, unsupported listening term or invalid field type stops the page with 503. Neither error includes an attachment.
 

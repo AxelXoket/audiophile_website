@@ -146,6 +146,172 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task CuratedOfferConditionsRetainBothPrices()
+    {
+        var db = await Published();
+        var row = Seed.Listings.First();
+        var model = Seed.Variants.Single(v => v.Id == row.Quote.VariantId);
+        var builder = new Catalog.Publication.CatalogPublisher([model]);
+        Assert.True(builder.SetGrant(row.Source, Original));
+        var fresh = row with { Quote = row.Quote with { Price = 500, Condition = "new" } };
+        var used = row with { Quote = row.Quote with { Price = 200, Condition = "used" } };
+        Assert.Equal(Catalog.Publication.Outcome.Published, builder.Apply(new(1, row.Source,
+            row.GrantVersion, "headphone", model.Model, fresh.Quote), Now));
+        Assert.Equal(Catalog.Publication.Outcome.Published, builder.Apply(new(2, row.Source,
+            row.GrantVersion, "headphone", model.Model, used.Quote), Now));
+        Assert.Equal(2, builder.Read(Now).Listings.Length);
+        var batch = Seed with { PublicationVersion = Seed.PublicationVersion + 1,
+            Listings = [fresh, used], History = [fresh, used] };
+        await using var writer = await fixture.Connect(db, "test_projection");
+        Assert.True(await PublishAsync(writer, batch, Cancel));
+        await using var feeds = new RefreshDb(fixture, db);
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, "DELETE FROM projection.listing WHERE body#>>'{Quote,Condition}'='used'");
+        Assert.True(await Rebuild(writer, await feeds.Read(), batch));
+        var found = await feeds.Read();
+        Assert.Equal(["new","used"], found.Listings.Select(l => l.Quote.Condition).Order());
+        Assert.Equal(["new","used"], found.History.Select(l => l.Quote.Condition).Order());
+    }
+
+    private static async Task PublishConditions(RefreshDb feeds, bool forAccount = false)
+    {
+        var time = FeedTime;
+        var mask = FeedRights | Usage.History;
+        if (forAccount) mask |= Usage.Summarize | Usage.Notify;
+        await feeds.Register("maker", true, rights: mask);
+        var maker = List(time, null);
+        Product(maker)["url"] = "https://maker.example/model";
+        await feeds.Import("maker", maker);
+        await feeds.Register("shop", false, rights: mask);
+        var shop = List(time, forAccount ? 185 : 500);
+        var fresh = Product(shop)["offers"]!.DeepClone();
+        fresh["itemCondition"] = "https://schema.org/NewCondition";
+        var used = fresh.DeepClone();
+        used["itemCondition"] = "https://schema.org/UsedCondition";
+        used["url"] = "https://shop.example/used";
+        used["price"] = forAccount ? 85 : 200;
+        Product(shop)["offers"] = new JsonArray(fresh, used);
+        await feeds.Import("shop", shop);
+    }
+
+    [Fact]
+    public async Task MissingConditionCannotBypassTheLastPrice()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds);
+        var late = List(FeedTime.AddMinutes(1), 1);
+        Product(late)["offers"]!["dateModified"] = Product(List(FeedTime.AddMinutes(-1)))["offers"]!["dateModified"]!.DeepClone();
+        await using var admin = await fixture.Connect(db);
+        await Due(admin, "shop");
+        Assert.Equal("queued", await feeds.Receive("shop", late));
+        Assert.Equal("rejected", await feeds.Publish());
+        Assert.Equal(2, (await feeds.Read()).Listings.Count(l => l.Source == "shop"));
+    }
+
+    [Fact]
+    public async Task LegacyHistoryDoesNotMultiplyOfferProofs()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds);
+        Assert.Equal(2, (await feeds.Read()).History.Count(l => l.Source == "shop"));
+    }
+
+    [Fact]
+    public async Task ParallelOfferConditionsSurviveRebuild()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await PublishConditions(feeds);
+        await using var api = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        async Task<JsonNode> Get(string suffix) => (await client.GetFromJsonAsync<JsonNode>(
+            "products/" + Id + suffix + "?lang=en&market=DE&shipTo=FR&currency=EUR", Cancel))!["data"]!;
+        async Task Confirm()
+        {
+            var detail = await Get("");
+            Assert.Equal(2, detail["identitySources"]!.AsArray().Count);
+            Assert.Equal("https://maker.example/model", (string?)detail["identitySources"]![0]!["url"]);
+            Assert.Equal("used", (string?)detail["lowestOffer"]!["condition"]);
+            Assert.Equal(215, (decimal)detail["lowestTotal"]!);
+            await using var rights = await fixture.Connect(db, "test_rights");
+            var claims = await CurrentClaims(rights, Id);
+            var offers = claims.Where(c => (string?)c["topic"] == "offer").Select(c => c["value"]!).ToList();
+            Assert.Equal(2, offers.Count);
+            Assert.Equal(2, claims.Single(c => (string?)c["topic"] == "identity")["evidence"]!.AsArray().Count);
+            foreach (var (state, price) in new[] { ("new",500), ("used",200) })
+            {
+                var match = offers.Single(o => (string?)o["Condition"] == state);
+                Assert.Equal(price, (decimal)match["Price"]!);
+                Assert.Equal(price + 15, (decimal)match["Total"]!);
+            }
+            foreach (var path in new[] { "/offers", "/price-history" })
+            {
+                var quotes = (await Get(path)).AsArray().Select(o => o!["quote"]!).ToArray();
+                Assert.Equal(["new","used"], quotes.Select(q => (string)q["condition"]!).Order());
+                Assert.Equal("https://shop.example/used", (string?)quotes.Single(q =>
+                    (string?)q["condition"] == "used")["url"]);
+            }
+        }
+        await Confirm();
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, "DELETE FROM projection.claim WHERE source='shop' AND state_key='used'");
+        Assert.True(await Rebuild(writer, await feeds.Read(), Seed));
+        await Confirm();
+        Assert.False(await Rebuild(writer, await feeds.Read(), Seed));
+    }
+
+    private const Usage VideoAccess = Usage.Display | Usage.Commercial | Usage.Store | Usage.Embed;
+    private async Task ConfigureReview(string db)
+    {
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await ChangeGrantAsync(rights, "clip", new(1, VideoAccess, Now.AddHours(1)), Cancel);
+        var variant = Seed.Variants.Single(v => v.Id == "ananda-stealth");
+        await Execute(rights, $"SELECT rights.bind_hardware('{JsonSerializer.Serialize(variant)}',1,'v1')");
+        await Execute(rights, VideoDecision());
+    }
+
+    private string VideoDecision(bool embed = true, int version = 1, bool region = true, bool listed = true)
+    {
+        var product = Seed.Variants.Single(v => v.Id == "ananda-stealth");
+        return $"""
+            SELECT rights.review_video('{JsonSerializer.Serialize(product)}',NULL,{version},'DE','clip',1,
+              'abcdefghijk','Review desk','en',now()-interval '1 year',now(),now()+interval '1 hour',
+              'measurement','sample',{listed},{embed},{region})
+            """;
+    }
+
+    [Fact]
+    public async Task ReviewPlaybackRequiresMatchingHardwareRegionAndLiveRights()
+    {
+        var db = await Published();
+        await ConfigureReview(db);
+        await using var feeds = new RefreshDb(fixture, db);
+        await using var api = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        async Task<JsonNode?> Video(string market = "DE") => (await client.GetFromJsonAsync<JsonNode>(
+            "products/ananda-stealth?lang=en&market=" + market + "&shipTo=FR&currency=EUR", Cancel))!["data"]!["reviewVideo"];
+        Assert.Equal("abcdefghijk", (string?)(await Video())?["videoId"]);
+        Assert.Null(await Video("TR"));
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await Denied("P1004", () => Execute(rights, VideoDecision(version: 2)));
+        foreach (var deny in new[] { VideoDecision(false), VideoDecision(region: false), VideoDecision(listed: false) })
+        {
+            await Execute(rights, deny);
+            Assert.Null(await Video());
+            await Execute(rights, VideoDecision());
+            Assert.Equal("sample", (string?)(await Video())?["disclosure"]);
+        }
+        await feeds.Grant("clip", 2, VideoAccess & ~Usage.Embed);
+        Assert.Null(await Video());
+        await Denied("P1005", () => Execute(rights, VideoDecision()));
+    }
+
+    [Fact]
     public async Task VerifiedDiscoveryAndImmediateWithdrawal()
     {
         var db = await Published();
@@ -155,7 +321,9 @@ public sealed partial class CatalogTests
         await feeds.Import("maker", List(time, null));
         Assert.DoesNotContain((await feeds.Read()).Variants, v => v.Id == Id);
         await feeds.Register("shop", false);
-        await feeds.Import("shop", List(time));
+        var used = List(time);
+        Product(used)["offers"]!["itemCondition"] = "https://schema.org/UsedCondition";
+        await feeds.Import("shop", used);
         await using var api = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
         await api.StartAsync(Cancel);
         using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
@@ -163,9 +331,21 @@ public sealed partial class CatalogTests
         async Task<JsonNode> Get(string route) =>
             (await client.GetFromJsonAsync<JsonNode>(route + query, Cancel))!["data"]!;
         var product = "products/" + Id;
-        Assert.Equal(515, (decimal)(await Get(product))["lowestTotal"]!);
+        var detail = await Get(product);
+        var sources = detail["identitySources"]!.AsArray();
+        Assert.Equal(2, sources.Count);
+        Assert.True((bool)sources[0]!["manufacturer"]!);
+        Assert.Equal("maker", (string?)sources[0]!["source"]);
+        Assert.Null(sources[0]!["url"]);
+        Assert.False((bool)sources[1]!["manufacturer"]!);
+        Assert.Equal("https://shop.example/item", (string?)sources[1]!["url"]);
+        Assert.Equal(515, (decimal)detail["lowestTotal"]!);
+        Assert.Equal("used", (string?)detail["lowestOffer"]!["condition"]);
+        Assert.Equal("https://shop.example/item", (string?)detail["lowestOffer"]!["url"]);
+        Assert.Equal("shop", (string?)detail["lowestOffer"]!["source"]);
         var offer = Assert.Single((await Get(product + "/offers")).AsArray());
         Assert.Equal("https://shop.example/item", (string?)offer!["quote"]!["url"]);
+        Assert.Equal("used", (string?)offer!["quote"]!["condition"]);
         Assert.Single((await Get(product + "/price-history")).AsArray());
         Assert.Single((await Get("products")).AsArray(), v => (string?)v!["variant"]!["id"] == Id);
         var match = await client.GetFromJsonAsync<JsonNode>("search" + query + "&q=Aurora", Cancel);

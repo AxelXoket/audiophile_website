@@ -5,6 +5,14 @@ import { AccountError, ReservationDeclined, preferenceOptions, watchTopics } fro
 type Api = ReturnType<typeof actions>;
 type Result<K extends keyof Api> = Api[K] extends (...args: never[]) => Promise<infer T> ? T : never;
 
+function Sale({ total, currency, source, condition, url }: {
+  total?: number | null; currency: string; source?: string | null; condition?: string | null; url?: string | null;
+}) {
+  if (total == null || !source) return null;
+  return <> {total} {currency} ({condition ?? "unknown"}) {url
+    ? <a href={url} rel="noreferrer">{source}</a> : source}</>;
+}
+
 export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
   const [sessions, setSessions] = useState<Result<"sessions">>();
   const [page, setPage] = useState(1);
@@ -190,6 +198,11 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
           await alerts();
         })}>Remove watch</button></p>)}
       {notes?.map(row => <p key={row.id}>{row.variantId} {row.topic} {row.occurredAt}
+        <Sale {...row.details} currency={row.destination.currency} />
+        {row.alternative && <>{" "}{row.alternative}
+          <Sale currency={row.destination.currency} source={row.details.alternativeSource}
+            condition={row.details.alternativeCondition} total={row.details.alternativeTotal} url={row.details.alternativeUrl} />
+        </>}
         {!row.read && <button disabled={busy} onClick={() => void run(async () => {
           await api.markRead(row.id);
           await alerts();
@@ -257,7 +270,8 @@ export function AccountTools({ api, premium }: { api: Api; premium: boolean }) {
       {job && <>
         <p>Request status {job.state}</p>
         <p>Cost status {job.cost.state}</p>
-        {job.report?.choices.map(c => <p key={c.variantId}>{c.variantId} {c.reason}</p>)}
+        {job.report?.choices.map(c => <p key={c.variantId}>{c.variantId} {c.reason}
+          {c.offer && <Sale {...c.offer} currency={c.offer.destination.currency} />}</p>)}
         {job.report?.gaps.map((gap, i) => <p key={i}>Missing {gap}</p>)}
         {job.reassessment && <p>Current evidence available</p>}
         {job.state === "Completed" && job.operation === "research" && ceiling &&

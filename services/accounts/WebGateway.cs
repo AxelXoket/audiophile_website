@@ -73,6 +73,7 @@ internal static class WebGateway
             if (request.Query.Keys.Any(key => key is not ("market" or "shipTo" or "currency" or
                 "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
                 "inStock" or "sort" or "limit" or "after" or "q") &&
+                !(kind == "jpeg" && request.QueryString.Value == "?purpose=frame") &&
                 !(kind == "json" && key is "lang" or "sourceCurrency") &&
                 !(compare && key == "id") && !(detail && key == "sourceCurrency") &&
                 !(path == "/account" && key is "verify" or "factor")))
@@ -80,7 +81,7 @@ internal static class WebGateway
                 await Results.Problem(statusCode: 400).ExecuteAsync(http);
                 return;
             }
-            var query = kind == "json" || detail || compare || path.EndsWith("/catalog", StringComparison.Ordinal)
+            var query = kind == "jpeg" && request.QueryString.Value == "?purpose=frame" || kind == "json" || detail || compare || path.EndsWith("/catalog", StringComparison.Ordinal)
                 ? request.QueryString.ToUriComponent() : "";
             using var message = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, new Uri(target, path + query));
             if (post)
@@ -131,7 +132,9 @@ internal static class WebGateway
             {
                 var login = path == "/account";
                 var forms = login ? "'self' https://accounts.google.com" : "'self'";
-                var frames = login ? "https://challenges.cloudflare.com" : "'none'";
+                var frames = login ? "https://challenges.cloudflare.com" :
+                    status == 200 && path.Contains("/products/", StringComparison.Ordinal)
+                        ? "https://www.youtube-nocookie.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
                     $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; connect-src 'self'; img-src 'self'";
                 response.Headers["X-Robots-Tag"] = "noindex";

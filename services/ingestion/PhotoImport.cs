@@ -106,9 +106,16 @@ public sealed class PhotoImport(HttpClient http, Func<IPhotoGrant> open, Func<IP
     internal async Task<string> Fetch(string id, string directory, string site, CancellationToken cancel,
         PhotoLibrary.Approval[] choices)
     {
-        var candidates = choices.Where(x => x.Variant.Id == id).ToArray();
+        var candidates = choices.Where(x => x.Variant.Id == id && !x.DetailOnly).ToArray();
         var detail = await FirstEligible(open);
-        if (search == null || candidates.Length < 2 || detail is not ("stored" or "unchanged")) return detail;
+        if (detail is not ("stored" or "unchanged")) return detail;
+        foreach (var angle in choices.Where(x => x.Variant.Id == id && x.DetailOnly).Take(8))
+        {
+            var status = await FetchOne(angle, directory, site, open, cancel);
+            if (status == "stored") detail = status;
+            else if (status is not ("denied" or "unchanged" or "unavailable")) return status;
+        }
+        if (search == null || candidates.Length < 2) return detail;
 
         // An original licensed for detail pages may be ineligible for search.
         var listing = await FirstEligible(search);

@@ -56,12 +56,18 @@ public static class CatalogEndpoints
                     http.Response.StatusCode = 404;
                     return;
                 }
+                var frame = http.Request.QueryString.Value == "?purpose=frame";
                 var query = new CatalogRead([id], null, Photos: photos);
                 async Task<bool> Allowed()
                 {
                     var snapshot = await read(query, http.RequestAborted);
                     var now = clock.GetUtcNow();
-                    return snapshot.Variants.Contains(photo.Variant) &&
+                    if (!snapshot.Variants.Contains(photo.Variant)) return false;
+                    if (photo.DetailOnly)
+                        return !frame && choices!.Select(snapshot, photo.Variant, now, false) != null &&
+                            choices.Authorized(snapshot, photo.Variant, now, false)
+                                .Where(p => p.DetailOnly).Take(8).Any(p => ReferenceEquals(p, photo));
+                    return (!frame || photo.CanFrame(snapshot, now)) &&
                         (ReferenceEquals(photo, choices!.Select(snapshot, photo.Variant, now, false)) ||
                          ReferenceEquals(photo, choices.Select(snapshot, photo.Variant, now, true)));
                 }
@@ -73,7 +79,7 @@ public static class CatalogEndpoints
                 }
                 var bytes = await photo.ReadAsync(http.RequestAborted);
                 if (bytes.IsEmpty || !await Allowed() ||
-                    photo.Info.Processing != null && !ReferenceEquals(choices, currentPhotos()?.GetValueOrDefault(id)))
+                    (frame || photo.DetailOnly || photo.Info.Processing != null) && !ReferenceEquals(choices, currentPhotos()?.GetValueOrDefault(id)))
                 {
                     http.Response.StatusCode = 404;
                     return;
@@ -143,7 +149,7 @@ public static class CatalogEndpoints
                 "products/{id}/offers" => Ok(view.Offers(id).ToArray()),
                 "products/{id}/price-history" => Ok(view.Offers(id, history: true).OrderBy(o => o.Quote.ObservedAt).ToArray()),
                 "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null).ToArray()),
-                _ => Ok(view.Product(variant))
+                _ => Ok(view.Product(variant, [], detail: true))
             };
         }
     }

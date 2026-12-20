@@ -178,6 +178,12 @@ function validItems(section: Section, items: unknown[]): boolean {
         (status.plan === "free" || status.plan === "premium") && period(status, status.plan) !== null;
     }
     case "collection": return items.every(row => exact(row, ["id"]) && identifier(row.id));
+    case "comments": return items.every(row => exact(row, ["id", "parent", "variantId", "name", "createdAt", "text"]) &&
+      uuid(row.id) && (row.parent === null || uuid(row.parent)) && identifier(row.variantId) &&
+      typeof row.name === "string" && [...row.name].length >= 2 && [...row.name].length <= 32 &&
+      typeof row.createdAt === "string" && validDate(row.createdAt) &&
+      typeof row.text === "string" && row.text.trim() && [...row.text].length <= 2000);
+    case "likes": return items.every(row => exact(row, ["id", "commentId"]) && uuid(row.id) && uuid(row.commentId));
     case "watches": return items.every(watch);
     case "requests": return items.every(requestRecord);
     default: return false;

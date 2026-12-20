@@ -208,6 +208,26 @@ public static class PhotoChoiceChecks
         await Case("photo_collect_independent_search", () => WithFiles(CollectForSearch));
         await Case("photo_presentation_http", () => WithFiles(root => Delivery(root, false)));
         await Case("photo_presentation_removed", () => WithFiles(root => Delivery(root, true)));
+        await Case("photo_native_before_mask", () => WithFiles(root =>
+        {
+            var small = Low with { Mask = new(Low.Sha256, [[0,0,1280,0,1280,960,0,960]]) };
+            var library = new PhotoLibrary(root, Reviewed(small, High));
+            var view = Allow((small, ProductPhoto.Required | Usage.EditMedia), (High, ProductPhoto.Required));
+            That(library.Current[Device.Id].Select(view, Device, Now, false)?.Sha256 == High.Sha256);
+            return Task.CompletedTask;
+        }));
+        await Case("photo_album_per_file_rights", () => WithFiles(Album));
+        foreach (var error in new[] { "permission", "digest", "range", "empty", "upscale", "secondary" })
+            await Case("photo_mask_" + error, () =>
+            {
+                var invalid = Hero() with { EditAllowed = error != "permission", DetailOnly = error == "secondary" };
+                if (error is not ("permission" or "secondary"))
+                    invalid = invalid with { Mask = new(error == "digest" ? Low.Sha256 : High.Sha256,
+                        [[0,0, error == "range" ? 1100 : 600,0,0, error switch { "empty" => 0, "upscale" => 859, _ => 900 }]]) };
+                try { Reviewed(invalid); }
+                catch (InvalidDataException) { return Task.CompletedTask; }
+                throw new InvalidOperationException("Unapproved mask accepted.");
+            });
         await Case("photo_proportions", () =>
         {
             That(PhotoPreview.Size(1280, 960) == (1920, 1440));
@@ -305,6 +325,51 @@ public static class PhotoChoiceChecks
         library.Refresh(default);
         That((await client.GetByteArrayAsync(await Photo(true))).SequenceEqual(Preview));
         That((await client.GetByteArrayAsync(await Photo(false))).SequenceEqual(Large));
+        await app.StopAsync();
+    }
+
+    private static Approval Hero() => High with
+    {
+        Mask = new(High.Sha256, [[40,20,1000,20,1000,1900,40,1900]])
+    };
+
+    private static async Task Album(string root)
+    {
+        var second = Low with { DetailOnly = true, Source = "https://example.test/angle" };
+        var library = new PhotoLibrary(root, Reviewed(second, Hero()));
+        var use = ProductPhoto.Required;
+        var snapshot = Allow((High, use | Usage.EditMedia), (second, use));
+        var key = ProductPhoto.Key(Device.Id, second.Sha256);
+        snapshot = snapshot with { Grants = snapshot.Grants.SetItem(key, new Grant(1, use, Now.AddSeconds(9))) };
+        await using var app = DemoServer.Build(0);
+        app.MapCatalog((_, _) => Task.FromResult(snapshot), new Clock(), () => library.Current);
+        await app.StartAsync();
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        const string context = "?lang=en&market=DE&shipTo=FR&currency=EUR";
+        async Task<JsonNode> Detail() => JsonNode.Parse(await client.GetStringAsync("products/s12-pro" + context))!;
+        var doc = await Detail();
+        var detail = doc["data"]!;
+        That(DateTimeOffset.Parse((string)doc["displayUntil"]!) == Now.AddSeconds(9));
+        That((string?)detail["photo"]!["mask"]!["originalSha256"] == High.Sha256);
+        var frame = (string)detail["photo"]!["url"]! + "?purpose=frame";
+        var angle = detail["gallery"]!.AsArray().Single()!;
+        That((string?)angle["source"] == second.Source && angle["mask"] == null);
+        var other = (string)angle["url"]!;
+        That((await client.GetByteArrayAsync(frame)).SequenceEqual(Large));
+        That((await client.GetByteArrayAsync(other)).SequenceEqual(Small));
+        var list = JsonNode.Parse(await client.GetStringAsync("products" + context))!["data"]!.AsArray();
+        That(list.Single(v => (string?)v!["variant"]!["id"] == Device.Id)!["gallery"] == null);
+        snapshot = Allow((High,use));
+        var current = (await Detail())["data"]!;
+        That(current["gallery"] == null && current["photo"]!["mask"] == null);
+        foreach (var address in new[] { other, frame })
+        {
+            using var response = await client.GetAsync(address);
+            That((int)response.StatusCode == 404 && !response.Headers.Contains("Link"));
+        }
+        That((await client.GetByteArrayAsync((string)current["photo"]!["url"]!)).SequenceEqual(Large));
+        snapshot = Allow((second,use));
+        That((await Detail())["data"]!["photo"] == null);
         await app.StopAsync();
     }
 

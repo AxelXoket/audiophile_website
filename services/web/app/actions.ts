@@ -2,7 +2,7 @@ import type { components, operations } from "./accounts.generated";
 import { AccountError, ReservationDeclined, check, createAccount, destination, exact, identifier, integer, member,
   preference, preferenceOptions, unique, uuid, validDate, watch, watchTopics } from "./account.ts";
 import { broadcast } from "./access.ts";
-import { states, validateJob, watchJob } from "./research.ts";
+import { saleContext, states, validateJob, watchJob } from "./research.ts";
 
 type Schema = components["schemas"];
 type Session = ReturnType<ReturnType<typeof createAccount>["session"]>;
@@ -262,7 +262,9 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
       const rows = await data<Schema["Notification"][]>(await request("notifications"));
       check(Array.isArray(rows) && rows.every(row => key(row?.id) && key(row.watchId) &&
         typeof row.read === "boolean" && identifier(row.variantId) && member(row.topic, watchTopics) &&
-        date(row.occurredAt) && destination(row.destination) && identifier(row.details?.source)) &&
+        date(row.occurredAt) && destination(row.destination) && identifier(row.details?.source) &&
+        saleContext(row.details.condition, row.details.url) &&
+        saleContext(row.details.alternativeCondition, row.details.alternativeUrl)) &&
         unique(rows.map(row => row.id)));
       return rows;
     },

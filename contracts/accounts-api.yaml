@@ -1,13 +1,105 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.19.0
+  version: 1.22.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
 security:
   - session: []
 paths:
+  /api/v1/comments/{product}:
+    parameters:
+      - { name: product, in: path, required: true, schema: { type: string, maxLength: 128 } }
+    get:
+      operationId: "publicComments"
+      security: []
+      parameters: [{"name":"parent","in":"query","schema":{"type":"string","format":"uuid"}},{"name":"after","in":"query","schema":{"type":"string","format":"uuid"}}]
+      responses:
+        '200': {"description":"A page of comments","content":{"application/json":{"schema":{"$ref":"#/components/schemas/GuestThread"}}}}
+        '404': {"description":"Unavailable product or comment"}
+        '409': {"description":"Restart pagination or choose another name"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+    post:
+      operationId: "addComment"
+      parameters: [{"$ref":"#/components/parameters/Csrf"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PostedComment"}}}}
+      responses:
+        '201': {"description":"Comment posted","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","format":"uuid"}}}}}}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '403': {"$ref":"#/components/responses/Forbidden"}
+        '404': {"description":"Unavailable product or comment"}
+        '409': {"description":"Restart pagination or choose another name"}
+        '429': {"description":"Duplicate or posting limit. Retry after one minute."}
+        '415': {"description":"Send JSON"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+  /api/v1/member-comments/{product}:
+    parameters:
+      - { name: product, in: path, required: true, schema: { type: string, maxLength: 128 } }
+    get:
+      operationId: "memberComments"
+      parameters: [{"name":"parent","in":"query","schema":{"type":"string","format":"uuid"}},{"name":"after","in":"query","schema":{"type":"string","format":"uuid"}}]
+      responses:
+        '200': {"description":"A page of comments","content":{"application/json":{"schema":{"$ref":"#/components/schemas/MemberThread"}}}}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '404': {"description":"Unavailable product or comment"}
+        '409': {"description":"Restart pagination or choose another name"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+  /api/v1/comments/{product}/{id}:
+    parameters:
+      - { name: product, in: path, required: true, schema: { type: string, maxLength: 128 } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: "removeComment"
+      parameters: [{"$ref":"#/components/parameters/Csrf"}]
+      responses:
+        '204': {"description":"Change applied"}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '403': {"$ref":"#/components/responses/Forbidden"}
+        '404': {"description":"Unavailable product or comment"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+  /api/v1/comments/{product}/{id}/report:
+    parameters:
+      - { name: product, in: path, required: true, schema: { type: string, maxLength: 128 } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: "reportComment"
+      parameters: [{"$ref":"#/components/parameters/Csrf"}]
+      responses:
+        '204': {"description":"Change applied"}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '403': {"$ref":"#/components/responses/Forbidden"}
+        '404': {"description":"Unavailable product or comment"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+  /api/v1/comments/{product}/{id}/like:
+    parameters:
+      - { name: product, in: path, required: true, schema: { type: string, maxLength: 128 } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: "likeComment"
+      parameters: [{"$ref":"#/components/parameters/Csrf"}]
+      responses:
+        '204': {"description":"Change applied"}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '403': {"$ref":"#/components/responses/Forbidden"}
+        '404': {"description":"Unavailable product or comment"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
+    delete:
+      operationId: "unlikeComment"
+      parameters: [{"$ref":"#/components/parameters/Csrf"}]
+      responses:
+        '204': {"description":"Change applied"}
+        '401': {"$ref":"#/components/responses/Unauthenticated"}
+        '403': {"$ref":"#/components/responses/Forbidden"}
+        '404': {"description":"Unavailable product or comment"}
+        '422': {"description":"Invalid comment or query"}
+        '503': {"$ref":"#/components/responses/Unavailable"}
   /auth/session:
     get:
       operationId: readSignInOptions
@@ -298,7 +390,7 @@ paths:
               allOf:
                 - if: { properties: { section: { const: profile } } }
                   then: { properties: { after: { type: 'null' } } }
-                - if: { properties: { section: { enum: [watches, requests] } } }
+                - if: { properties: { section: { enum: [watches, requests, comments, likes] } } }
                   then: { properties: { after: { $ref: '#/components/schemas/ExportCursor' } } }
       responses:
         '200':
@@ -762,6 +854,13 @@ components:
         - if: { properties: { topic: { const: alternative } } }
           then: { required: [alternative], properties: { alternative: { type: string } } }
           else: { properties: { alternative: { type: 'null' } } }
+    OfferCondition:
+      type: string
+      enum: [new, used, refurbished, open-box, demo, damaged, unknown]
+    SaleLink:
+      type: [string, 'null']
+      format: uri
+      pattern: '^https://'
     Notification:
       type: object
       required: [id, watchId, variantId, topic, destination, occurredAt, read, details]
@@ -783,6 +882,11 @@ components:
             observedAt: { type: string, format: date-time }
             alternativeSource: { type: [string, 'null'] }
             alternativeTotal: { type: [number, 'null'] }
+            condition: { $ref: '#/components/schemas/OfferCondition' }
+            url: { $ref: '#/components/schemas/SaleLink' }
+            alternativeCondition:
+              oneOf: [{ $ref: '#/components/schemas/OfferCondition' }, { type: 'null' }]
+            alternativeUrl: { $ref: '#/components/schemas/SaleLink' }
             maker: { type: string }
             startsAt: { type: string, format: date-time }
             endsAt: { type: string, format: date-time }
@@ -964,7 +1068,10 @@ components:
     AdviceOffer:
       type: [object, 'null']
       required: [source, total, destination, observedAt, validUntil]
+      description: Older reports may omit the condition and sale link. A missing condition means unknown.
       properties:
+        condition: { $ref: '#/components/schemas/OfferCondition' }
+        url: { $ref: '#/components/schemas/SaleLink' }
         source: { type: string }
         total: { type: number, minimum: 0 }
         destination: { $ref: '#/components/schemas/WatchDestination' }
@@ -1276,17 +1383,84 @@ components:
       type: [string, 'null']
       maxLength: 36
       pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    GuestMessage:
+      type: "object"
+      additionalProperties: false
+      required: ["id","parent","text","createdAt","likes","replies"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        parent: {"$ref":"#/components/schemas/ExportCursor"}
+        text: {"type":"string","minLength":1,"maxLength":2000}
+        createdAt: {"type":"string","format":"date-time"}
+        likes: {"type":"integer","minimum":0}
+        replies: {"type":"integer","minimum":0}
+    MemberMessage:
+      type: "object"
+      additionalProperties: false
+      required: ["id","parent","text","createdAt","likes","replies","name","mine","liked"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        parent: {"$ref":"#/components/schemas/ExportCursor"}
+        text: {"type":"string","minLength":1,"maxLength":2000}
+        createdAt: {"type":"string","format":"date-time"}
+        likes: {"type":"integer","minimum":0}
+        replies: {"type":"integer","minimum":0}
+        name: {"type":"string","minLength":2,"maxLength":32}
+        mine: {"type":"boolean"}
+        liked: {"type":"boolean"}
+    GuestThread:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next"]
+      properties:
+        items: {"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/GuestMessage"}}
+        next: {"$ref":"#/components/schemas/ExportCursor"}
+    MemberThread:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next","myName","remainingMs"]
+      properties:
+        remainingMs: {type: integer, minimum: 1, maximum: 60000, description: "Upper bound for displaying member information, in milliseconds."}
+        items: {"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/MemberMessage"}}
+        next: {"$ref":"#/components/schemas/ExportCursor"}
+        myName: {"type":["string","null"],"minLength":2,"maxLength":32}
+    PostedComment:
+      type: "object"
+      additionalProperties: false
+      required: ["text"]
+      properties:
+        text: {"type":"string","minLength":1,"maxLength":2000}
+        name: {"type":"string","minLength":2,"maxLength":32}
+        parent: {"type":"string","format":"uuid"}
+    ExportComment:
+      type: "object"
+      additionalProperties: false
+      required: ["id","parent","text","createdAt","variantId","name"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        parent: {"$ref":"#/components/schemas/ExportCursor"}
+        text: {"type":"string","minLength":1,"maxLength":2000}
+        createdAt: {"type":"string","format":"date-time"}
+        variantId: {"type":"string","minLength":1,"maxLength":128}
+        name: {"type":"string","minLength":2,"maxLength":32}
+    ExportLike:
+      type: "object"
+      additionalProperties: false
+      required: ["id","commentId"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        commentId: {"type":"string","format":"uuid"}
     AccountExport:
       type: object
       additionalProperties: false
       required: [version, section, items, next]
       properties:
         version: { const: 1 }
-        section: { enum: [profile, collection, watches, requests] }
+        section: { enum: [profile, collection, watches, requests, comments, likes] }
         next: { $ref: '#/components/schemas/ExportPosition' }
         items: { type: array, maxItems: 25 }
       allOf:
-        - if: { properties: { section: { enum: [watches, requests] } } }
+        - if: { properties: { section: { enum: [watches, requests, comments, likes] } } }
           then: { properties: { next: { $ref: '#/components/schemas/ExportCursor' } } }
         - if: { properties: { section: { const: profile } } }
           then:
@@ -1313,6 +1487,10 @@ components:
                   required: [id]
                   properties:
                     id: { type: string, minLength: 1, maxLength: 128 }
+        - if: { properties: { section: { const: comments } } }
+          then: { properties: { items: { items: { $ref: '#/components/schemas/ExportComment' } } } }
+        - if: { properties: { section: { const: likes } } }
+          then: { properties: { items: { items: { $ref: '#/components/schemas/ExportLike' } } } }
         - if: { properties: { section: { const: watches } } }
           then:
             properties:

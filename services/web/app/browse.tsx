@@ -1,3 +1,4 @@
+import { ModelSources, Photograph } from "./Photograph";
 import { useEffect, useState } from "react";
 import { capacity, distinguishTab, selection } from "./selection";
 import { data, useLoaderData } from "react-router";
@@ -11,7 +12,9 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   const [page, filters] = await Promise.all([reader.browse(query, signal), reader.filters(query, signal)]);
   const remaining = displayTime(page, filters);
   // Only transfer the fields used by the document to the browser.
-  const items = page.data!.map(({ variant }) => ({ id: variant.id, brand: variant.brand, model: variant.model }));
+  const items = page.data!.map(({ variant, identitySources, photo, lowestOffer, lowestTotal }) =>
+    ({ id: variant.id, brand: variant.brand, model: variant.model, identitySources,
+      photo, lowestOffer, lowestTotal }));
   const { market, shipTo, currency } = query;
   const destination = { market, shipTo, currency };
   return { ok: true as const, items, remaining, destination, facets: filters.data!,
@@ -92,6 +95,11 @@ export default function Browse({ params }: Route.ComponentProps) {
       <ul>{page.items.map(item => <li key={item.id}>
         <a href={"/" + params.lang + "/products/" + encodeURIComponent(item.id) + "?" +
           publicQuery({ ...page.destination, lang: page.selection.lang })}>{item.brand} {item.model}</a>
+        <ModelSources sources={item.identitySources} />
+        {item.photo && !hidden && <Photograph photo={item.photo} model={item.model} compare />}
+        {item.lowestOffer && <p>{item.lowestTotal} {item.lowestOffer.currency} ({item.lowestOffer.condition})<br />
+          Source {item.lowestOffer.url ? <a href={item.lowestOffer.url} rel="noreferrer">{item.lowestOffer.source}</a>
+            : item.lowestOffer.source} {item.lowestOffer.observedAt}</p>}
         <label><input type="checkbox" checked={chosen.includes(item.id)} onChange={event => {
           if (!event.currentTarget.checked) choose(chosen.filter(id => id !== item.id));
           else if (chosen.length === capacity) setReplacement(item.id);

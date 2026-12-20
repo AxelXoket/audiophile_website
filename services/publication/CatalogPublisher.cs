@@ -9,8 +9,8 @@ public sealed class CatalogPublisher
 {
     private readonly Dictionary<long, Observation> processed = [];
     private long checkpoint;
-    private readonly Dictionary<(string, string, Destination), Listing> current = [];
-    private readonly Dictionary<(string, string, Destination), DateTimeOffset> conflicts = [];
+    private readonly Dictionary<(string, string, Destination, string?), Listing> current = [];
+    private readonly Dictionary<(string, string, Destination, string?), DateTimeOffset> conflicts = [];
     private readonly List<Listing> history = [];
     private readonly Dictionary<string, Grant> grants = [];
     private long rightsVersion;
@@ -52,11 +52,12 @@ public sealed class CatalogPublisher
             return Outcome.Gap;
 
         var q = row.Quote;
-        var key = (row.Source, q.VariantId, q.Destination);
+        var key = (row.Source, q.VariantId, q.Destination, q.Condition);
         var listing = new Listing(row.Source, row.GrantVersion, q);
         checkpoint = row.Sequence;
         if (row.Kind != "headphone" || !Variants.TryGetValue(q.VariantId, out var variant) ||
             variant.Model != row.Model || q.Price is null or <= 0 || q.Shipping < 0 || q.Tax < 0 ||
+            q.Condition is not (null or "new" or "used" or "refurbished" or "damaged") ||
             q.Stock < 0 || q.ObservedAt > now || !grants.TryGetValue(row.Source, out var grant) ||
             !grant.Allows(row.GrantVersion, Usage.Display, now))
             return Outcome.Excluded;

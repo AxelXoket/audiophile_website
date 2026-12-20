@@ -8,6 +8,12 @@ The account service accepts browser requests. Only public catalog queries and do
 
 ## Features
 
+- Start with Türkiye and TRY. Model references, delivered totals and supporting links travel with their respective data. A sales link opens the listed product.
+- Show the condition and seller link for quoted prices, alternatives and recommendations. See [offer identity](../accounts/README.md#offer-identity).
+- Open the [embedded review](../ingestion/README.md#review-playback) from product details. Listing a product sends no request to the video host.
+- Read [product comments](../accounts/README.md#product-comments) as a guest. Sign in to see display names, reply and like. Likes preserve the draft in the current thread. Leaving the page, hiding the tab or changing accounts clears it. Run `node --require ./tests/offline.cjs tests/discussion-browser.mjs` with `WEB_TEST_BROWSER` set to the local browser executable to check delayed polls.
+- A [reviewed photo](../ingestion/README.md#product-photos) can use a 2048 by 2048 comparison frame. Center the longest side at 1720 pixels and preserve the aspect ratio. Match the system background preference. Show the original dimensions and credit beside each picture. Run `node --require ./tests/offline.cjs tests/frame-browser.mjs` with `WEB_TEST_BROWSER` set to the local browser executable to check both backgrounds against synthetic pixels.
+
 - Browse and filter the catalog by language, market, delivery country and currency. Each cursor belongs to one query. Open a product for source links, measurements, offers and price history. Compare two to five variants with an explicit replacement at capacity.
 - Register by email or sign in with Google when configured. Handle a verification challenge, confirm an authenticator, view recovery codes, inspect sessions and sign out of one or all sessions.
 - Maintain a collection with either membership plan, choose whether to save new chats, delete a request or account and download one validated export page at a time.
@@ -66,7 +72,7 @@ dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -class Catalog.Te
 dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -method Catalog.Tests.CatalogTests.ProductionWebUsesTheSameHttpsOrigin -showLiveOutput
 ```
 
-The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. The browser uses a local challenge response. Checks include two visible pages, a Google callback interrupted by a reload, a 30-day cookie, session changes, four export types, product and comparison documents, JPEG bytes and attribution, watch delivery, history removal and account deletion. A simulated visibility change occurs between a lost receipt and a manual retry. The test checks the repeated request key, response statuses and database reservation count. The output lists request methods, route templates and statuses without private identifiers.
+The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. The browser uses a local challenge response. Checks include two visible pages, a Google callback interrupted by a reload, a 30-day cookie, session changes, six export types, product and comparison documents, JPEG bytes and attribution, watch delivery, history removal and account deletion. A simulated visibility change occurs between a lost receipt and a manual retry. The test checks the repeated request key, response statuses and database reservation count. The output lists request methods, route templates and statuses without private identifiers.
 
 ## Known Limitations
 

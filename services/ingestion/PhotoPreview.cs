@@ -32,7 +32,7 @@ public static class PhotoPreview
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(TimeSpan.FromSeconds(45));
         var token = limit.Token;
-        foreach (var entry in choices.Where(e => e.Variant.Id == variant))
+        foreach (var entry in choices.Where(e => e.Variant.Id == variant && !e.DetailOnly))
         {
             var key = ProductPhoto.Key(variant, entry.Sha256);
             var revision = entry.GrantVersion;
