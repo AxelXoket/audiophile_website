@@ -28,6 +28,9 @@
     "Shure": [
       "content-files.shure.com",
       "www.shure.com"
+    ],
+    "Austrian Audio": [
+      "austrian.audio"
     ]
   },
   "stores": {
@@ -134,6 +137,34 @@
     "kmcamera.com": {
       "market": "US",
       "prefix": ""
+    },
+    "epicamusic.net": {
+      "market": "IT",
+      "prefix": ""
+    },
+    "www.eweki.it": {
+      "market": "IT",
+      "prefix": ""
+    },
+    "onair.au": {
+      "market": "AU",
+      "prefix": ""
+    },
+    "inpexopcion.com": {
+      "market": "ES",
+      "prefix": "BEYER-"
+    },
+    "www.musicacenter.com.br": {
+      "market": "BR",
+      "prefix": ""
+    },
+    "shop.musicredone.com": {
+      "market": "CA",
+      "prefix": ""
+    },
+    "www.artiesmusic.com.au": {
+      "market": "AU",
+      "prefix": "BD"
     }
   },
   "products": [
@@ -255,6 +286,13 @@
           "code": "459038",
           "proof": "page",
           "gtin": "4010118459030"
+        },
+        {
+          "market": "AU",
+          "url": "https://onair.au/audio/headphones/bey-dt-990-pro-250",
+          "code": "459038",
+          "proof": "page",
+          "gtin": "4010118459030"
         }
       ],
       "review": {
@@ -359,6 +397,20 @@
           "code": "729906",
           "proof": "page",
           "gtin": "4010118729904"
+        },
+        {
+          "market": "ES",
+          "url": "https://inpexopcion.com/products/auriculares-de-estudio-beyerdynamic-dt-900-pro-x-con-cable-supraaurales-negros",
+          "code": "BEYER-729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        },
+        {
+          "market": "AU",
+          "url": "https://www.artiesmusic.com.au/beyerdynamic-dt-900-pro-x-open-back-headphones-48",
+          "code": "BD729906",
+          "proof": "page",
+          "gtin": "4010118729904"
         }
       ],
       "review": {
@@ -457,6 +509,13 @@
           "code": "SK-700249",
           "proof": "page",
           "gtin": "4260752331098"
+        },
+        {
+          "market": "IT",
+          "url": "https://epicamusic.net/prodotto/sennheiser-ie-200/",
+          "code": "700249",
+          "proof": "page",
+          "gtin": "4260752331098"
         }
       ],
       "review": {
@@ -498,6 +557,20 @@
         {
           "market": "GB",
           "url": "https://cpc.farnell.com/audio-technica/ath-m50x/headphones-pro-studio-monitor/dp/AV24048",
+          "code": "ATH-M50X",
+          "proof": "page",
+          "gtin": "4961310125431"
+        },
+        {
+          "market": "BR",
+          "url": "https://www.musicacenter.com.br/dj/toca-discos/fone-audio-technica-ath-m50x-preto-profissionais-para-monitoramento",
+          "code": "ATH-M50X",
+          "proof": "page",
+          "gtin": "4961310125431"
+        },
+        {
+          "market": "CA",
+          "url": "https://shop.musicredone.com/collections/studio-stage/products/audio-technica-ath-m50x",
           "code": "ATH-M50X",
           "proof": "page",
           "gtin": "4961310125431"
@@ -931,6 +1004,13 @@
           "code": "SK-700401",
           "proof": "page",
           "gtin": "4260752332750"
+        },
+        {
+          "market": "IT",
+          "url": "https://www.eweki.it/cuffie-filo-sennheiser-700401-hd-620s-black.html",
+          "code": "700401",
+          "proof": "page",
+          "gtin": "4260752332750"
         }
       ],
       "review": {
@@ -986,6 +1066,181 @@
         "channel": "The Headphone Show",
         "published": "2022-12-11",
         "scope": "Family review of noise cancellation. Check the white revision."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "MOMENTUM 4 Wireless",
+      "option": "black",
+      "form": "over-ear",
+      "part": "509266",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/momentum-4-wireless",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/914432/sennheiser-momentum-4-wireless-kulak-ustu-bluetooth-kulaklik/",
+          "code": "SK-509266",
+          "proof": "page",
+          "gtin": "4260752330435"
+        }
+      ],
+      "review": {
+        "id": "Md76iKLARrA",
+        "channel": "The Headphone Show",
+        "published": "2022-12-11",
+        "scope": "Family review of noise cancellation. Check the black revision."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 569",
+      "option": "closed-back",
+      "form": "over-ear",
+      "part": "506829",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/hd-569",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/918890/sennheiser-hd-569-high-end-kulak-ustu-kulaklik/",
+          "code": "SK-506829",
+          "proof": "page",
+          "gtin": "4044155207552"
+        }
+      ],
+      "review": {
+        "id": "qeCSjweOdgI",
+        "channel": "Digital Trends",
+        "published": "2017-07-01",
+        "scope": "Hands-on review of isolation and fit. Verify the current revision."
+      }
+    },
+    {
+      "brand": "Audio-Technica",
+      "model": "ATH-M30x",
+      "option": "standard",
+      "form": "over-ear",
+      "part": "ATH-M30X",
+      "manufacturer": "https://docs.audio-technica.com/eu/M-Series_leaflet_ENG_L00053_V1.0.pdf",
+      "tier": "entry",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/audio-technica-ath-m30x-studyo-kulakligi",
+          "code": "ATH-M30X",
+          "proof": "page",
+          "gtin": "4961310125417"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.elektroniksatis.com/urun/audio-technica-ath-m30x-monitor-kulaklik",
+          "code": "ATH-M30X",
+          "proof": "page",
+          "gtin": "4961310125417"
+        }
+      ],
+      "review": {
+        "id": "AqjfmEoRuN0",
+        "channel": "askdrtk",
+        "published": "2022-07-20",
+        "scope": "Studio monitoring and critical listening. Check the wired model."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 990 PRO X",
+      "option": "48 ohm",
+      "form": "over-ear",
+      "part": "1001629",
+      "manufacturer": "https://global.beyerdynamic.com/p/dt-990-pro-x",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-990-pro-x-48ohm-studyo-referans-kulakligi",
+          "code": "1001629",
+          "proof": "page",
+          "gtin": "4010118008528"
+        }
+      ],
+      "review": {
+        "id": "x8MhZgXwRpI",
+        "channel": "The Headphone Show",
+        "published": "2025-06-27",
+        "scope": "Studio listening review. Distinguish the PRO X from the 250 ohm PRO."
+      }
+    },
+    {
+      "brand": "Austrian Audio",
+      "model": "Hi-X65",
+      "option": "open-back",
+      "form": "over-ear",
+      "part": "18003F10500",
+      "manufacturer": "https://austrian.audio/product/hi-x65/",
+      "tier": "premium",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/austrian-audio-hi-x65-acik-yapili-over-ear-profesyonel-monitor-kulaklik",
+          "code": "18003F10500",
+          "proof": "page",
+          "gtin": "810019100260"
+        }
+      ],
+      "review": {
+        "id": "EEGnb4_G7eE",
+        "channel": "Produce Like A Pro",
+        "published": "2021-07-20",
+        "scope": "Mixing and studio use. Check commercial disclosures."
+      }
+    },
+    {
+      "brand": "Austrian Audio",
+      "model": "Hi-X55",
+      "option": "closed-back",
+      "form": "over-ear",
+      "part": "18003F10100",
+      "manufacturer": "https://austrian.audio/product/hi-x55/",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/austrian-audio-hi-x55-kapali-yapili-over-ear-profesyonel-monitor-kulaklik",
+          "code": "18003F10100",
+          "proof": "page",
+          "gtin": "810019100123"
+        }
+      ],
+      "review": {
+        "id": "q-hZZMxokUY",
+        "channel": "Porta.Fi",
+        "published": "2022-09-17",
+        "scope": "Full-size closed-back headphone review. Check the exact model."
+      }
+    },
+    {
+      "brand": "Austrian Audio",
+      "model": "Hi-X20",
+      "option": "closed-back",
+      "form": "over-ear",
+      "part": "23004F10100",
+      "manufacturer": "https://austrian.audio/product/hi-x20/",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/austrian-audio-hi-x20-profesyonel-kulaklik-siyah",
+          "code": "23004F10100",
+          "proof": "page",
+          "gtin": "9120097810861"
+        }
+      ],
+      "review": {
+        "id": "zlnCacTXSm4",
+        "channel": "Ejim",
+        "published": "2025-05-19",
+        "scope": "Closed-back headphone review. Check language and market coverage."
       }
     }
   ]

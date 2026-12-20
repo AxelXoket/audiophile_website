@@ -227,6 +227,27 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task RegionalExpansionOrdersDueFeedsAndLeavesUnknownMarketsLast()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var admin = await fixture.Connect(db);
+        await using var feeds = new RefreshDb(fixture,db);
+        string[] markets = ["TR","DE","GB","NL","ES","IT","SG","ZA","US","BR","CA","AU","NZ"];
+        for (var i = markets.Length - 1; i >= 0; i--)
+        {
+            var source = $"queue-{markets.Length - i:00}";
+            await feeds.Register(source,false);
+            await Execute(admin,$"UPDATE ingestion.feed SET market='{markets[i]}' WHERE source='{source}'");
+        }
+        foreach (var market in markets)
+        {
+            var next = Assert.IsType<FeedLease>(await feeds.Queue.Acquire(Cancel));
+            Assert.Equal(market,next.Feed.Destination.Market);
+        }
+        Assert.Null(await feeds.Queue.Acquire(Cancel));
+    }
+
+    [Fact]
     public async Task RegionalDirectoryMatchesCannotPublishOrSurviveRevocation()
     {
         var db=await fixture.CreateDatabase();
@@ -240,6 +261,11 @@ public sealed partial class CatalogTests
             FROM ingestion.directory_matches('[
              {"market":"US","variant":{"Brand":"Example","Model":"Reference"}},
              {"market":"ZA","variant":{"Brand":"Example","Model":"Reference"}},
+             {"market":"AU","variant":{"Brand":"Example","Model":"Reference"}},
+             {"market":"BR","variant":{"Brand":"Example","Model":"Reference"}},
+             {"market":"IT","variant":{"Brand":"Example","Model":"Reference"}},
+             {"market":"CA","variant":{"Brand":"Example","Model":"Reference"}},
+             {"market":"ES","variant":{"Brand":"Example","Model":"Reference"}},
              {"market":"DE","variant":{"Brand":"Example","Model":"Reference"}},
              {"market":"SG","variant":{"Brand":"Example","Model":"Reference"}},
              {"market":"TR","variant":{"Brand":"example","Model":"Reference"}},
@@ -248,7 +274,7 @@ public sealed partial class CatalogTests
             WHERE directory='phone-path' AND external_id='https://thephonepath.com/headphones/test/'
                 AND checked_at IS NOT NULL AND length(digest)=64
             """;
-        Assert.Equal("TR,DE,SG,ZA,US",await Scalar(rights,query));
+        Assert.Equal("TR,DE,ES,IT,SG,ZA,US,BR,CA,AU",await Scalar(rights,query));
         await using var admin=await fixture.Connect(db);
         Assert.Equal(0L,await Scalar(admin,"SELECT count(*) FROM read_model.variant_ids"));
         Assert.Equal(0L,await Scalar(admin,"SELECT count(*) FROM ingestion.feed"));

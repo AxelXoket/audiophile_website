@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Catalog.Contracts;
+using Catalog.Ingestion;
 using Catalog.PublicApi;
 using Npgsql;
 using Xunit;
@@ -51,7 +52,40 @@ public sealed partial class CatalogTests
             await ChangeGrantAsync(grants, "demo", Original, Cancel);
             Assert.True(await PublishAsync(writer, Seed, Cancel));
             await using var feeds = new RefreshDb(fixture, db);
-            await StartFeeds(feeds, FeedTime);
+            // At migration 031 the collector used the original acquire/complete contract.
+            // Dispatch checks and merchant plans are introduced by 046 and 047.
+            var time = FeedTime;
+            await ImportLegacy("maker", true, FeedFixture.List(time, null));
+            await ImportLegacy("shop", false, FeedFixture.List(time));
+            Assert.Contains((await feeds.Read()).Variants, product => product.Id == FeedFixture.Id);
+
+            async Task ImportLegacy(string source, bool maker, JsonObject document)
+            {
+                await feeds.Register(source, maker);
+                var lease = Assert.IsType<FeedLease>(await feeds.Queue.Acquire(Cancel));
+                Assert.Equal(source, lease.Feed.Source);
+                using var http = new HttpClient(new FeedFixture.Transport(request =>
+                {
+                    Assert.Equal(FeedFixture.Source(source).Endpoint, request.RequestUri!.AbsoluteUri);
+                    return FeedFixture.Response(document);
+                }));
+                var client = new FeedClient(http, TimeProvider.System);
+                var result = await client.Fetch(lease.Feed, lease.Etag, Cancel);
+                Assert.Equal("received", result.Status);
+                Assert.NotNull(result.Document);
+                await using var complete = feeds.Collector.CreateCommand(
+                    "SELECT ingestion.complete($1,$2,$3,$4,$5,$6,$7::jsonb)");
+                complete.Parameters.AddWithValue(source);
+                complete.Parameters.AddWithValue(lease.Token);
+                complete.Parameters.AddWithValue(lease.GrantVersion);
+                complete.Parameters.AddWithValue(result.Status);
+                complete.Parameters.AddWithValue(result.RetrySeconds);
+                complete.Parameters.AddWithValue(Assert.IsType<string>(result.Etag));
+                complete.Parameters.AddWithValue(JsonSerializer.Serialize(result.Document));
+                Assert.Equal("queued", await complete.ExecuteScalarAsync(Cancel));
+                Assert.Equal("published", await feeds.Publish());
+            }
+
             foreach (var item in new[] { Unit, LookupStub.Item })
                 await Execute(grants, $"SELECT rights.bind_hardware('{JsonSerializer.Serialize(item)}',1,'v1')");
             await Execute(admin, $"""

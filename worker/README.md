@@ -79,6 +79,7 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [045](../database/045_offer_context.sql) | [Preserve listing identity across alerts and recommendations](../services/accounts/README.md#offer-identity) |
 | [046](../database/046_daily_coverage.sql) | [Daily source and media checks](#daily-coverage-and-continuous-intake) |
 | [047](../database/047_regional_routes.sql) | [Regional references and feed bindings](#regional-references) |
+| [048](../database/048_market_order.sql) | Extend the market order for directory matches and feeds with equal deadlines |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 
@@ -258,7 +259,7 @@ SELECT ingestion.bind_route($1, $2, $3::jsonb);
 
 - For JSON-LD, both feeds must include the exact product URL, variant ID, brand, model, form and part number for each binding. A manufacturer document can describe several variants. A seller page must identify just one. Send the seller page as both product and offer URL for a single listing. An absent condition stays unknown.
 - For several conditions of one product, add an approved `offers` object to the reviewed row before binding. For example, `{"new":"https://shop.example/new","used":"https://shop.example/used"}` maps exact conditions to distinct links on the same host. Keep the common seller product URL. Each link belongs to one variant. Unapproved links, missing variants, missing conditions, repeated conditions and unexpected products reject the entire replacement. A single unqualified sales page accepts one offer only. They never refresh the age of the last offer.
-- The worker still uses `intake` and `project`. Only due feeds compete. TR has a 60-second head start. At equal adjusted times older jobs win. Equal deadlines follow TR, DE, GB, NL, SG, ZA, US, then other markets. These are pilot countries. The queue accepts additional markets.
+- The worker still uses `intake` and `project`. Only due feeds compete. TR has a 60-second head start. At equal adjusted times older jobs win. Equal deadlines follow TR, DE, GB, NL, ES, IT, SG, ZA, US, BR, CA, AU, then other markets. Directory matches use the same priority. A domestic currency is a routing hint. Stock and cross-border delivery require separate seller evidence.
 - After a grant rotates, re-register its feed and repeat all bindings in one transaction. Reference fingerprints prevent a partially rebound feed from running. The unchanged partner retains its current grant and publication. Use new source IDs for a different snapshot scope. Retire old obligations only after a deliberate review.
 
 ### Merchant RSS

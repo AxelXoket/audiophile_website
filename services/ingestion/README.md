@@ -14,7 +14,7 @@ A seller may include `itemCondition` on an offer. Use the HTTPS Schema.org ident
 
 ## Store and review candidates
 
-[Source review](source-review.json) lists manufacturer records, sales pages in Türkiye, Germany, the United Kingdom, the Netherlands, Singapore, South Africa and the United States and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
+[Source review](source-review.json) lists manufacturer records, sales pages in Türkiye, Germany, the United Kingdom, the Netherlands, Spain, Italy, Singapore, South Africa, the United States, Brazil, Canada and Australia and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
 
 Run these commands from the repository root with Python 3.14. The first lists references, the second reads a normalized `FeedDocument` on standard input and the third tests the join.
 

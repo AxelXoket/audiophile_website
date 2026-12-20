@@ -128,7 +128,13 @@ def match(index, item):
 
 
 # Domestic sales references. A destination here is never proof of delivery or stock.
-MARKETS = {"TR": "TRY", "DE": "EUR", "GB": "GBP", "NL": "EUR", "SG": "SGD", "ZA": "ZAR", "US": "USD"}
+MARKETS = {
+    "TR": "TRY",
+    "DE": "EUR", "GB": "GBP", "NL": "EUR", "ES": "EUR", "IT": "EUR",
+    "SG": "SGD", "ZA": "ZAR",
+    "US": "USD", "BR": "BRL", "CA": "CAD",
+    "AU": "AUD",
+}
 
 
 def market_order(row):

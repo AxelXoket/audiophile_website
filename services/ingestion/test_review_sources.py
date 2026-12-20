@@ -26,7 +26,7 @@ class SourceReview(unittest.TestCase):
         info = book()
         info["products"].reverse()
         index, refs = review_index(info)
-        expected = ["TR", "DE", "GB", "NL", "SG", "ZA", "US"]
+        expected = ["TR", "DE", "GB", "NL", "ES", "IT", "SG", "ZA", "US", "BR", "CA", "AU"]
         self.assertEqual(expected, list(dict.fromkeys(r["market"] for r in refs)))
         with patch.object(sys, "argv", ["review_sources.py", "--routes"]), \
                 patch.object(sys, "stdout", io.StringIO()) as output:
@@ -42,7 +42,8 @@ class SourceReview(unittest.TestCase):
             self.assertEqual(gtin(ref["gtin"]), row["variant"]["Id"])
             self.assertEqual(ref["market"], row["market"])
             self.assertEqual(row["market"], row["shipTo"])
-            self.assertEqual({"TR":"TRY", "DE":"EUR", "GB":"GBP", "NL":"EUR", "SG":"SGD", "ZA":"ZAR", "US":"USD"}[ref["market"]],
+            self.assertEqual({"TR": "TRY", "DE": "EUR", "GB": "GBP", "NL": "EUR", "ES": "EUR", "IT": "EUR",
+                              "SG": "SGD", "ZA": "ZAR", "US": "USD", "BR": "BRL", "CA": "CAD", "AU": "AUD"}[ref["market"]],
                              row["currency"])
             self.assertEqual({"variant", "mpn", "manufacturer", "store", "market", "shipTo", "currency"}, set(row))
 
