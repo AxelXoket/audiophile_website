@@ -22,6 +22,30 @@ def claim(item, ref, barcode=None, state=None):
 
 
 class SourceReview(unittest.TestCase):
+    def test_regional_route_contract(self):
+        info = book()
+        info["products"].reverse()
+        index, refs = review_index(info)
+        expected = ["TR", "DE", "GB", "NL", "SG", "ZA", "US"]
+        self.assertEqual(expected, list(dict.fromkeys(r["market"] for r in refs)))
+        with patch.object(sys, "argv", ["review_sources.py", "--routes"]), \
+                patch.object(sys, "stdout", io.StringIO()) as output:
+            main()
+            batch = json.loads(output.getvalue(), object_pairs_hook=read_unique)
+        self.assertEqual(expected, list(dict.fromkeys(r["market"] for r in batch)))
+        self.assertEqual(len(index), len(batch))
+        self.assertEqual({r["store"] for r in refs if r["reason"] == "code-pair"}, {r["store"] for r in batch})
+        for row in batch:
+            item = next(p for p in info["products"] if p["part"] == row["mpn"])
+            ref = next(f for f in item["offers"] if f["url"] == row["store"])
+            self.assertEqual(item["manufacturer"], row["manufacturer"])
+            self.assertEqual(gtin(ref["gtin"]), row["variant"]["Id"])
+            self.assertEqual(ref["market"], row["market"])
+            self.assertEqual(row["market"], row["shipTo"])
+            self.assertEqual({"TR":"TRY", "DE":"EUR", "GB":"GBP", "NL":"EUR", "SG":"SGD", "ZA":"ZAR", "US":"USD"}[ref["market"]],
+                             row["currency"])
+            self.assertEqual({"variant", "mpn", "manufacturer", "store", "market", "shipTo", "currency"}, set(row))
+
     def test_review_scope(self):
         info = book()
         index, refs = review_index(info)
@@ -62,6 +86,23 @@ class SourceReview(unittest.TestCase):
                 self.assertIsNone(match(index, sample))
         self.assertTrue({"unconfirmed-barcode", "multiple-variants", "packaging-or-display-unit",
                          "unsupported-form", "search-only", "missing-manufacturer-code"} <= seen)
+
+    def test_barcode_disputes_hold_the_whole_variant(self):
+        info = book()
+        entry = next(p for p in info["products"] if p["part"] == "SE215-CL-EFS")
+        index, rows = review_index(info)
+        blocked = [r for r in rows if r["part"] == entry["part"]]
+        self.assertEqual(2, len({r["variant"] for r in blocked}))
+        self.assertEqual({"conflicting-barcode"}, {r["reason"] for r in blocked})
+        for ref in entry["offers"]:
+            self.assertIsNone(match(index, claim(entry, ref)))
+        del entry["offers"][0]["hold"]
+        with self.assertRaises(ValueError):
+            review_index(info)
+        entry["offers"][0]["hold"] = "conflicting-barcode"
+        entry["offers"][1]["gtin"] = entry["offers"][0]["gtin"]
+        with self.assertRaises(ValueError):
+            review_index(info)
 
     def test_identity_is_a_complete_tuple(self):
         info = book()

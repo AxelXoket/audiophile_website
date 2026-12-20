@@ -14,7 +14,7 @@ A seller may include `itemCondition` on an offer. Use the HTTPS Schema.org ident
 
 ## Store and review candidates
 
-[Source review](source-review.json) lists manufacturer records, Turkish sales pages and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
+[Source review](source-review.json) lists manufacturer records, sales pages in Türkiye, Germany, the United Kingdom, the Netherlands, Singapore, South Africa and the United States and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
 
 Run these commands from the repository root with Python 3.14. The first lists references, the second reads a normalized `FeedDocument` on standard input and the third tests the join.
 
@@ -24,9 +24,17 @@ python -B services/ingestion/review_sources.py --claims < reviewed-feed.json
 python -B services/ingestion/test_review_sources.py
 ```
 
+For the daily [regional review](../../worker/README.md#regional-references), run `python -B services/ingestion/review_sources.py --routes`. The output contains only pairs with an exact product code and a barcode confirmed for that seller. It preserves the manufacturer spelling of each part number. Each row has two mandatory public reference links and no price, grant, credentials or feed endpoint. Never borrow a barcode from a different store. If stores disagree, mark every reference for that variant with `conflicting-barcode` until the discrepancy is resolved. Keep other variants eligible. A directory match cannot certify a merchant, a condition or a price.
+
 The [matcher](review_sources.py) runs locally and writes review candidates to stdout. Index by brand, part number and exact seller URL. Require the checked barcode from that page, model, form, market and matching variant ID. Compare impedance, finish, region, hardware revision and cable or case bundle before approval. A single storefront with several selectable variants needs a stable variant link. Keep search hits, uncertain condition, unsupported forms and missing identifiers on hold. A damaged box alone cannot establish a damaged product.
 
 These records grant no publication, collection or playback rights. Do not import prices, stock or artwork from the reference list. Only approved [feeds](../../worker/README.md#supported-product-list) may supply observations. A public offer includes the seller link and condition when supplied. Keep a missing condition unknown. Check shipping, tax, currency, stock and delivery separately.
+
+### Price feed review
+
+Start with direct Turkish store exports. The [ikas marketplace](https://apps.ikas.com/apps/210846ac-1cdc-461b-bc2d-bc59f8720a1b) describes seller-controlled XML distribution. A seller can grant a direct [Merchant RSS](../../worker/README.md#merchant-rss) endpoint with verifiable observation times or supply the existing [JSON-LD snapshot](../../worker/README.md#supported-product-list). Confirm the terms per store. A comparison site's import specification gives no permission to collect its displayed prices.
+
+For other markets, [Awin's publisher guide](https://help.awin.com/developers/docs/product-feed-publisher-guide-intro) covers comparison partners. Check [program access](https://help.awin.com/developers/docs/downloading-a-list-of-your-product-feeds), [available fields](https://help.awin.com/developers/docs/hosting-feeds) and each advertiser's terms. For example, [MediaMarkt Switzerland](https://ui.awin.com/merchant-profile/14040) describes hourly updates. Do not treat an hourly export as a fresh quote for the entire hour. An affiliate feed requires separate access and credential handling. No such network is active here.
 
 ## Review playback
 

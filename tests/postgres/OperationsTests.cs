@@ -118,6 +118,7 @@ public sealed partial class CatalogTests
         Assert.True(await ReadDenied(other, "operations.stats()"));
         Assert.True(await ReadDenied(other, "operations.costs()"));
         Assert.True(await ReadDenied(other, "operations.payments()"));
+        Assert.True(await ReadDenied(other, "operations.coverage()"));
     }
 
     [Fact]
@@ -134,19 +135,26 @@ public sealed partial class CatalogTests
             WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND c.relkind IN ('r','p','v','m')
                 AND has_table_privilege(c.oid,'SELECT,INSERT,UPDATE,DELETE')
             """));
-        Assert.Equal(3L, await Scalar(observer, """
+        Assert.Equal(4L, await Scalar(observer, """
             SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='operations' AND p.pronargs=0 AND p.prosecdef AND p.provolatile='s'
                 AND has_function_privilege(p.oid,'EXECUTE')
                 AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
                     WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE')
             """));
-        foreach (var table in new[] { "billing.reservation","research.job","alerts.watch","accounts.member",
+        foreach (var table in new[] { "operations.refresh_target","operations.refresh_state","ingestion.media_target",
+            "billing.reservation","research.job","alerts.watch","accounts.member",
             "ingestion.feed","projection.feed_health","payments.purchase","payments.discrepancy",
             "payments.refund","payments.current_dispute" })
         {
             Assert.True(await ReadDenied(observer,table));
-            await Denied("42501", () => Execute(observer, "DELETE FROM " + table + " WHERE false"));
+            if (table == "operations.refresh_state")
+            {
+                // PostgreSQL rejects DELETE on a union view before checking permissions.
+                Assert.Equal(false,await Scalar(observer,"SELECT has_table_privilege('operations.refresh_state','DELETE')"));
+                await Denied("55000", () => Execute(observer, "DELETE FROM operations.refresh_state WHERE false"));
+            }
+            else await Denied("42501", () => Execute(observer, "DELETE FROM " + table + " WHERE false"));
         }
     }
 

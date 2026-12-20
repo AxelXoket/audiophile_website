@@ -143,8 +143,12 @@ public sealed class DiscoverySources(HttpClient http)
             tag = reader.IsDBNull(1) ? null : reader.GetString(1);
             token = reader.GetGuid(2);
         }
+        if (!await FeedQueue.DispatchAllowed(data, source, token, null, ct)) return "stale";
         var result = await Fetch(source, tag, ct);
-        await using var cmd = data.CreateCommand("SELECT ingestion.finish_directory($1,$2,$3,$4,$5,$6,$7)");
+        await using var cmd = data.CreateCommand("""
+            SELECT CASE WHEN ingestion.dispatch_allowed($1,$2,NULL)
+                THEN ingestion.finish_directory($1,$2,$3,$4,$5,$6,$7) ELSE 'stale' END
+            """);
         cmd.Parameters.AddWithValue(source);
         cmd.Parameters.AddWithValue(token);
         cmd.Parameters.AddWithValue(result.Status);

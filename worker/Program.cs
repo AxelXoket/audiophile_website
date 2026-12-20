@@ -10,6 +10,24 @@ using Npgsql;
 if (args is [var summary] && Operations.IsSummary(summary))
     return await Operations.Print(summary, Environment.GetEnvironmentVariable("CATALOG_OBSERVER_DATABASE"));
 
+if (args is ["coverage", "--watch"])
+{
+    using var stop = new CancellationTokenSource();
+    using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    try
+    {
+        do
+        {
+            var result = await Operations.Print("coverage", Environment.GetEnvironmentVariable("CATALOG_OBSERVER_DATABASE"));
+            if (result == 2) return result;
+            if (result == 3) Console.Error.WriteLine("Catalog coverage requires attention.");
+        } while (await timer.WaitForNextTickAsync(stop.Token));
+    }
+    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    return 0;
+}
+
 if (args is ["preview", DiscoverySources.Phone or DiscoverySources.Opra])
 {
     using var preview = FeedClient.CreateTransport();
@@ -18,11 +36,11 @@ if (args is ["preview", DiscoverySources.Phone or DiscoverySources.Opra])
     return result.Status == "received" ? 0 : 1;
 }
 
-if (args is not (["collect" or "publish" or "serve" or "discover" or "expire" or "notify" or "verify" or "opinion" or "compatibility"] or
-    ["collect" or "publish" or "discover" or "expire" or "notify", "--once"] or ["photos" or "enhance", _] or ["enhance", _, "--search"]) ||
+if (args is not (["collect" or "publish" or "serve" or "discover" or "expire" or "notify" or "verify" or "opinion" or "compatibility" or "intake" or "project" or "media"] or
+    ["collect" or "publish" or "discover" or "expire" or "notify" or "media", "--once"] or ["photos" or "enhance", _] or ["enhance", _, "--search"]) ||
     Environment.GetEnvironmentVariable("CATALOG_DATABASE") is not { Length: > 0 } connection)
 {
-    Console.Error.WriteLine("Set CATALOG_DATABASE and choose discover, photos, enhance, collect, publish, expire, notify, verify, opinion, compatibility or serve.");
+    Console.Error.WriteLine("Set CATALOG_DATABASE and choose intake, project, discover, media, photos, enhance, collect, publish, expire, notify, verify, opinion, compatibility or serve.");
     return 2;
 }
 
@@ -151,34 +169,48 @@ using var transport = FeedClient.CreateTransport();
 var client = new FeedClient(transport, TimeProvider.System);
 var queue = new FeedQueue(data);
 var directories = new DiscoverySources(transport);
+var media = new MediaChecks(transport, data, TimeProvider.System);
 async Task<string> Notify(CancellationToken cancel)
 {
     await using var command = data.CreateCommand("SELECT alerts.process_next()");
     return (string)(await command.ExecuteScalarAsync(cancel))!;
 }
 
-Task<string> Run(CancellationToken cancel) => args[0] switch
+Task<string> Run(string stage, CancellationToken cancel) => stage switch
 {
     "notify" => Notify(cancel),
     "collect" => queue.CollectNext(client, cancel),
     "expire" => PostgresPublisher.ExpireFieldsAsync(data, cancel),
     "discover" => directories.Refresh(data, cancel),
-    _ => PostgresPublisher.ApplyNextAsync(data, cancel)
+    "media" => media.Next(cancel),
+    "publish" => PostgresPublisher.ApplyNextAsync(data, cancel),
+    _ => throw new ArgumentException("Unknown refresh stage.")
 };
 
-Task<string> Next(CancellationToken cancel) => Operations.Measure(args[0], Run, cancel);
+Task<string> Next(string stage, CancellationToken cancel) => Operations.Measure(stage, ct => Run(stage, ct), cancel);
 
 if (args.Length == 2)
 {
-    var status = await Next(CancellationToken.None);
+    var status = await Next(args[0], CancellationToken.None);
     Console.WriteLine(status);
     return status is "idle" or "queued" or "published" or "unchanged" or "imported" or "expired"
-        or "notified" or "evaluated" ? 0 : 1;
+        or "notified" or "evaluated" or "available" ? 0 : 1;
 }
 
 var builder = Host.CreateApplicationBuilder();
 builder.Logging.ClearProviders();
-builder.Services.AddHostedService(_ => new RefreshLoop(Next, args[0] is "discover" or "expire" ? 60 : 1));
+string[] stages = args[0] switch
+{
+    "intake" => ["discover", "collect", "media"],
+    "project" => ["expire", "publish"],
+    _ => [args[0]]
+};
+foreach (var stage in stages)
+{
+    // Register both instances, even though they have the same implementation type.
+    builder.Services.AddSingleton<IHostedService>(_ => new RefreshLoop(
+        ct => Next(stage, ct), stage is "discover" or "expire" ? 60 : 1, stages.Length > 1 ? stage : null));
+}
 using var host = builder.Build();
 await host.RunAsync();
 return 0;
@@ -193,7 +225,7 @@ internal sealed class PhotoRefresh(PhotoLibrary library) : BackgroundService
     }
 }
 
-internal sealed class RefreshLoop(Func<CancellationToken, Task<string>> next, int idleSeconds) : BackgroundService
+internal sealed class RefreshLoop(Func<CancellationToken, Task<string>> next, int idleSeconds, string? label) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -205,7 +237,8 @@ internal sealed class RefreshLoop(Func<CancellationToken, Task<string>> next, in
             {
                 status = "database_error";
             }
-            if (status != "idle") Console.WriteLine($"{DateTimeOffset.UtcNow:O} {status}");
+            if (status != "idle") Console.WriteLine(label == null
+                ? $"{DateTimeOffset.UtcNow:O} {status}" : $"{DateTimeOffset.UtcNow:O} {label} {status}");
             if (status is "idle" or "database_error")
                 await Task.Delay(TimeSpan.FromSeconds(status == "idle" ? idleSeconds : 5), stoppingToken);
         }

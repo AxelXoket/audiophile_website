@@ -48,14 +48,18 @@ public sealed class FeedClient(HttpClient http, TimeProvider clock)
         !url.IsLoopback && url.UserInfo == "" && url.Fragment == "" && url.Query == "" &&
         !url.Host.EndsWith('.') && !raw.Contains('\\') && !raw.Any(char.IsControl);
 
-    public async Task<FetchResult> Fetch(FeedSource source, string? etag, CancellationToken cancel)
+    public Task<FetchResult> Fetch(FeedSource source, string? etag, CancellationToken cancel) =>
+        Fetch(source, etag, [], cancel);
+
+    internal async Task<FetchResult> Fetch(FeedSource source, string? etag, MerchantRoute[] routes, CancellationToken cancel)
     {
+        var xml = routes.Length > 0;
         if (!IsEndpoint(source.Endpoint, out var endpoint)) return new("invalid");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         var token = deadline.Token;
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-        request.Headers.Accept.ParseAdd("application/ld+json, application/json");
+        request.Headers.Accept.ParseAdd(xml ? "application/rss+xml, application/xml, text/xml" : "application/ld+json, application/json");
         if (etag != null && EntityTagHeaderValue.TryParse(etag, out var tag) && tag.Tag != "*")
             request.Headers.IfNoneMatch.Add(tag);
         try
@@ -74,19 +78,22 @@ public sealed class FeedClient(HttpClient http, TimeProvider clock)
             }
             if (response.StatusCode != HttpStatusCode.OK) return new("http_error");
             var headers = response.Content.Headers;
-            if (headers.ContentType?.MediaType?.ToLowerInvariant() is not ("application/json" or "application/ld+json")
+            var media = headers.ContentType?.MediaType?.ToLowerInvariant();
+            if ((xml ? media is not ("application/rss+xml" or "application/xml" or "text/xml")
+                     : media is not ("application/json" or "application/ld+json"))
                 || headers.ContentLength > ProductFeed.MaxBytes || headers.ContentEncoding.Count > 0 ||
                 headers.ContentRange != null)
                 return new("invalid");
             await response.Content.LoadIntoBufferAsync(ProductFeed.MaxBytes, token);
             var bytes = await response.Content.ReadAsByteArrayAsync(token);
-            var document = ProductFeed.Parse(bytes, source, clock.GetUtcNow());
+            var document = xml ? MerchantRss.Parse(bytes, source, routes, clock.GetUtcNow())
+                               : ProductFeed.Parse(bytes, source, clock.GetUtcNow());
             var next = response.Headers.ETag?.ToString();
             return new("received", document, next is { Length: <= 256 } && next != "*" ? next : null);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return new("timeout"); }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or InvalidOperationException
-            or FormatException) { return new("invalid"); }
+            or FormatException or System.Xml.XmlException) { return new("invalid"); }
         catch (Exception ex) when (ex is IOException or HttpRequestException) { return new("network_error"); }
     }
 }

@@ -65,7 +65,9 @@ def review_index(book):
         if video["published"] is not None and date.fromisoformat(video["published"]) > date.fromisoformat(book["reviewed"]):
             raise ValueError("Future publication")
         known = {gtin(ref["gtin"]) for ref in item["offers"] if "gtin" in ref}
-        if len(known) > 1 or barcodes.intersection(known):
+        disputed = any(ref.get("hold") == "conflicting-barcode" for ref in item["offers"])
+        if (disputed != (len(known) > 1) or barcodes.intersection(known)
+                or disputed and any(ref.get("hold") != "conflicting-barcode" for ref in item["offers"])):
             raise ValueError("Conflicting barcodes")
         barcodes.update(known)
         for ref in item["offers"]:
@@ -85,14 +87,14 @@ def review_index(book):
             elif ref["proof"] != "page":
                 reason = "search-only"
             elif "hold" in ref:
-                if ref["hold"] not in ("multiple-variants", "packaging-or-display-unit"):
+                if ref["hold"] not in ("multiple-variants", "packaging-or-display-unit", "conflicting-barcode"):
                     raise ValueError("Missing review reason")
                 reason = ref["hold"]
             elif item["form"] not in ("over-ear", "in-ear", "wireless-in-ear"):
                 reason = "unsupported-form"
             elif "gtin" not in ref:
                 reason = "unconfirmed-barcode"
-            row = dict(brand=brand, model=model, option=item["option"], part=part,
+            row = dict(brand=brand, model=model, option=item["option"], part=item["part"],
                        variant=gtin(ref["gtin"]) if "gtin" in ref else None, market=ref["market"], reason=reason,
                        manufacturer=item["manufacturer"], store=ref["url"],
                        video="https://www.youtube.com/watch?v=" + video["id"],
@@ -103,7 +105,7 @@ def review_index(book):
                 index[brand, part, ref["url"]] = item["form"], row
     if not evidence:
         raise ValueError("Empty source review")
-    return index, sorted(evidence, key=lambda r: (r["market"] != "TR", r["market"], r["brand"], r["model"], r["option"]))
+    return index, sorted(evidence, key=lambda r: (market_order(r), r["brand"], r["model"], r["option"]))
 
 
 def match(index, item):
@@ -125,12 +127,37 @@ def match(index, item):
     return dict(row, variant=variant["Id"], condition=condition or "unknown")
 
 
+# Domestic sales references. A destination here is never proof of delivery or stock.
+MARKETS = {"TR": "TRY", "DE": "EUR", "GB": "GBP", "NL": "EUR", "SG": "SGD", "ZA": "ZAR", "US": "USD"}
+
+
+def market_order(row):
+    return list(MARKETS).index(row["market"])
+
+
+def routes(index):
+    """Produce enrollment inputs without supplying endpoints, grants or prices."""
+    def order(pair):
+        row = pair[1]
+        return (market_order(row), row["brand"], row["store"])
+
+    return [dict(variant=dict(Id=r["variant"], Brand=r["brand"], Model=r["model"], Form=form),
+                 mpn=r["part"], manufacturer=r["manufacturer"], store=r["store"],
+                 market=r["market"], shipTo=r["market"], currency=MARKETS[r["market"]])
+            for form, r in sorted(index.values(), key=order)]
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--claims", action="store_true", help="Join one normalized FeedDocument from stdin")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--claims", action="store_true", help="Join one normalized FeedDocument from stdin")
+    mode.add_argument("--routes", action="store_true", help="List eligible feed pairs for operator review")
     args = cli.parse_args()
     book = json.loads(Path(__file__).with_name("source-review.json").read_text("utf-8"), object_pairs_hook=read_unique)
     index, rows = review_index(book)
+    if args.routes:
+        print(json.dumps(routes(index), ensure_ascii=False, indent=2))
+        return
     if args.claims:
         claims = json.load(sys.stdin, object_pairs_hook=read_unique)["Items"]
         rows = []

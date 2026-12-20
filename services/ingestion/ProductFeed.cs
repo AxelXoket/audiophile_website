@@ -91,7 +91,7 @@ public static class ProductFeed
         return found ?? throw Invalid();
     }
 
-    private static string Gtin(string value)
+    internal static string Gtin(string value)
     {
         if (value.Length is not (8 or 12 or 13 or 14) || !value.All(char.IsAsciiDigit) || value.All(c => c == '0'))
             throw Invalid();
@@ -151,6 +151,11 @@ public static class ProductFeed
     {
         if (!obj.TryGetProperty(key, out var price) || price.ValueKind == JsonValueKind.Null) return null;
         var text = price.ValueKind == JsonValueKind.String ? price.GetString()! : price.GetRawText();
+        return Amount(text);
+    }
+
+    internal static decimal Amount(string text)
+    {
         return Regex.IsMatch(text, @"\A(0|[1-9][0-9]{0,9})(\.[0-9]{1,4})?\z") &&
             decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) &&
             amount <= 1_000_000_000m ? amount : throw Invalid();

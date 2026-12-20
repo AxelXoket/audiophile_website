@@ -12,9 +12,26 @@ public sealed class FeedQueue(NpgsqlDataSource data)
     {
         var lease = await Acquire(cancel);
         if (lease is null) return "idle";
-
-        var response = await client.Fetch(lease.Feed, lease.Etag, cancel);
+        await using var plan = data.CreateCommand("SELECT ingestion.feed_plan($1,$2,$3)::text");
+        plan.Parameters.AddWithValue(lease.Feed.Source);
+        plan.Parameters.AddWithValue(lease.Token);
+        plan.Parameters.AddWithValue(lease.Feed.Endpoint);
+        if (await plan.ExecuteScalarAsync(cancel) is not string json) return "stale";
+        var routes = JsonSerializer.Deserialize<MerchantRoute[]>(json)!;
+        if (routes.Length > 0 && !await DispatchAllowed(data, lease.Feed.Source, lease.Token, lease.Feed.Endpoint, cancel))
+            return "stale";
+        var response = await client.Fetch(lease.Feed, lease.Etag, routes, cancel);
         return await Complete(lease, response, cancel);
+    }
+
+    internal static async Task<bool> DispatchAllowed(NpgsqlDataSource database, string source,
+        Guid token, string? endpoint, CancellationToken cancel)
+    {
+        await using var command = database.CreateCommand("SELECT ingestion.dispatch_allowed($1,$2,$3)");
+        command.Parameters.AddWithValue(source);
+        command.Parameters.AddWithValue(token);
+        command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)endpoint ?? DBNull.Value);
+        return await command.ExecuteScalarAsync(cancel) is true;
     }
 
     public async Task<FeedLease?> Acquire(CancellationToken cancel)
@@ -29,7 +46,10 @@ public sealed class FeedQueue(NpgsqlDataSource data)
 
     public async Task<string> Complete(FeedLease lease, FetchResult result, CancellationToken cancel)
     {
-        await using var command = data.CreateCommand("SELECT ingestion.complete($1, $2, $3, $4, $5, $6, $7)");
+        await using var command = data.CreateCommand("""
+            SELECT CASE WHEN ingestion.dispatch_allowed($1,$2,$8)
+                THEN ingestion.complete($1,$2,$3,$4,$5,$6,$7) ELSE 'stale' END
+            """);
         command.Parameters.AddWithValue(lease.Feed.Source);
         command.Parameters.AddWithValue(lease.Token);
         command.Parameters.AddWithValue(lease.GrantVersion);
@@ -38,6 +58,7 @@ public sealed class FeedQueue(NpgsqlDataSource data)
         command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)result.Etag ?? DBNull.Value);
         command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,
             result.Document is null ? DBNull.Value : JsonSerializer.Serialize(result.Document));
+        command.Parameters.AddWithValue(lease.Feed.Endpoint);
         return (string)(await command.ExecuteScalarAsync(cancel))!;
     }
 }

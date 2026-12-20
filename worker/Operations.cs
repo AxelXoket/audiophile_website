@@ -27,7 +27,7 @@ internal static class Operations
             {
                 "notified" or "evaluated" or "idle" or "queued" or "published" or "unchanged" or
                 "expired" or "imported" or "rejected" or "stale" or "invalid" or "busy" or
-                "unavailable" or "withdrawn" or "timeout" => result,
+                "available" or "unavailable" or "withdrawn" or "timeout" => result,
                 _ => "other"
             };
             return result;
@@ -39,7 +39,7 @@ internal static class Operations
         }
         finally
         {
-            var operation = stage is "notify" or "collect" or "publish" or "discover" or "expire" ? stage : "other";
+            var operation = stage is "notify" or "collect" or "publish" or "discover" or "expire" or "media" ? stage : "other";
             TagList tags = new() { { "operation", operation }, { "outcome", outcome } };
             var seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
             Runs.Add(1, tags);
@@ -51,8 +51,13 @@ internal static class Operations
         SELECT current_user=session_user AND rolcanlogin AND NOT
             (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
             AND pg_catalog.pg_has_role(r.oid,'catalog_observer','USAGE')
-            AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid
+            AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE m.member IN (r.oid,'catalog_observer'::regrole)
                 AND (m.roleid<>'catalog_observer'::regrole OR m.admin_option))
+            AND NOT EXISTS (
+                SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspowner='catalog_migration'::regrole AND n.nspname<>'operations' AND p.prosecdef
+                    AND pg_catalog.has_schema_privilege(n.oid,'USAGE')
+                    AND pg_catalog.has_function_privilege(p.oid,'EXECUTE'))
             AND NOT EXISTS (
                 SELECT FROM pg_catalog.pg_class t JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace
                 WHERE t.relkind IN ('r','p','v','m','f')
@@ -76,13 +81,17 @@ internal static class Operations
                 if (!item.TryGetProperty(optional ? key[..^1] : key, out var value)) return false;
                 if (optional && value.ValueKind == JsonValueKind.Null) continue;
                 if (value.ValueKind != JsonValueKind.Number || !value.GetRawText().All(char.IsAsciiDigit)) return false;
-                if (mode == "payments" && !value.TryGetInt64(out _)) return false;
+                if (mode is "payments" or "coverage" && !value.TryGetInt64(out _)) return false;
             }
             return true;
         }
 
         using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth=3, AllowDuplicateProperties=false });
         var root = document.RootElement;
+        if (mode == "coverage") return Counts(root, "feeds","directories","fresh","late","unchecked",
+            "invalid","missing","due","failing","missingReceipts","pending","blocked","expiredOffers",
+            "videoChecksDue","photoGrantsDue","publicVariants","verifiedVariants","turkeyOffers",
+            "overdue","invalidPending","mediaExpected","mediaMissing","mediaFailed","mediaDue");
         if (mode == "payments") return Counts(root,"pending","failed","captured","oldestPendingSeconds?",
             "invalidPendingTimes","amountDifferences","currencyDifferences","refundMismatches",
             "warnings","open","won","lost","withdrawn","reversed");
@@ -100,7 +109,19 @@ internal static class Operations
                 "samples","invalidSamples","queueP95Ms?","receiptP95Ms?");
     }
 
-    internal static bool IsSummary(string mode) => mode is "stats" or "costs" or "payments";
+    internal static bool IsSummary(string mode) => mode is "stats" or "costs" or "payments" or "coverage";
+
+    private static bool NeedsAttention(string payload)
+    {
+        using var document = JsonDocument.Parse(payload);
+        var summary = document.RootElement;
+        return summary.GetProperty("feeds").GetInt64() == 0 ||
+            summary.GetProperty("publicVariants").GetInt64() == 0 ||
+            summary.GetProperty("turkeyOffers").GetInt64() == 0 ||
+            summary.EnumerateObject().Any(p => p.Name is not ("fresh" or "feeds" or "directories" or "due"
+                or "pending" or "publicVariants" or "verifiedVariants" or "turkeyOffers" or "mediaExpected")
+                && p.Value.GetInt64() > 0);
+    }
 
     public static async Task<int> Print(string mode, string? connection)
     {
@@ -124,6 +145,7 @@ internal static class Operations
             if (await check.ExecuteScalarAsync(timeout.Token) is not true) return Unavailable();
             var sql = mode switch
             {
+                "coverage" => "SELECT operations.coverage()::text",
                 "payments" => "SELECT operations.payments()::text",
                 "costs" => "SELECT operations.costs()::text",
                 _ => "SELECT operations.stats()::text"
@@ -132,7 +154,7 @@ internal static class Operations
             if (await command.ExecuteScalarAsync(timeout.Token) is not string payload || !Valid(mode, payload))
                 return Unavailable();
             Console.WriteLine(payload);
-            return 0;
+            return mode == "coverage" && NeedsAttention(payload) ? 3 : 0;
         }
         catch (Exception error) when (error is ArgumentException or FormatException or OverflowException)
         {

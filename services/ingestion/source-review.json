@@ -26,7 +26,8 @@
       "global.akg.com"
     ],
     "Shure": [
-      "content-files.shure.com"
+      "content-files.shure.com",
+      "www.shure.com"
     ]
   },
   "stores": {
@@ -60,10 +61,78 @@
     },
     "www.mediamarkt.com.tr": {
       "market": "TR",
-      "prefix": ""
+      "prefix": "JB."
     },
     "www.teknosa.com": {
       "market": "TR",
+      "prefix": ""
+    },
+    "www.reichelt.com": {
+      "market": "DE",
+      "prefix": ""
+    },
+    "www.headphones.sg": {
+      "market": "SG",
+      "prefix": ""
+    },
+    "www.ultrasound.co.za": {
+      "market": "ZA",
+      "prefix": ""
+    },
+    "www.bhphotovideo.com": {
+      "market": "US",
+      "prefix": ""
+    },
+    "ariamusic.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "sennheiser-hearing.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.akustikdukkan.com": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.altomusic.com": {
+      "market": "US",
+      "prefix": ""
+    },
+    "www.gaming.gen.tr": {
+      "market": "TR",
+      "prefix": "SK-"
+    },
+    "www.elektroniksatis.com": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "www.meteormuzik.com.tr": {
+      "market": "TR",
+      "prefix": ""
+    },
+    "cpc.farnell.com": {
+      "market": "GB",
+      "prefix": ""
+    },
+    "www.scan.co.uk": {
+      "market": "GB",
+      "prefix": ""
+    },
+    "www.bol.com": {
+      "market": "NL",
+      "prefix": ""
+    },
+    "www.fritz-events.nl": {
+      "market": "NL",
+      "prefix": ""
+    },
+    "www.fullcompass.com": {
+      "market": "US",
+      "prefix": ""
+    },
+    "kmcamera.com": {
+      "market": "US",
       "prefix": ""
     }
   },
@@ -80,6 +149,13 @@
         {
           "market": "TR",
           "url": "https://www.do-re.com.tr/beyerdynamic-dt-770-pro-80-ohm-studyo-referans-kulakligi",
+          "code": "474746",
+          "proof": "page",
+          "gtin": "4010118474743"
+        },
+        {
+          "market": "DE",
+          "url": "https://www.reichelt.com/de/en/shop/product/dt_770_pro_studio_headphones_80_ohm-374302",
           "code": "474746",
           "proof": "page",
           "gtin": "4010118474743"
@@ -203,6 +279,34 @@
           "code": "737704",
           "proof": "page",
           "gtin": "4010118737701"
+        },
+        {
+          "market": "DE",
+          "url": "https://www.reichelt.com/de/en/shop/product/dt_700_pro_x_studio_headphones_grey_48_ohm-374299",
+          "code": "737704",
+          "proof": "page",
+          "gtin": "4010118737701"
+        },
+        {
+          "market": "SG",
+          "url": "https://www.headphones.sg/beyerdynamic-dt-700-pro-x-professional-studio-headphones-closed-back/",
+          "code": "737704",
+          "proof": "page",
+          "gtin": "4010118737701"
+        },
+        {
+          "market": "ZA",
+          "url": "https://www.ultrasound.co.za/products/beyerdynamic-dt-700-pro-x-48-ohm-studio-headphones",
+          "code": "737704",
+          "proof": "page",
+          "gtin": "4010118737701"
+        },
+        {
+          "market": "US",
+          "url": "https://www.bhphotovideo.com/c/product/1864008-REG/beyerdynamic_737704_dt_700_pro_x.html",
+          "code": "737704",
+          "proof": "page",
+          "gtin": "4010118737701"
         }
       ],
       "review": {
@@ -224,6 +328,34 @@
         {
           "market": "TR",
           "url": "https://www.do-re.com.tr/beyerdynamic-dt-900-pro-x-48-ohm-studyo-referans-kulakligi",
+          "code": "729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        },
+        {
+          "market": "DE",
+          "url": "https://www.reichelt.com/de/en/shop/product/dt_900_pro_x_studio_headphones_48_ohm-374305",
+          "code": "729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        },
+        {
+          "market": "SG",
+          "url": "https://www.headphones.sg/beyerdynamic-dt-900-pro-x-professional-studio-headphones-open-back/",
+          "code": "729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        },
+        {
+          "market": "US",
+          "url": "https://www.fullcompass.com/prod/618136-beyerdynamic-dt-900-pro-x-mixing-headphones-with-single-sided-detachable-lockable-cable",
+          "code": "729906",
+          "proof": "page",
+          "gtin": "4010118729904"
+        },
+        {
+          "market": "US",
+          "url": "https://kmcamera.com/products/bey729906",
           "code": "729906",
           "proof": "page",
           "gtin": "4010118729904"
@@ -250,6 +382,13 @@
           "url": "https://www.zuhalmuzik.com/sennheiser-hd-600-hi-fi-kulaklik-sk-508824",
           "code": "SK-508824",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/918910/sennheiser-hd-600-high-end-kulak-ustu-kulaklik/",
+          "code": "SK-508824",
+          "proof": "page",
+          "gtin": "4044155249545"
         }
       ],
       "review": {
@@ -311,6 +450,13 @@
           "code": "SK-700249",
           "proof": "page",
           "hold": "multiple-variants"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/914522/sennheiser-ie-200-high-end-kulak-ici-kulaklik/",
+          "code": "SK-700249",
+          "proof": "page",
+          "gtin": "4260752331098"
         }
       ],
       "review": {
@@ -341,6 +487,20 @@
           "url": "https://www.do-re.com.tr/audio-technica-ath-m50x-studyo-kulakligi",
           "gtin": "4961310125431",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.elektroniksatis.com/urun/audio-technica-ath-m50x-monitor-kulaklik",
+          "code": "ATH-M50X",
+          "proof": "page",
+          "gtin": "4961310125431"
+        },
+        {
+          "market": "GB",
+          "url": "https://cpc.farnell.com/audio-technica/ath-m50x/headphones-pro-studio-monitor/dp/AV24048",
+          "code": "ATH-M50X",
+          "proof": "page",
+          "gtin": "4961310125431"
         }
       ],
       "review": {
@@ -364,6 +524,13 @@
           "url": "https://www.pt.com.tr/jbl-tune-520bt-multi-connect-kablosuz-kulaklik-siyah-jblt520btblkeu",
           "code": "JBLT520BTBLKEU",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.mediamarkt.com.tr/tr/product/_jbl-tune-520bt-kablosuz-kulak-ustu-kulaklik-siyah-1229420.html",
+          "code": "JB.JBLT520BTBLKEU",
+          "proof": "page",
+          "gtin": "6925281964725"
         }
       ],
       "review": {
@@ -386,7 +553,8 @@
           "market": "TR",
           "url": "https://www.mediamarkt.com.tr/tr/product/_sony-wh-1000xm5-nc-kulak-ustu-bluetooth-kulaklik-siyah-1221863.html",
           "code": "WH1000XM5B.CE7",
-          "proof": "search"
+          "proof": "page",
+          "gtin": "4548736132580"
         }
       ],
       "review": {
@@ -410,6 +578,13 @@
           "url": "https://www.teknosa.com/apple-airpods-pro-3-nesil-mfhp4tua-bluetooth-kulak-ici-kulaklik-p-100000058886",
           "code": "MFHP4TU/A",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.pt.com.tr/airpods-pro-3-mfhp4tu-a",
+          "code": "MFHP4TU/A",
+          "proof": "page",
+          "gtin": "195950543711"
         }
       ],
       "review": {
@@ -434,6 +609,13 @@
           "url": "https://www.do-re.com.tr/akg-k361-studyo-referans-kulakligi",
           "gtin": "9002761040722",
           "proof": "page"
+        },
+        {
+          "market": "NL",
+          "url": "https://www.bol.com/nl/nl/p/akg-k361-hoofdtelefoon/9200000117559865/",
+          "code": "K361",
+          "proof": "page",
+          "gtin": "9002761040722"
         }
       ],
       "review": {
@@ -458,6 +640,13 @@
           "url": "https://www.do-re.com.tr/akg-k702-studyo-referans-kulakligi",
           "gtin": "9002761021219",
           "proof": "page"
+        },
+        {
+          "market": "NL",
+          "url": "https://www.fritz-events.nl/akg-k702-koptelefoon-open.html",
+          "code": "K702",
+          "proof": "page",
+          "gtin": "9002761021219"
         }
       ],
       "review": {
@@ -506,6 +695,13 @@
           "url": "https://www.do-re.com.tr/shure-se215-k-kulakici-in-ear-kulaklik",
           "gtin": "042406196918",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.meteormuzik.com.tr/shure-se215-k-efs-siyah",
+          "code": "SE215-K-EFS",
+          "proof": "page",
+          "gtin": "042406196918"
         }
       ],
       "review": {
@@ -529,7 +725,16 @@
           "code": "SE215-CL-EFS",
           "url": "https://www.do-re.com.tr/shure-se215-cl-efs-kulakici-in-ear-kulaklik-clear",
           "gtin": "042406196956",
-          "proof": "page"
+          "proof": "page",
+          "hold": "conflicting-barcode"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.meteormuzik.com.tr/shure-se215-cl-efs-seffaf",
+          "code": "SE215-CL-EFS",
+          "proof": "page",
+          "gtin": "042406196970",
+          "hold": "conflicting-barcode"
         }
       ],
       "review": {
@@ -554,6 +759,20 @@
           "url": "https://www.do-re.com.tr/audio-technica-ath-m40x-studyo-kulakligi",
           "gtin": "4961310125424",
           "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.elektroniksatis.com/urun/audio-technica-ath-m40x-monitor-kulaklik",
+          "code": "ATH-M40X",
+          "proof": "page",
+          "gtin": "4961310125424"
+        },
+        {
+          "market": "GB",
+          "url": "https://www.scan.co.uk/products/audio-technica-ath-m40x-headphones",
+          "code": "ATH-M40X",
+          "proof": "page",
+          "gtin": "4961310125424"
         }
       ],
       "review": {
@@ -561,6 +780,212 @@
         "channel": "askdrtk",
         "published": "2021-06-29",
         "scope": "Studio use and listening. Check commercial disclosures."
+      }
+    },
+    {
+      "brand": "beyerdynamic",
+      "model": "DT 1990 PRO MKII",
+      "option": "30 ohm",
+      "form": "over-ear",
+      "part": "1000303",
+      "manufacturer": "https://global.beyerdynamic.com/p/dt-1990-pro-mk-2",
+      "tier": "premium",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.do-re.com.tr/beyerdynamic-dt-1990-pro-mkii-30-ohm-acik-yapili-studyo-referans-kulakligi",
+          "code": "1000303",
+          "proof": "page",
+          "gtin": "4010118001550"
+        },
+        {
+          "market": "DE",
+          "url": "https://www.reichelt.com/de/en/shop/product/dt_1990_pro_mk_ii_studio_headphones_30_ohm-392027",
+          "code": "1000303",
+          "proof": "page",
+          "gtin": "4010118001550"
+        },
+        {
+          "market": "SG",
+          "url": "https://www.headphones.sg/beyerdynamic-dt-1990-pro-mkii-professional-studio-headphones-open-back-30-ohms/",
+          "code": "1000303",
+          "proof": "page",
+          "gtin": "4010118001550"
+        },
+        {
+          "market": "ZA",
+          "url": "https://www.ultrasound.co.za/products/beyerdynamic-dt-1990-pro-mk2-open-back-studio-headphones",
+          "code": "1000303",
+          "proof": "page",
+          "gtin": "4010118001550"
+        },
+        {
+          "market": "US",
+          "url": "https://www.bhphotovideo.com/c/product/1872196-REG/beyerdynamic_1000303_tesla_studio_reference_headphones.html",
+          "code": "1000303",
+          "proof": "page"
+        },
+        {
+          "market": "US",
+          "url": "https://www.altomusic.com/products/beyerdynamic-dt-1990-pro-mkii-studio-headphones",
+          "code": "1000303",
+          "proof": "page",
+          "gtin": "4010118001550"
+        }
+      ],
+      "review": {
+        "id": "Oo5ko9DEvco",
+        "channel": "The Headphone Show",
+        "published": "2024-12-08",
+        "scope": "Build, listening and bench measurements. Review the exact unit and current embedding rights."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 660S2",
+      "option": "300 ohm",
+      "form": "over-ear",
+      "part": "700240",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/hd-660s2",
+      "tier": "premium",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://ariamusic.com.tr/sennheiser-hd-660s2-kulak-ustu-high-end-kulaklik-",
+          "code": "700240",
+          "proof": "page"
+        },
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/918934/sennheiser-hd-660s2-high-end-kulak-ustu-kulaklik/",
+          "code": "SK-700240",
+          "proof": "page",
+          "gtin": "4260752330374"
+        }
+      ],
+      "review": {
+        "id": "NQBVKmsaq10",
+        "channel": "DMS",
+        "published": "2023-02-19",
+        "scope": "HD 660S2 listening commentary. Verify the exact unit and distribution restrictions."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 800 S",
+      "option": "300 ohm",
+      "form": "over-ear",
+      "part": "506911",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/hd-800-s",
+      "tier": "premium",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://sennheiser-hearing.com.tr/products/sennheiser-hd-800-s-hi-fi-kulaklik",
+          "code": "506911",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "kCKJPa4BDfI",
+        "channel": "The Headphone Show",
+        "published": "2021-05-11",
+        "scope": "Build, tonality, technical performance and conclusion. Verify the S edition and current rights."
+      }
+    },
+    {
+      "brand": "Shure",
+      "model": "SRH1540",
+      "option": "black",
+      "form": "over-ear",
+      "part": "SRH1540-BK",
+      "manufacturer": "https://www.shure.com/en-EU/products/headphones/srh1540",
+      "tier": "premium",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.akustikdukkan.com/product-page/shure-srh1540-profesyonel-kapal%C4%B1-tip-kulakl%C4%B1k-srh1540-bk",
+          "code": "SRH1540-BK",
+          "proof": "page"
+        }
+      ],
+      "review": {
+        "id": "fL99sguzQTs",
+        "channel": "InnerFidelity",
+        "published": "2014-04-11",
+        "scope": "Earlier SRH1540 review. Confirm the hardware revision before attaching it to the BK code."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 620S",
+      "option": "closed-back",
+      "form": "over-ear",
+      "part": "700401",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/hd-620s",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/918964/sennheiser-hd-620s-kulak-ustu-kulaklik/",
+          "code": "SK-700401",
+          "proof": "page",
+          "gtin": "4260752332750"
+        }
+      ],
+      "review": {
+        "id": "ZSDLg-YSp1c",
+        "channel": "The Headphone Show",
+        "published": "2024-06-06",
+        "scope": "Fit, listening impressions and measurements."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "HD 550",
+      "option": "open-back",
+      "form": "over-ear",
+      "part": "700455",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/hd-550",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/914555/sennheiser-hd-550-high-end-kulak-ustu-kulaklik/",
+          "code": "SK-700455",
+          "proof": "page",
+          "gtin": "4260752333498"
+        }
+      ],
+      "review": {
+        "id": "MUbFBdy4PnU",
+        "channel": "The Headphone Show",
+        "published": "2025-03-18",
+        "scope": "Three reviewers discuss the open-back model."
+      }
+    },
+    {
+      "brand": "Sennheiser",
+      "model": "MOMENTUM 4 Wireless",
+      "option": "white",
+      "form": "over-ear",
+      "part": "509267",
+      "manufacturer": "https://global.sennheiser-hearing.com/products/momentum-4-wireless",
+      "tier": "core",
+      "offers": [
+        {
+          "market": "TR",
+          "url": "https://www.gaming.gen.tr/urun/914589/sennheiser-momentum-4-wireless-beyaz-kulak-ustu-bluetooth-kulaklik/",
+          "code": "SK-509267",
+          "proof": "page",
+          "gtin": "4260752330459"
+        }
+      ],
+      "review": {
+        "id": "Md76iKLARrA",
+        "channel": "The Headphone Show",
+        "published": "2022-12-11",
+        "scope": "Family review of noise cancellation. Check the white revision."
       }
     }
   ]

@@ -77,6 +77,8 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [043](../database/043_offer_condition.sql) | [Separate listings by condition](#supported-product-list) |
 | [044](../database/044_identity_sources.sql) | [Product sources and review playback](../services/ingestion/README.md#review-playback) |
 | [045](../database/045_offer_context.sql) | [Preserve listing identity across alerts and recommendations](../services/accounts/README.md#offer-identity) |
+| [046](../database/046_daily_coverage.sql) | [Daily source and media checks](#daily-coverage-and-continuous-intake) |
+| [047](../database/047_regional_routes.sql) | [Regional references and feed bindings](#regional-references) |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 
@@ -112,6 +114,47 @@ Before opening a listener, `serve` checks a single PostgreSQL target with an exp
 Give the login only direct, inherited membership in `catalog_reader` without delegation. Keep other application schemas private. The check requires access to all five public read functions and rejects administrative roles, schema creation and table or column write grants in application schemas. Reader connections default to read-only transactions. Invalid configuration exits with code 2. A failed database check exits with code 1. Neither prints a listening address.
 
 This startup check does not monitor subsequent permission changes or data freshness. Keep database permissions restricted and restart the reader after changing its login or role grants.
+
+## Daily coverage and continuous intake
+
+Run these commands as independent, supervised services. Start them on boot and restart on failure. Use a separate environment for each role. Never put a connection string in the command line. The examples assume a build from the repository root.
+
+| Command after `dotnet worker/bin/Debug/net10.0/CatalogWorker.dll` | Login | Work |
+| --- | --- | --- |
+| `intake` | `catalog_ingestion` | Independent loops for approved feeds, discovery directories and resource status |
+| `project` | `catalog_projection` | Independent publication and expiry loops |
+| `notify` | `catalog_alerts` | Evaluate alerts against the published snapshot |
+| `coverage --watch` | `catalog_observer` | Emit a summary at startup and every five minutes |
+
+Use `CATALOG_DATABASE` for each processing role and only `CATALOG_OBSERVER_DATABASE` for coverage. Keep single-stage commands for maintenance. Use either the grouped commands or the equivalent single-stage commands. The database retains leases, pending changes, backoff and the next check across process restarts. The commands do not install a service, grant access, or enable a provider.
+
+Choose the allowed cadence for each source. The default product interval is ten minutes. A directory is due every 24 hours. A successful source check does not change the original observation time of a price. See [refresh and recovery](#refresh-and-recovery) for response limits and retry handling. Each endpoint must deliver a complete snapshot within the documented bounds. Assign independent, non-overlapping partitions to stable source IDs with the same root for the same provider. Never send partial pages as successive complete snapshots.
+
+### Reading the daily summary
+
+Run `coverage` once to check availability. It returns 0 for a current snapshot with active product feeds, public products, a priced in-stock offer for Türkiye with a known delivered total, and no reported exceptions. Exit 3 includes diagnostic counts. Exit 1 indicates a failed read and 2 indicates a configuration error. Monitor both output streams of the continuous command. Page on a missing heartbeat or an attention message. A due task or a recently queued publication alone does not raise an alarm. Consumer timeouts and retry policy still apply.
+
+- The expected set starts with existing and newly registered feeds and directories. Keys are digests. Withdrawn sources stay missing even when collection deletes the feed. An operator can inspect `operations.refresh_state` under the migration role. Retire only a reviewed key from `operations.refresh_target` after decommissioning the source. No summary can discover sources deleted before migration 046.
+- `fresh`, `late`, `invalid`, `unchecked` and `missing` partition that set. Check age uses 24 elapsed hours. Public evidence retains its own expiration rules. Check `failing`, `blocked`, `overdue`, `invalidPending` and `missingReceipts` separately. An idle worker cannot certify freshness.
+- `publicVariants` includes curated variants. `verifiedVariants` counts corroborated feed variants. `turkeyOffers` counts distinct variants with current stock and delivered totals in TRY for the TR market and destination. `expiredOffers` counts current authorized rows aged out at 30 minutes, excluding price history. No summary certifies complete photo or video coverage. The [review list](../services/ingestion/README.md) is separate from active feeds.
+
+### Resource status documents
+
+Enroll only an authorized HTTPS status endpoint in `ingestion.media_target` with the migration role. Bind its source, exact grant version, variant, market, reference and kind (`product`, `photo` or `video`). The source must allow reading, storage, commercial display and the relevant media or embed operation. A product or player page cannot substitute for a status endpoint. Each HTTP 200 response must have media type `application/json`, at most 4096 bytes and exactly these fields.
+
+```json
+{"Kind":"video","Product":"unit","Market":"TR","Reference":"clip","ObservedAt":"2026-12-20T00:00:00Z","Available":true}
+```
+
+Use a fresh UTC observation within the last day. The collector rejects mismatched identities, future, stale and out-of-order observations. A successful check is due again 24 hours after observation. On failure, backoff starts at five minutes, grows to six hours and respects longer Retry-After delays. A 200 response with `no-store` removes the registration. A 429 or 503 response schedules a retry without retaining the error body, even when that body carries `no-store`.
+
+After a withdrawal, rotate the approval before an operator registers the same resource again. A new task ID clears the missing status only for an exact match on source, kind, variant, market, reference and endpoint. A replacement starts without a successful check. For a changed URL or reference, obtain fresh approval and review the prior obligation separately. Save the previous `obligation` digest before decommissioning. Retire only that reviewed digest with kind `media` from `operations.refresh_target`. Do not retire temporarily unavailable resources.
+
+Continuous feed, directory and media workers check the grant and lease after acquisition and again when recording a response. They release database locks before HTTP. A withdrawal during transmission cannot undo a request already sent. Its response cannot renew coverage.
+
+Inspect `mediaExpected`, `mediaMissing`, `mediaDue` and `mediaFailed` for registered resources. Zero enrolled targets means no status checks are active. Check `videoChecksDue` for playback reviews and `photoGrantsDue` for permissions that need attention within 24 hours. An availability observation never authorizes playback, changes an image, renews a license or publishes a claim. Review country restrictions and every source decision separately.
+
+See the [coverage tests](../tests/postgres/CoverageTests.cs) for expired offers, grant loss, delivery retries and interruption recovery.
 
 ## In-App Notifications
 
@@ -195,6 +238,40 @@ COMMIT;
 ```
 
 [Usage](../contracts/Catalog.cs) defines the flag values. The commercial-use permission applies regardless of revenue. With a history grant, verified price samples are retained for the source. Without a history grant, only the timestamp and digest of the latest price remain to prevent stale offers from returning. To reuse a source for a new organization or purpose, revoke the existing grant and register a higher version.
+
+### Regional references
+
+Use [the source review](../services/ingestion/README.md#store-and-review-candidates) to prepare a UTF-8 JSON array. Pass that array as parameter `$1` below under `catalog_rights`. Run the query after each directory refresh. It reads the current private review view, including the original directory ID, timestamp and digest. Expired or revoked material drops out. Brand and model matches are leads only. Confirm the exact revision and option before using any link. Keep the directory attribution and license from [Directory Discovery](#directory-discovery) with the result.
+
+```sql
+SELECT reference, directory, external_id, checked_at, digest
+FROM ingestion.directory_matches($1::jsonb);
+```
+
+Keep all sales routes inactive until the permissions above and two real structured feed endpoints are documented. A product page, PDF, link credit or successful GET supplies no grant. Never use a page as the feed endpoint. Each approved feed must have the same host as its product links. Group complete snapshots by brand and feed. An unpriced manufacturer record can corroborate several markets. Each seller feed has a separate market, destination and currency. The default local destination in a reference is a proposed scope. Confirm actual shipping separately.
+
+In the same migration transaction that registers the two feeds, bind every reviewed row before commit. Use bound parameters for the manufacturer source ID, independent seller source ID and one JSON object from the array. A failed binding must roll back registration. Do not register these feeds through the unscoped example alone. Registration rejects more than 2,000 rows per feed. Count each manufacturer product, each single sales page or each separately linked condition as one row. Split large catalogs into complete, disjoint feeds before registration. Keep one source root per supplier across partitions.
+
+```sql
+SELECT ingestion.bind_route($1, $2, $3::jsonb);
+```
+
+- For JSON-LD, both feeds must include the exact product URL, variant ID, brand, model, form and part number for each binding. A manufacturer document can describe several variants. A seller page must identify just one. Send the seller page as both product and offer URL for a single listing. An absent condition stays unknown.
+- For several conditions of one product, add an approved `offers` object to the reviewed row before binding. For example, `{"new":"https://shop.example/new","used":"https://shop.example/used"}` maps exact conditions to distinct links on the same host. Keep the common seller product URL. Each link belongs to one variant. Unapproved links, missing variants, missing conditions, repeated conditions and unexpected products reject the entire replacement. A single unqualified sales page accepts one offer only. They never refresh the age of the last offer.
+- The worker still uses `intake` and `project`. Only due feeds compete. TR has a 60-second head start. At equal adjusted times older jobs win. Equal deadlines follow TR, DE, GB, NL, SG, ZA, US, then other markets. These are pilot countries. The queue accepts additional markets.
+- After a grant rotates, re-register its feed and repeat all bindings in one transaction. Reference fingerprints prevent a partially rebound feed from running. The unchanged partner retains its current grant and publication. Use new source IDs for a different snapshot scope. Retire old obligations only after a deliberate review.
+
+### Merchant RSS
+
+Use [MerchantRss](../services/ingestion/MerchantRss.cs) for an approved, complete seller snapshot. The manufacturer feed still uses JSON-LD. A store must authorize access and reuse of the exact endpoint. Keep credentials, personal links, XML exports and samples out of public references. This connector has no login flow. Never register a signed URL, a data feed key in a path or an affiliate redirect.
+
+1. Confirm that the store follows the [RSS 2.0 product format](https://support.google.com/merchants/answer/14987622) and the observation rules below. Verify brand, destination, currency and the rights record. Set the permitted refresh interval. A daily check alone cannot keep prices current throughout the day.
+2. Add `"sellerFormat":"merchant-rss"` and the exact `offers` map to every seller row before calling `ingestion.bind_route`. For example, a store with just one new listing can use `"offers":{"new":"https://shop.example/item"}`. Each condition has a unique link. Never infer condition from an empty field. Keep one format per feed and register the complete set atomically. An unbound JSON-LD source cannot switch to XML by changing a response header.
+3. Use `intake` and `project` as above. Verify both grants, each source receipt, the visible variant, seller URL and observation time. Check the final delivered cost separately. A successful coverage summary alone does not establish the origin of a listing.
+
+The supported subset uses RSS 2.0, namespace `http://base.google.com/ns/1.0` and a single channel. Use `application/rss+xml`, `application/xml` or `text/xml`. Each item must include a unique `g:id`, exact `g:brand` and `g:mpn`, valid `g:gtin`, direct `g:link` or `link`, `g:price` with currency, `g:condition` (new, used or refurbished) and `g:availability` (in stock or out of stock). The reviewed binding supplies the exact model, form and product page. Report an unavailable item explicitly. Never replace the snapshot with a partial page. Bundles, multipacks and promotional prices need separate review.
+
+The seller must supply a channel `lastBuildDate` and attest that each item `pubDate` records the actual price observation. Use RFC 1123 GMT dates. An upload timestamp alone is insufficient. The worker rejects future observations, observations later than the build, and observations at least 30 minutes old. HTTP 304 does not change the original observation time. The optional single `g:shipping` group contains a destination `g:country` and a `g:price` in the same currency. Out of stock records zero units. In stock provides no unit count. Tax and delivery confirmation remain unknown, so this format alone cannot establish a delivered total or trigger a price alert that requires one. See [merchant tests](../tests/postgres/MerchantTests.cs).
 
 ## Supported Product List
 

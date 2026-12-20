@@ -37,7 +37,7 @@ public sealed partial class CatalogTests
         public WorkerProcess(string mode, string database, bool once = false, string? input = null,
             string? photo = null, string? directory = null, string? observer = null)
         {
-            var info = Command(input != null, mode is "stats" or "costs" or "payments" or "serve");
+            var info = Command(input != null, mode is "stats" or "costs" or "payments" or "coverage" or "serve");
             info.ArgumentList.Add(Executable(mode));
             info.ArgumentList.Add(mode);
             if (once) info.ArgumentList.Add("--once");
@@ -66,6 +66,9 @@ public sealed partial class CatalogTests
                 ? Path.Combine(root.FullName, "services", "intelligence", "bin", output.Parent.Name, output.Name, "Intelligence.dll")
                 : Path.Combine(root.FullName, "worker", "bin", output.Parent.Name, output.Name, "CatalogWorker.dll");
         }
+
+        public async Task<string?> ErrorLine() =>
+            await process.StandardError.ReadLineAsync(Cancel).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Cancel);
 
         public async Task<string> Output()
         {
