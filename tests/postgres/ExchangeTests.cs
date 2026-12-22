@@ -30,18 +30,19 @@ public sealed partial class CatalogTests
     private static string Instant(DateTimeOffset time) => $"'{time:O}'::timestamptz";
 
     [Theory]
-    [InlineData(-1, 2)]
-    [InlineData(0, 3)]
-    public async Task HistoricalRateUsesTheActualObservation(int ticks, int value)
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task OldQuotesStayAbsentOnBothSidesOfARateChange(int ticks)
     {
         var db = await fixture.CreateDatabase();
         await using var rights = await fixture.Connect(db, "test_rights");
         await using var writer = await fixture.Connect(db, "test_projection");
         await ChangeGrantAsync(rights, "demo", Original, Cancel);
-        var row = Seed.History.First(l => l.Quote.Destination == new Destination("DE", "FR", "EUR"));
+        var row = Seed.Listings.First(l => l.Quote.Destination == new Destination("DE", "FR", "EUR"));
         var observed = Boundary.AddTicks(ticks);
         var history = row with { Quote = row.Quote with { ObservedAt = observed } };
-        Assert.True(await PublishAsync(writer, Seed with { History = [history] }, Cancel));
+        await Denied("23514", () => PublishAsync(writer, Seed with { History = [history] }, Cancel));
+        Assert.True(await PublishAsync(writer, Seed, Cancel));
         await AllowRates(db);
         Assert.Equal("recorded", await Rate(writer, Instant(Boundary.AddHours(-1)), Instant(Boundary)));
         Assert.Equal("recorded", await Rate(writer, Instant(Boundary), Instant(Boundary.AddHours(1)), "3"));
@@ -49,9 +50,8 @@ public sealed partial class CatalogTests
         var snapshot = await new PostgresCatalog(reader).ReadAsync(
             new([row.Quote.VariantId], row.Quote.Destination, History: true, DisplayCurrency: "TRY"), Cancel);
         var view = new CatalogView(snapshot, new("en", "DE", "FR", "TRY") { SourceCurrency = "EUR" }, Now);
-        var actual = Assert.Single(view.Offers(row.Quote.VariantId, history: true));
-        Assert.Equal(observed, actual.Quote.ObservedAt);
-        Assert.Equal((decimal?)value, actual.Estimate?.Rate?.Multiplier);
+        Assert.Empty(snapshot.History);
+        Assert.Empty(view.Offers(row.Quote.VariantId, history: true));
     }
 
     [Fact]
@@ -96,14 +96,13 @@ public sealed partial class CatalogTests
         Assert.Equal("recorded", await Rate(writer, start, end));
         Assert.Equal("recorded", await Rate(writer, Instant(Boundary.AddMinutes(1)), end, "3"));
         var live = Assert.Single((await Read("offers", converted)).AsArray())!;
-        var past = Assert.Single((await Read("price-history", converted)).AsArray())!;
-        foreach (var item in new[] { live, past })
+        Assert.Empty((await Read("price-history", converted)).AsArray());
         {
-            Assert.True(JsonNode.DeepEquals(native["quote"], item["quote"]));
-            Assert.Equal(515m, (decimal)item["total"]!);
-            Assert.Equal("import", (string?)item["section"]);
-            Assert.False((bool)item["alertEligible"]!);
-            var proof = item["estimate"]!["rate"]!;
+            Assert.True(JsonNode.DeepEquals(native["quote"], live["quote"]));
+            Assert.Equal(515m, (decimal)live["total"]!);
+            Assert.Equal("import", (string?)live["section"]);
+            Assert.False((bool)live["alertEligible"]!);
+            var proof = live["estimate"]!["rate"]!;
             Assert.Equal("https://rates.example/day", (string?)proof["url"]);
             Assert.Equal("rates", (string?)proof["source"]);
             Assert.Equal(new string('a', 64), (string?)proof["digest"]);
@@ -113,7 +112,6 @@ public sealed partial class CatalogTests
         }
         Assert.Equal(1500m, (decimal)live["estimate"]!["price"]!);
         Assert.Equal(1545m, (decimal)live["estimate"]!["total"]!);
-        Assert.Equal(1030m, (decimal)past["estimate"]!["total"]!);
         Assert.Equal(Boundary.AddMinutes(1), (DateTimeOffset)live["estimate"]!["rate"]!["publishedAt"]!);
         foreach (var other in new[] { converted.Replace("FR", "US"), converted.Replace("DE", "GB"),
             converted.Replace("eur", "usd"), DestinationQuery.Replace("EUR", "TRY") })
@@ -127,9 +125,10 @@ public sealed partial class CatalogTests
         Assert.True(JsonNode.DeepEquals(original, await Read("offers", DestinationQuery)));
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM alerts.notice"));
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM ingestion.outbox"));
-        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
         await feeds.Grant("rates", 2, Usage.None);
-        var withdrawn = Assert.Single((await Read("price-history", converted)).AsArray())!;
+        Assert.Empty((await Read("price-history", converted)).AsArray());
+        var withdrawn = Assert.Single((await Read("offers", converted)).AsArray())!;
         Assert.Null(withdrawn["estimate"]!["rate"]);
         Assert.Equal(515m, (decimal)withdrawn["total"]!);
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.rate"));

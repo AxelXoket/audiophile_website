@@ -413,14 +413,10 @@ public sealed partial class CatalogTests
         await using var feeds = new RefreshDb(fixture,db);
         await feeds.Register("maker",true);
         await feeds.Import("maker",List(FeedTime,null));
-        await Execute(admin,"""
-            UPDATE projection.listing SET observed_at=observed_at-interval '2 hours' WHERE history;
-            UPDATE projection.listing SET observed_at=now()-interval '29 minutes' WHERE NOT history;
-            """);
+        await Execute(admin,"UPDATE projection.listing SET observed_at=now()-interval '29 minutes' WHERE NOT history");
         var count = (long)(await Scalar(admin,"SELECT count(*) FROM projection.listing WHERE NOT history"))!;
         Assert.True(count > 0);
-        Assert.True((long)(await Scalar(admin,"SELECT count(*) FROM projection.listing WHERE history"))! > 0);
-        Assert.Equal(true,await Scalar(admin,"SELECT bool_and(observed_at<now()-interval '1 hour') FROM projection.listing WHERE history"));
+        Assert.Equal(0L,await Scalar(admin,"SELECT count(*) FROM projection.listing WHERE history"));
         Assert.Equal(0,(long)(await Coverage(observer))["expiredOffers"]!);
         await Execute(admin,"UPDATE projection.listing SET observed_at=now()-interval '31 minutes' WHERE NOT history");
         Assert.Equal(count,(long)(await Coverage(observer))["expiredOffers"]!);

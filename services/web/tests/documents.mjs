@@ -66,7 +66,15 @@ for (const status of [401, 403, 404, 409, 429, 500, 502, 503, 504]) {
   });
 }
 
-const sections = { offers: "offers", "price-history": "prices", measurements: "measurements" };
+const sections = { offers: "offers", measurements: "measurements" };
+test("the product never requests or returns price history", async () => {
+  let calls = 0;
+  const result = await load("price-history", () => { calls++; return Response.json({}); });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.offers, []);
+  assert.equal(calls, 0);
+  assert.equal("prices" in result, false);
+});
 for (const [segment, key] of Object.entries(sections)) {
   for (const [fault, respond] of Object.entries({
     truncated: () => interruptedBody(new TypeError("Fixture")),

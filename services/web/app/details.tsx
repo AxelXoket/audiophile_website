@@ -24,16 +24,15 @@ async function readDetails(origin: string, url: URL, { lang, id }: { lang?: stri
     return { ok: true as const, rows: comparison.data!, back, remaining: displayTime(comparison) };
   }
   const context = { ...query, sourceCurrency: sources[0] };
-  const [detail, offers, prices, measurements] = await Promise.all([
+  const [detail, offers, measurements] = await Promise.all([
     client.product(query, id, signal),
-    optionalSection(client.prices(context, id, false, signal)),
-    optionalSection(client.prices(context, id, true, signal)),
+    optionalSection(client.prices(context, id, signal)),
     optionalSection(client.measurements(query, id, signal))
   ]);
   signal.throwIfAborted();
-  const remaining = displayTime(detail, offers, prices, measurements);
+  const remaining = displayTime(detail, offers, measurements);
   return { ok: true as const, rows: [detail.data!], back, remaining,
-    offers: offers?.data ?? null, prices: prices?.data ?? null, measurements: measurements?.data ?? null };
+    offers: offers?.data ?? null, measurements: measurements?.data ?? null };
 }
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
@@ -87,11 +86,10 @@ export default function Details({ params }: { params: { lang?: string; id?: stri
       </details> : null}
     </article>)}
     {page.offers !== undefined && <>
-      {([["Offers", page.offers], ["Price history", page.prices]] as const).map(([title, rows]) =>
-        <section key={title}>
-          <h2>{title}</h2>
-          {!rows ? <p role="status">{title} unavailable.</p> : !rows.length ? <p>No results.</p> :
-          rows.map(({ source, section, quote, total, estimate }, i) => <p key={i}>
+      <section>
+          <h2>Offers</h2>
+          {!page.offers ? <p role="status">Offers unavailable.</p> : !page.offers.length ? <p>No results.</p> :
+          page.offers.map(({ source, section, quote, total, estimate }, i) => <p key={i}>
             {quote.condition ?? "unknown"} {section} {quote.destination.market} / {quote.destination.shipTo} {quote.observedAt}{" "}
             {quote.price} {quote.destination.currency}{" "}
             {total === null ? "Delivery total unknown" : "Delivered total " + total + " " + quote.destination.currency}
@@ -101,7 +99,7 @@ export default function Details({ params }: { params: { lang?: string; id?: stri
               <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} {estimate.rate.publishedAt}</a>
             </> : " Conversion unavailable")}
           </p>)}
-        </section>)}
+      </section>
       <h2>Measurements</h2>
       {!page.measurements ? <p role="status">Measurements unavailable.</p> :
         !page.measurements.length ? <p>No results.</p> : page.measurements.map(({value, proofs}, i) => <p key={i}>

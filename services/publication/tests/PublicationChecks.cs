@@ -27,7 +27,7 @@ public static class PublicationChecks
             That(p.Apply(first with { Kind = "case" }, now) == Outcome.Conflict);
             That(p.Apply(next, now) == Outcome.Excluded);
             var view = p.Read(now);
-            That(view.PublicationVersion == 2 && view.History.Length == 1 && view.Listings.Single().Quote == first.Quote);
+            That(view.PublicationVersion == 2 && view.History.IsEmpty && view.Listings.Single().Quote == first.Quote);
             return Task.CompletedTask;
         });
         await Case("reject_invalid", () =>
@@ -70,11 +70,25 @@ public static class PublicationChecks
             return Task.CompletedTask;
         });
 
+        await Case("only_current_price", () =>
+        {
+            var p = Create();
+            var update = first with { Sequence = 2, Quote = first.Quote with { Price = 470, ObservedAt = now.AddSeconds(1) } };
+            That(p.Apply(first, now) == Outcome.Published);
+            That(p.Apply(update, now.AddSeconds(1)) == Outcome.Published);
+            That(p.Apply(first, now) == Outcome.Duplicate);
+            var same = first.Quote with { Price = 500.00m, ObservedAt = now.ToOffset(TimeSpan.FromHours(3)) };
+            That(p.Apply(first with { Quote = same }, now) == Outcome.Duplicate);
+            That(p.Apply(first with { Quote = first.Quote with { Price = 1 } }, now) == Outcome.Conflict);
+            var view = p.Read(now.AddSeconds(1));
+            That(p.RetainedRecords == 1 && view.History.IsEmpty && view.Listings.Single().Quote.Price == 470);
+            return Task.CompletedTask;
+        });
         await Case("revocation", () =>
         {
             var p = Create();
             That(p.Apply(first, now) == Outcome.Published);
-            That(p.Read(now).History.Length == 1);
+            That(p.Read(now).History.IsEmpty);
             That(p.RetainedRecords > 0);
             That(p.SetGrant("src", new(2, Usage.None, grant.ExpiresAt)));
             That(p.RetainedRecords == 0 && p.Read(now).PublicationVersion == 1);

@@ -160,7 +160,7 @@ public sealed partial class CatalogTests
             Assert.Equal(destination == fr ? 1 : 0, selected.Listings.Length);
             var history = await api.ReadAsync(new CatalogRead([Id], destination, true), Cancel);
             Assert.Empty(history.Listings);
-            Assert.Equal(destination == fr ? 1 : 0, history.History.Length);
+            Assert.Empty(history.History);
         }
         var photo = await api.ReadAsync(new CatalogRead([Id], null), Cancel);
         Assert.Empty(photo.Listings);

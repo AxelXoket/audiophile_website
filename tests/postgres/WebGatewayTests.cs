@@ -126,7 +126,7 @@ public class WebGatewayTests
     [InlineData("products", 1)]
     [InlineData("filters", 3)]
     [InlineData("products/demo/offers", 2)]
-    [InlineData("products/demo/price-history", 4)]
+    [InlineData("products/demo/price-history", 300)]
     public async Task DisplayWindowEndsAtTheFirstRelevantDeadline(string route, int seconds)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -159,6 +159,7 @@ public class WebGatewayTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = (await response.Content.ReadFromJsonAsync<JsonNode>(ct))!;
         Assert.Equal(start.AddSeconds(seconds), (DateTimeOffset?)body["displayUntil"]);
+        if (route.EndsWith("/price-history", StringComparison.Ordinal)) Assert.Empty(body["data"]!.AsArray());
         if (route == "products/demo")
         {
             clock.Now = start.AddSeconds(1);

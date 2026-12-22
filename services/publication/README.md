@@ -2,7 +2,15 @@
 
 [CatalogPublisher.Apply](CatalogPublisher.cs) processes the ordered sample feed with one writer. The checkpoint waits for a missing sequence number. If an observation already stored comes back with different content under the same sequence number, it returns a conflict. It excludes replays of sequence numbers previously rejected or removed after source rights were revoked.
 
-A conflicting offer for the same source, variant, market, destination, currency, and observation time removes the current offer and its history entry. Replays at that time are blocked until a newer observation arrives. Source accuracy requires separate evidence.
+A conflicting offer for the same source, variant, market, destination, currency, and observation time removes the current offer. Replays at that time are blocked until a newer observation arrives. Source accuracy requires separate evidence.
+
+## Current prices
+
+Migration [049](../../database/049_current_prices.sql) permanently removes stored price samples and historical listings from the active catalog. An accepted complete document replaces the previous document and current offers in one transaction. Each seller, variant, market, delivery country, currency and condition has its own price. A failed refresh cannot replace a valid price. Old observations cannot restore a previous offer. Only a timestamp and digest are needed for replay checks.
+
+Pause publishers during upgrade. Check for overlapping manual and feed quotes and resolve each conflict at the source. Use one publication path per offer. To switch paths, withdraw the former listing before activating the replacement. If the last curated input contained history, publish a new authorized revision with an empty History array and current rights before a full rebuild. Reusing the earlier revision with different content fails its fingerprint check.
+
+A database restore must apply this policy before serving requests. Backups and write-ahead logs have their own retention periods. Subscription payments, watch thresholds and reference exchange rates are separate from store prices.
 
 When rights change, the publisher removes records from older grant versions. Every new read checks expiry again. Previously returned copies keep the data they contained when read. The in-memory publisher supports one writer and has no persistent storage.
 
@@ -49,7 +57,7 @@ Changes to a source, field or hardware version withdraw affected entries. Natura
 
 The projection role records the direct multiplier, publication instant, exclusive validity end and SHA-256 document digest with `projection.record_rate`. A factor means display units per base unit. An exact replay returns `duplicate`. A different fact at the same instant returns `conflict` and leaves the original unchanged. There is no network rate provider configured. Do not infer a reciprocal rate, fill a market closure or extend an expired publication.
 
-A grant revision removes the pair and its series. Natural expiry hides the rates immediately. The expiry worker deletes stored observations within its shared batch limit. Rate changes leave native price samples intact. See [API behavior](../public-api/README.md#reference-prices) and [database tests](../../tests/postgres/ExchangeTests.cs).
+A grant revision removes the pair and its series. Natural expiry hides the rates immediately. The expiry worker deletes stored observations within its shared batch limit. Rate changes never modify current store prices. See [API behavior](../public-api/README.md#reference-prices) and [database tests](../../tests/postgres/ExchangeTests.cs).
 
 ## Rebuild a catalog
 
@@ -66,7 +74,7 @@ The function stages separate temporary tables. It locks the checkpoint, checks b
 | P1004 | Check input, quote and field records against authorized source data. |
 | P1005 | Verify current rights. Do not retry with an expired grant. |
 
-[Rebuild tests](../../tests/postgres/RebuildTests.cs) cover rollback, concurrent publication, two simultaneous repairs, expiring grants, read isolation and delivery destinations. A projection rebuild does not replace a backup. It cannot recover missing historical samples, lost timestamps for removed offers, erased evidence or lost decisions. Restore those sources from a verified backup and replay withdrawals and erasures before serving the result.
+[Rebuild tests](../../tests/postgres/RebuildTests.cs) cover rollback, concurrent publication, two simultaneous repairs, expiring grants, read isolation and delivery destinations. A projection rebuild does not replace a backup. It cannot recover lost timestamps for removed offers, erased evidence or lost decisions. Restore those sources from a verified backup and replay withdrawals and erasures before serving the result.
 
 ## Evidence and revisions
 

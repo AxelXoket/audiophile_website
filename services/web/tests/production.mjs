@@ -38,9 +38,9 @@ try {
   assert.equal((await api.browse({ ...context, q: "ananda" }, signal)).data[0].variant.id, id);
   assert.equal((await api.measurements(context, id, signal)).data.length, 0);
   assert.equal((await api.compare(context, ["s12-pro","he1000se"], signal)).data.length, 2);
-  assert.equal((await api.prices(context, id, true, signal)).data.length, 2);
+  assert.equal((await api.prices(context, id, signal)).data.length, 1);
   for (const shipTo of ["FR", "TR", "FR"]) {
-    const [offer] = (await api.prices({ ...context, shipTo }, id, false, signal)).data;
+    const [offer] = (await api.prices({ ...context, shipTo }, id, signal)).data;
     assert.equal(offer.total, shipTo === "FR" ? 515 : null);
   }
   passed("catalog routes, pagination and destinations");
@@ -255,6 +255,8 @@ try {
   stage = "same-plan account change";
   const other = await profile.newPage();
   await other.goto(origin + "/en");
+  // Target the tab that receives pointer input while both pages stay open.
+  await page.bringToFront();
   async function changed(cookie, expected, absent) {
     await session(cookie);
     await other.evaluate(() => {
@@ -334,9 +336,11 @@ try {
   await text("Likes 0");
   assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "unfinished reply");
   stage = "discussion guest view";
+  await other.bringToFront();
   await other.goto(origin + "/account");
   await other.getByRole("button", {name:"Sign out",exact:true}).click();
   await other.getByText("signed-out", {exact:true}).waitFor();
+  await page.bringToFront();
   await text("Anonymous");
   await text("Sound <b>stage</b>");
   await button("Replies (1)").click();
@@ -555,10 +559,19 @@ try {
   await other.evaluate(() => {
     window.accountSignals = 0;
     window.changes = new BroadcastChannel("account-change");
-    window.changes.onmessage = e => { if (e.data === "refresh") window.accountSignals++; };
+    window.changes.onmessage = e => {
+      if (e.data === "refresh") {
+        window.signalVisibility = document.visibilityState;
+        window.accountSignals++;
+      }
+    };
   });
   // Pause the first account read so a reload interrupts the redirect before confirmation.
   await page.addInitScript(() => {
+    window.stayedVisible = document.visibilityState === "visible";
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") window.stayedVisible = false;
+    });
     if (location.hash !== "#signed-in" || performance.getEntriesByType("navigation")[0]?.type === "reload") return;
     const send = window.fetch;
     window.fetch = (path, init) => {
@@ -584,6 +597,8 @@ try {
   await other.getByText("member", {exact:true}).waitFor({timeout:5000});
   assert.equal(new URL(page.url()).hash, "");
   assert.equal(await other.evaluate(() => window.accountSignals), 1);
+  assert.equal(await other.evaluate(() => window.signalVisibility), "visible");
+  assert.equal(await page.evaluate(() => window.stayedVisible), true);
   passed("Google sign-in survives an interrupted check and refreshes another visible page once");
   assert.equal(await page.evaluate(() => "turnstile" in window), false);
   assert.ok((await cookie()).expires > 0);

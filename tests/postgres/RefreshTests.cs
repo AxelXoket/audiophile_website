@@ -161,7 +161,7 @@ public sealed partial class CatalogTests
             row.GrantVersion, "headphone", model.Model, used.Quote), Now));
         Assert.Equal(2, builder.Read(Now).Listings.Length);
         var batch = Seed with { PublicationVersion = Seed.PublicationVersion + 1,
-            Listings = [fresh, used], History = [fresh, used] };
+            Listings = [fresh, used], History = [] };
         await using var writer = await fixture.Connect(db, "test_projection");
         Assert.True(await PublishAsync(writer, batch, Cancel));
         await using var feeds = new RefreshDb(fixture, db);
@@ -170,7 +170,7 @@ public sealed partial class CatalogTests
         Assert.True(await Rebuild(writer, await feeds.Read(), batch));
         var found = await feeds.Read();
         Assert.Equal(["new","used"], found.Listings.Select(l => l.Quote.Condition).Order());
-        Assert.Equal(["new","used"], found.History.Select(l => l.Quote.Condition).Order());
+        Assert.Empty(found.History);
     }
 
     private static async Task PublishConditions(RefreshDb feeds, bool forAccount = false)
@@ -215,7 +215,8 @@ public sealed partial class CatalogTests
         var db = await Published();
         await using var feeds = new RefreshDb(fixture, db);
         await PublishConditions(feeds);
-        Assert.Equal(2, (await feeds.Read()).History.Count(l => l.Source == "shop"));
+        Assert.Empty((await feeds.Read()).History);
+        Assert.Equal(2, (await feeds.Read()).Listings.Count(l => l.Source == "shop"));
     }
 
     [Fact]
@@ -247,9 +248,9 @@ public sealed partial class CatalogTests
                 Assert.Equal(price, (decimal)match["Price"]!);
                 Assert.Equal(price + 15, (decimal)match["Total"]!);
             }
-            foreach (var path in new[] { "/offers", "/price-history" })
+            Assert.Empty((await Get("/price-history")).AsArray());
             {
-                var quotes = (await Get(path)).AsArray().Select(o => o!["quote"]!).ToArray();
+                var quotes = (await Get("/offers")).AsArray().Select(o => o!["quote"]!).ToArray();
                 Assert.Equal(["new","used"], quotes.Select(q => (string)q["condition"]!).Order());
                 Assert.Equal("https://shop.example/used", (string?)quotes.Single(q =>
                     (string?)q["condition"] == "used")["url"]);
@@ -346,7 +347,7 @@ public sealed partial class CatalogTests
         var offer = Assert.Single((await Get(product + "/offers")).AsArray());
         Assert.Equal("https://shop.example/item", (string?)offer!["quote"]!["url"]);
         Assert.Equal("used", (string?)offer!["quote"]!["condition"]);
-        Assert.Single((await Get(product + "/price-history")).AsArray());
+        Assert.Empty((await Get(product + "/price-history")).AsArray());
         Assert.Single((await Get("products")).AsArray(), v => (string?)v!["variant"]!["id"] == Id);
         var match = await client.GetFromJsonAsync<JsonNode>("search" + query + "&q=Aurora", Cancel);
         Assert.Single(match!["data"]!.AsArray());
@@ -577,7 +578,8 @@ public sealed partial class CatalogTests
         await feeds.Import("shop", List(time.AddMinutes(1), 480));
         var current = await feeds.Read();
         Assert.Equal(480, current.Listings.Single().Quote.Price);
-        Assert.Equal(2, current.History.Length);
+        Assert.Empty(current.History);
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
         await Due(admin, "shop");
         var regression = List(time.AddMinutes(2), 1);
         Product(regression)["offers"]!["dateModified"] = Product(List(time))["offers"]!["dateModified"]!.DeepClone();

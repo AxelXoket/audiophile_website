@@ -108,7 +108,7 @@ public static class CatalogEndpoints
             var query = new CatalogRead(selection,
                 route is "products/{id}/measurements" ? null :
                     new Destination(context.Market, context.ShipTo, context.SourceCurrency ?? context.Currency),
-                route == "products/{id}/price-history",
+                false,
                 route is "products/{id}" or "products/{id}/measurements" or "comparisons", page, photos,
                 context.SourceCurrency == null ? null : context.Currency);
             var snapshot = await read(query, request.HttpContext.RequestAborted);
@@ -147,7 +147,7 @@ public static class CatalogEndpoints
             return route switch
             {
                 "products/{id}/offers" => Ok(view.Offers(id).ToArray()),
-                "products/{id}/price-history" => Ok(view.Offers(id, history: true).OrderBy(o => o.Quote.ObservedAt).ToArray()),
+                "products/{id}/price-history" => Ok(Array.Empty<Offer>()),
                 "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null).ToArray()),
                 _ => Ok(view.Product(variant, [], detail: true))
             };

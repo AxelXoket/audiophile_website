@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Catalog.Contracts;
 
 namespace Catalog.Publication;
@@ -7,11 +9,10 @@ public enum Outcome { Published, Excluded, Duplicate, Gap, Conflict }
 
 public sealed class CatalogPublisher
 {
-    private readonly Dictionary<long, Observation> processed = [];
+    private readonly Dictionary<long, (string Source, byte[] Digest)> processed = [];
     private long checkpoint;
     private readonly Dictionary<(string, string, Destination, string?), Listing> current = [];
     private readonly Dictionary<(string, string, Destination, string?), DateTimeOffset> conflicts = [];
-    private readonly List<Listing> history = [];
     private readonly Dictionary<string, Grant> grants = [];
     private long rightsVersion;
 
@@ -22,7 +23,7 @@ public sealed class CatalogPublisher
 
     private ImmutableDictionary<string, Variant> Variants { get; }
 
-    public int RetainedRecords => current.Count + history.Count + processed.Count;
+    public int RetainedRecords => current.Count;
 
     public bool SetGrant(string source, Grant grant)
     {
@@ -34,18 +35,32 @@ public sealed class CatalogPublisher
             processed.Remove(sequence);
         foreach (var key in current.Keys.Where(k => k.Item1 == source).ToArray())
             current.Remove(key);
-        history.RemoveAll(item => item.Source == source);
         foreach (var key in conflicts.Keys.Where(k => k.Item1 == source).ToArray())
             conflicts.Remove(key);
         rightsVersion++;
         return true;
     }
 
+    // Receipts distinguish retries without keeping the original price or payload.
+    private static byte[] Receipt(Observation row)
+    {
+        // Match record equality across equivalent decimal scales and UTC offsets.
+        static string? Amount(decimal? value) =>
+            value?.ToString("G29", System.Globalization.CultureInfo.InvariantCulture);
+        var q = row.Quote;
+        return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            row.Sequence, row.Source, row.GrantVersion, row.Kind, row.Model,
+            q.VariantId, q.Destination, Price = Amount(q.Price), Shipping = Amount(q.Shipping),
+            Tax = Amount(q.Tax), q.Stock, q.DeliveryConfirmed, q.ObservedAt.UtcTicks, q.Url, q.Condition
+        }));
+    }
+
     // The demo consumes one ordered stream. Gaps must be filled before advancing.
     public Outcome Apply(Observation row, DateTimeOffset now)
     {
         if (processed.TryGetValue(row.Sequence, out var prior))
-            return prior == row ? Outcome.Duplicate : Outcome.Conflict;
+            return prior.Digest.AsSpan().SequenceEqual(Receipt(row)) ? Outcome.Duplicate : Outcome.Conflict;
         if (row.Sequence <= checkpoint)
             return Outcome.Excluded;
         if (row.Sequence != checkpoint + 1L)
@@ -62,7 +77,7 @@ public sealed class CatalogPublisher
             !grant.Allows(row.GrantVersion, Usage.Display, now))
             return Outcome.Excluded;
 
-        processed.Add(row.Sequence, row);
+        processed.Add(row.Sequence, (row.Source, Receipt(row)));
         if (conflicts.TryGetValue(key, out var cutoff) && q.ObservedAt <= cutoff)
             return Outcome.Conflict;
         if (current.TryGetValue(key, out var last))
@@ -73,13 +88,10 @@ public sealed class CatalogPublisher
             {
                 conflicts[key] = q.ObservedAt;
                 current.Remove(key);
-                history.Remove(last);
                 return Outcome.Conflict;
             }
         }
         current[key] = listing;
-        if (grant.Allows(row.GrantVersion, Usage.History, now))
-            history.Add(listing);
         return Outcome.Published;
     }
 
@@ -88,6 +100,6 @@ public sealed class CatalogPublisher
         bool Visible(Listing item) => grants[item.Source].Allows(item.GrantVersion, Usage.Display, now);
         return new(checkpoint, rightsVersion,
             [.. Variants.Values.OrderBy(v => v.Id, StringComparer.Ordinal)], grants.ToImmutableDictionary(),
-            [.. current.Values.Where(Visible)], [.. history.Where(Visible)]);
+            [.. current.Values.Where(Visible)], []);
     }
 }

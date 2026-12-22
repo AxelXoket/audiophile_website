@@ -80,6 +80,7 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [046](../database/046_daily_coverage.sql) | [Daily source and media checks](#daily-coverage-and-continuous-intake) |
 | [047](../database/047_regional_routes.sql) | [Regional references and feed bindings](#regional-references) |
 | [048](../database/048_market_order.sql) | Extend the market order for directory matches and feeds with equal deadlines |
+| [049](../database/049_current_prices.sql) | [Keep only current prices](../services/publication/README.md#current-prices) |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 
@@ -137,7 +138,7 @@ Run `coverage` once to check availability. It returns 0 for a current snapshot w
 
 - The expected set starts with existing and newly registered feeds and directories. Keys are digests. Withdrawn sources stay missing even when collection deletes the feed. An operator can inspect `operations.refresh_state` under the migration role. Retire only a reviewed key from `operations.refresh_target` after decommissioning the source. No summary can discover sources deleted before migration 046.
 - `fresh`, `late`, `invalid`, `unchecked` and `missing` partition that set. Check age uses 24 elapsed hours. Public evidence retains its own expiration rules. Check `failing`, `blocked`, `overdue`, `invalidPending` and `missingReceipts` separately. An idle worker cannot certify freshness.
-- `publicVariants` includes curated variants. `verifiedVariants` counts corroborated feed variants. `turkeyOffers` counts distinct variants with current stock and delivered totals in TRY for the TR market and destination. `expiredOffers` counts current authorized rows aged out at 30 minutes, excluding price history. No summary certifies complete photo or video coverage. The [review list](../services/ingestion/README.md) is separate from active feeds.
+- `publicVariants` includes curated variants. `verifiedVariants` counts corroborated feed variants. `turkeyOffers` counts distinct variants with current stock and delivered totals in TRY for the TR market and destination. `expiredOffers` counts current authorized rows aged out at 30 minutes. No summary certifies complete photo or video coverage. The [review list](../services/ingestion/README.md) is separate from active feeds.
 
 ### Resource status documents
 
@@ -221,7 +222,7 @@ The worker refuses empty input, over 20,000 items, duplicate IDs, more than a 20
 
 ## Source Approval
 
-Verify access, storage, public display, search, and commercial use permissions separately. This connector requires all five. Price history and alerts need additional permissions. Record the grant, source root, and shipping terms. Assign the same root ID to mirrors from the same supplier. Each feed covers one brand, market, delivery country, and currency. Use separate endpoints and grants for different markets.
+Verify access, storage, public display, search, and commercial use permissions separately. This connector requires all five. Alerts need additional permission. A history grant never enables storage of past prices. Record the grant, source root, and shipping terms. Assign the same root ID to mirrors from the same supplier. Each feed covers one brand, market, delivery country, and currency. Use separate endpoints and grants for different markets.
 
 The following example is for a test database. The reserved `.example` address has no live feed. A valid document alone confers no rights. Register the grant before the source in an authorized migration session.
 
@@ -238,7 +239,7 @@ VALUES
 COMMIT;
 ```
 
-[Usage](../contracts/Catalog.cs) defines the flag values. The commercial-use permission applies regardless of revenue. With a history grant, verified price samples are retained for the source. Without a history grant, only the timestamp and digest of the latest price remain to prevent stale offers from returning. To reuse a source for a new organization or purpose, revoke the existing grant and register a higher version.
+[Usage](../contracts/Catalog.cs) defines the flag values. The commercial-use permission applies regardless of revenue. For a removed offer, only the latest observation time and digest remain to prevent stale offers from returning. To reuse a source for a new organization or purpose, revoke the existing grant and register a higher version.
 
 ### Regional references
 
@@ -318,7 +319,7 @@ Normal collection queues the next revision. A restored delivery can occupy the s
 
 The collector connects directly to the approved HTTPS address. The connector disables cookies and proxies. It rejects redirects, private network destinations, and query parameters. This version requires a public IPv4 address. Product timestamps come from the source's UTC observation. A 304 confirms the same content and preserves the price timestamp. Offers leave current results after 30 minutes. Evidence expires after two days without confirmation.
 
-The collector allows one download per source at a time. Downloads have a 15-second timeout and jobs have a 45-second lease. Another worker may take a job after the lease expires. The expired worker's result is rejected. For 429 and 503, the scheduler uses the longest delay from Retry-After, the source interval, and backoff. A gap in one source does not stall others. Publication, price samples, and queue acknowledgment use one transaction.
+The collector allows one download per source at a time. Downloads have a 15-second timeout and jobs have a 45-second lease. Another worker may take a job after the lease expires. The expired worker's result is rejected. For 429 and 503, the scheduler uses the longest delay from Retry-After, the source interval, and backoff. A gap in one source does not stall others. Publication, replacement of current prices and queue acknowledgment use one transaction.
 
 A grant version change removes the affected feed record, claims, queued document, and samples. Expired rights disappear immediately from reads. The next collection cycle performs physical cleanup. A 200 or 304 response with `Cache-Control: no-store` removes the feed record. Reactivation needs renewed approval.
 

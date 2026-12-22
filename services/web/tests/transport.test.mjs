@@ -68,19 +68,19 @@ test("only the requested product may supply the detail", async () => {
 test("reject a price for another destination under a valid envelope", async () => {
   const data = [{ expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1, total: 80, quote: { variantId: variant.id, deliveryConfirmed: true,
     price: 80, tax: 0, shipping: 0, destination: { market: "DE", shipTo: "FR", currency: "EUR" } } }];
-  await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
+  await assert.rejects(fixture({ data }).prices(context, variant.id, signal), { status: 502 });
 });
 
 test("a partial total cannot be shown as a delivered price", async () => {
   const data = [{ expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1, total: 80, quote: { variantId: variant.id, deliveryConfirmed: false,
     price: 80, tax: null, shipping: null, destination: { market: "DE", shipTo: "TR", currency: "EUR" } } }];
-  await assert.rejects(fixture({ data }).prices(context, variant.id, false, signal), { status: 502 });
+  await assert.rejects(fixture({ data }).prices(context, variant.id, signal), { status: 502 });
 });
 
 test("only complete totals match the quoted amounts", async () => {
   const quote = { variantId: variant.id, deliveryConfirmed: true,
     price: 77.1, tax: 1.1, shipping: 1.1, destination: { market: "DE", shipTo: "TR", currency: "EUR" } };
-  const prices = total => fixture({ data: [{ quote, total, expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1 }] }).prices(context, variant.id, false, signal);
+  const prices = total => fixture({ data: [{ quote, total, expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1 }] }).prices(context, variant.id, signal);
   const valid = prices(79.3);
   await assert.doesNotReject(valid);
   assert.equal((await valid).data[0].total, 79.3);
@@ -203,7 +203,7 @@ for (const condition of ["new", "used", "refurbished", "damaged", "unknown"]) {
     const quote = { variantId:variant.id, destination:{market:"DE",shipTo:"TR",currency:"EUR"},
       price:75,tax:0,shipping:0,deliveryConfirmed:true,condition,url };
     const offer = { source:"shop", grantVersion:1,expiresAt:"2026-12-19T10:02:00Z",quote,total:75 };
-    const page = await fixture({data:[offer]}).prices(context,variant.id,false,signal);
+    const page = await fixture({data:[offer]}).prices(context,variant.id,signal);
     assert.deepEqual(page.data[0].quote,quote);
   });
 }

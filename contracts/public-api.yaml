@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.13.0
+  version: 1.14.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -75,6 +75,8 @@ paths:
   /products/{id}/price-history:
     get:
       operationId: getPriceHistory
+      deprecated: true
+      description: Returns an empty offer list for an existing product. Use getOffers for current prices.
       parameters:
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'

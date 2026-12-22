@@ -35,15 +35,15 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
     public IEnumerable<Offer> Offers(string id, bool history = false)
     {
         var required = Usage.Display;
-        if (history) required |= Usage.History;
+        if (history) yield break;
         if (search) required |= Usage.Search;
-        IEnumerable<Listing> items = history ? snapshot.History :
+        var items =
             (byVariant ??= snapshot.Listings.ToLookup(x => x.Quote.VariantId, StringComparer.Ordinal))[id];
         foreach (var item in items)
         {
             var q = item.Quote;
             if (q.VariantId != id || q.Destination != requested || q.ObservedAt > now ||
-                !history && now - q.ObservedAt >= MaxAge ||
+                now - q.ObservedAt >= MaxAge ||
                 !snapshot.Grants.TryGetValue(item.Source, out var grant) ||
                 !grant.Allows(item.GrantVersion, required, now))
                 continue;
@@ -51,15 +51,15 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             bool local = context.Market == context.ShipTo;
             string section = local ? "local" : q.DeliveryConfirmed ? "import" : "other";
             decimal? total = q.DeliveryConfirmed ? q.Price + q.Shipping + q.Tax : null;
-            bool eligible = !history && context.SourceCurrency == null && total.HasValue && q.Stock > 0 &&
+            bool eligible = context.SourceCurrency == null && total.HasValue && q.Stock > 0 &&
                 grant.Allows(item.GrantVersion, Usage.Notify, now);
-            var estimate = Estimate(item, total, history ? q.ObservedAt : now);
+            var estimate = Estimate(item, total, now);
             LimitDisplay(grant.ExpiresAt);
-            if (!history) LimitDisplay(q.ObservedAt + MaxAge);
+            LimitDisplay(q.ObservedAt + MaxAge);
             if (estimate?.Rate is { } rate)
             {
                 LimitDisplay(rate.ExpiresAt);
-                if (!history) LimitDisplay(rate.ValidUntil);
+                LimitDisplay(rate.ValidUntil);
             }
             yield return new(item.Source, item.GrantVersion, grant.ExpiresAt, q, section, total, eligible)
                 { Estimate = estimate };

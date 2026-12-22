@@ -123,7 +123,7 @@ public sealed partial class CatalogTests : IClassFixture<DatabaseFixture>
         Assert.Null((await Fetch("search"))[0]!["lowestTotal"]);
         Assert.Empty((await Fetch(product + "/measurements")).AsArray());
         Assert.Equal(2, (await Fetch("comparisons")).AsArray().Count);
-        Assert.Equal(2, (await Fetch(product + "/price-history")).AsArray().Count);
+        Assert.Empty((await Fetch(product + "/price-history")).AsArray());
         foreach (var target in new[] { "TR", "FR", "FR", "TR" })
         {
             var offer = (await Fetch(product + "/offers", target))[0]!;
@@ -160,7 +160,7 @@ public sealed partial class CatalogTests : IClassFixture<DatabaseFixture>
         await using var data = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
         var catalog = new PostgresCatalog(data);
         Assert.False(await PublishAsync(writer, Seed, Cancel));
-        await Denied("P1003", () => PublishAsync(writer, Seed with { History = [] }, Cancel));
+        await Denied("P1003", () => PublishAsync(writer, Seed with { Listings = [] }, Cancel));
         await Denied("P1002", () => PublishAsync(writer, Seed with { PublicationVersion = 1 }, Cancel));
         await Denied("42501", () => Execute(writer, "UPDATE rights.source SET allowed=15"));
         var first = Seed.Listings[0];
@@ -281,8 +281,8 @@ public sealed partial class CatalogTests : IClassFixture<DatabaseFixture>
         await using var data = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
         var catalog = new PostgresCatalog(data);
         await ChangeGrantAsync(rights, "demo", Original with { Allowed = Usage.Display }, Cancel);
-        await Denied("P1005", () => PublishAsync(writer, Seed, Cancel));
-        Assert.True(await PublishAsync(writer, Seed with { History = [] }, Cancel));
+        await Denied("23514", () => PublishAsync(writer, Seed with { History = [Seed.Listings[0]] }, Cancel));
+        Assert.True(await PublishAsync(writer, Seed, Cancel));
         var published = await catalog.ReadAsync(Cancel);
         Assert.NotEmpty(published.Listings);
         Assert.Empty(published.History);

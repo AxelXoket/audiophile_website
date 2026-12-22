@@ -108,8 +108,8 @@ public sealed partial class CatalogTests
         await using var writer = await fixture.Connect(db, "test_projection");
         await StartFeeds(feeds, FeedTime);
         var original = await feeds.Read();
-        var originalPrices = await Scalar(admin, "SELECT jsonb_agg(p ORDER BY source,id,observed_at) FROM projection.price_sample p");
-        Assert.IsType<string>(originalPrices);
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
+        Assert.Empty(original.History);
         await Execute(admin, """
             DELETE FROM projection.listing;
             DELETE FROM projection.variant WHERE id='s12-pro';
@@ -153,10 +153,10 @@ public sealed partial class CatalogTests
         Assert.Equal(original.Variants.OrderBy(v => v.Id), restored.Variants.OrderBy(v => v.Id));
         Assert.Equal(original.Listings.OrderBy(l => l.Quote.VariantId), restored.Listings.OrderBy(l => l.Quote.VariantId));
         Assert.Equal(original.History.OrderBy(l => l.Quote.VariantId), restored.History.OrderBy(l => l.Quote.VariantId));
-        Assert.Equal(originalPrices, await Scalar(admin, "SELECT jsonb_agg(p ORDER BY source,id,observed_at) FROM projection.price_sample p"));
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
         var result = await client.GetFromJsonAsync<JsonNode>(product + query, Cancel);
         Assert.Equal(515, (decimal)result!["data"]!["lowestTotal"]!);
-        Assert.Single((await client.GetFromJsonAsync<JsonNode>(product + "/price-history" + query, Cancel))!["data"]!.AsArray());
+        Assert.Empty((await client.GetFromJsonAsync<JsonNode>(product + "/price-history" + query, Cancel))!["data"]!.AsArray());
         var other = query.Replace("shipTo=FR", "shipTo=DE", StringComparison.Ordinal);
         Assert.Empty((await client.GetFromJsonAsync<JsonNode>(product + "/offers" + other, Cancel))!["data"]!.AsArray());
         Assert.Empty((await client.GetFromJsonAsync<JsonNode>(product + "/price-history" + other, Cancel))!["data"]!.AsArray());
@@ -199,7 +199,7 @@ public sealed partial class CatalogTests
         await Denied("P1004", () => Rebuild(writer, before, Seed));
         Assert.Equal(before.PublicationVersion, (await feeds.Read()).PublicationVersion);
         Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM projection.claim"));
-        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM projection.price_sample"));
     }
 
     [Theory]
@@ -336,7 +336,8 @@ public sealed partial class CatalogTests
             original: null, liveOnly: true, Cancel));
         var result = await feeds.Read();
         Assert.Equal("shop", Assert.Single(result.Listings).Source);
-        Assert.Equal("shop", Assert.Single(result.History).Source);
+        Assert.Empty(result.History);
+        Assert.Contains(result.Listings, row => row.Source == "shop");
         Assert.Contains(result.Variants, v => v.Id == Unit.Id);
     }
 

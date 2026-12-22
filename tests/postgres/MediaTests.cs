@@ -49,7 +49,7 @@ public sealed partial class CatalogTests
         };
         var snapshot = await catalog.ReadAsync(request, Cancel);
         var offers = snapshot.Listings.Concat(snapshot.History).ToArray();
-        if (route is "empty" or "media" or "destination") Assert.Empty(offers);
+        if (route is "empty" or "media" or "destination" or "history") Assert.Empty(offers);
         else Assert.NotEmpty(offers);
         if (route == "compare") Assert.Equal(2, offers.Length);
         if (route == "empty") Assert.Empty(snapshot.Variants);
@@ -74,9 +74,18 @@ public sealed partial class CatalogTests
         var api = new PostgresCatalog(feeds.Reader);
         var query = new CatalogRead([Id], new("DE", "FR", "EUR"), History: history);
         var page = await api.ReadAsync(query, Cancel);
-        var offer = Assert.Single(history ? page.History : page.Listings);
-        Assert.Equal("shop", offer.Source);
-        Assert.Equal(offer.Source, Assert.Single(page.Grants.Keys));
+        Assert.Empty(page.History);
+        if (history)
+        {
+            Assert.Empty(page.Listings);
+            Assert.Empty(page.Grants);
+        }
+        else
+        {
+            var offer = Assert.Single(page.Listings);
+            Assert.Equal("shop", offer.Source);
+            Assert.Equal(offer.Source, Assert.Single(page.Grants.Keys));
+        }
         await feeds.Grant("maker", 2, Usage.None);
         var withdrawn = await api.ReadAsync(query, Cancel);
         Assert.Empty(withdrawn.Variants);

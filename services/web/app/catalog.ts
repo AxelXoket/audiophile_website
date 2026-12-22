@@ -325,8 +325,8 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       }
       return page;
     },
-    async prices(context: Context, id: string, history: boolean, signal: AbortSignal) {
-      const path = history ? "/products/{id}/price-history" : "/products/{id}/offers";
+    async prices(context: Context, id: string, signal: AbortSignal) {
+      const path = "/products/{id}/offers";
       const query = { ...base(context), sourceCurrency: context.sourceCurrency === context.currency ? undefined : context.sourceCurrency };
       const page = await result(client.GET(path, { ...options(signal),
         params: { query, path: { id: productId(id) } } }), query, signal);
@@ -343,20 +343,20 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
           validDate(offer.expiresAt) && millisecondsLeft(offer.expiresAt, page.displayUntil) >= 0);
         check(amount(quote.price) && (quote.shipping === null || amount(quote.shipping)) &&
           (quote.tax === null || amount(quote.tax)) && typeof quote.deliveryConfirmed === "boolean");
-        if (offer.alertEligible) check(!history && !query.sourceCurrency && quote.stock != null && quote.stock > 0 && offer.total !== null);
+        if (offer.alertEligible) check(!query.sourceCurrency && quote.stock != null && quote.stock > 0 && offer.total !== null);
         if (offer.estimate != null) {
           const { rate, currency, price, total } = offer.estimate;
           check(query.sourceCurrency && currency === query.currency && offer.alertEligible === false);
           if (rate === null) check(price === null && total === null);
           else {
-            const at = history ? quote.observedAt : page.asOf;
+            const at = page.asOf;
             check(rate?.fromCurrency === query.sourceCurrency && rate.toCurrency === currency &&
               rate.source && Number.isSafeInteger(rate.grantVersion) && rate.grantVersion > 0 &&
               Number.isInteger(rate.digits) && rate.digits >= 0 && rate.digits <= 4 &&
               /^[a-f0-9]{64}$/.test(rate.digest) && [at,rate.publishedAt,rate.validUntil,rate.expiresAt].every(validDate) &&
               millisecondsLeft(at, rate.publishedAt) >= 0 && Date.parse(at) < Date.parse(rate.validUntil) &&
               millisecondsLeft(rate.expiresAt, page.displayUntil) >= 0 &&
-              (history || millisecondsLeft(rate.validUntil, page.displayUntil) >= 0) && secureLink(rate.url) &&
+              millisecondsLeft(rate.validUntil, page.displayUntil) >= 0 && secureLink(rate.url) &&
               amount(rate.multiplier) && rate.multiplier > 0 && rate.multiplier <= 1000000 && amount(price) &&
               (offer.total === null ? total === null : amount(total)));
           }
