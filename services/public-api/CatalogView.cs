@@ -148,11 +148,9 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         var lowest = Offers(variant.Id).Where(o => o.Quote.Stock > 0 && o.Total != null)
             .MinBy(o => o.Total);
         var total = lowest?.Total;
-        var photo = photos?.GetValueOrDefault(variant.Id)?.Select(snapshot, variant, now, search);
+        var (photo, angles) = PhotoSelection.For(photos?.GetValueOrDefault(variant.Id),
+            snapshot, variant, now, search, detail);
         var info = photo?.CanFrame(snapshot, now) == true ? photo.Info with { Mask = photo.Mask } : photo?.Info;
-        ProductPhoto[] angles = detail && photo != null
-            ? photos![variant.Id].Authorized(snapshot, variant, now, false).Where(p => p.DetailOnly).Take(8).ToArray()
-            : [];
         foreach (var angle in angles) LimitDisplay(snapshot.Grants[angle.GrantKey].ExpiresAt);
         if (photo != null) LimitDisplay(snapshot.Grants[photo.GrantKey].ExpiresAt);
         var text = search || snapshot.Window != null ? [] : snapshot.Editorial.Where(t =>

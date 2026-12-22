@@ -18,6 +18,8 @@ The Audiophile Catalog verifies headphone listings against manufacturer and inde
 
 ## Architecture
 
+Start with the [product scope](docs/product.md), [brand guide](BRAND.md), [screen specification](DESIGN.md) and [design references](docs/design/references.md). Follow [request and service boundaries](docs/architecture.md), the [database design](ddd.md) and [content permissions](docs/content.md) before changing a route or source.
+
 ```text
 Approved product lists -> Collection and validation -> PostgreSQL publication -> Public catalog API
 Headphone directories -> Private review list

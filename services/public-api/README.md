@@ -4,6 +4,10 @@ Pass the language, seller market, shipping destination, and currency separately 
 
 Each successful JSON response includes `asOf` and `displayUntil`. Stop displaying the result at the earlier of a withdrawal and this exclusive deadline. It covers the page window, photo grants, supporting evidence and current quote freshness. A deadline does not guarantee that a grant will remain active.
 
+## Photo delivery
+
+A JPEG URL accepts no query or exactly `?purpose=frame`. Any extra pair, unknown purpose or repeated parameter produces a bad request. The [delivery policy](../../docs/architecture.md) covers the different permissions, busy response and removal behavior.
+
 ## Reference prices
 
 On offers, add `sourceCurrency=EUR` to `lang=en&market=DE&shipTo=FR&currency=TRY` to see EUR quotes with an informational TRY estimate. Without a distinct source currency the response retains its original shape. An estimate never changes the seller's quote, total, delivery section or stock. Converted results cannot trigger price alerts or change catalog ordering.

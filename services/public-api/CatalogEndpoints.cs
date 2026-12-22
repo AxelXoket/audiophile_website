@@ -32,95 +32,33 @@ public static class CatalogEndpoints
             await Results.Problem(statusCode: http.Response.StatusCode).ExecuteAsync(http);
         });
 
-        // Hold one slot through the last response write, including slow downloads.
-        var downloads = new SemaphoreSlim(4);
-        app.Lifetime.ApplicationStopped.Register(downloads.Dispose);
-        app.MapGet("/media/products/{id}/{hash}.jpg", ServePhoto);
-
-        async Task ServePhoto(string id, string hash, HttpContext http)
-        {
-            // Return the same busy response for every key before looking up an original.
-            if (!downloads.Wait(0))
-            {
-                http.Response.StatusCode = 503;
-                return;
-            }
-            try
-            {
-                var photos = currentPhotos();
-                var choices = photos?.GetValueOrDefault(id);
-                var photo = choices?.Originals().Select(p => p.Sha256 == hash ? p : p.Presentation)
-                    .FirstOrDefault(p => p?.Sha256 == hash);
-                if (photo is null)
-                {
-                    http.Response.StatusCode = 404;
-                    return;
-                }
-                var frame = http.Request.QueryString.Value == "?purpose=frame";
-                var query = new CatalogRead([id], null, Photos: photos);
-                async Task<bool> Allowed()
-                {
-                    var snapshot = await read(query, http.RequestAborted);
-                    var now = clock.GetUtcNow();
-                    if (!snapshot.Variants.Contains(photo.Variant)) return false;
-                    if (photo.DetailOnly)
-                        return !frame && choices!.Select(snapshot, photo.Variant, now, false) != null &&
-                            choices.Authorized(snapshot, photo.Variant, now, false)
-                                .Where(p => p.DetailOnly).Take(8).Any(p => ReferenceEquals(p, photo));
-                    return (!frame || photo.CanFrame(snapshot, now)) &&
-                        (ReferenceEquals(photo, choices!.Select(snapshot, photo.Variant, now, false)) ||
-                         ReferenceEquals(photo, choices.Select(snapshot, photo.Variant, now, true)));
-                }
-
-                if (!await Allowed())
-                {
-                    http.Response.StatusCode = 404;
-                    return;
-                }
-                var bytes = await photo.ReadAsync(http.RequestAborted);
-                if (bytes.IsEmpty || !await Allowed() ||
-                    (frame || photo.DetailOnly || photo.Info.Processing != null) && !ReferenceEquals(choices, currentPhotos()?.GetValueOrDefault(id)))
-                {
-                    http.Response.StatusCode = 404;
-                    return;
-                }
-                http.Response.Headers.Link = $"<{photo.Info.License}>; rel=\"license\", <{photo.Info.Source}>; rel=\"describedby\"";
-                await Results.Bytes(bytes, "image/jpeg").ExecuteAsync(http);
-            }
-            finally { downloads.Release(); }
-        }
+        app.MapPhotos(read, clock, currentPhotos);
 
         var api = app.MapGroup("/api/v1");
-        foreach (string route in new[] { "products", "search", "filters", "products/{id}",
-            "products/{id}/offers", "products/{id}/price-history", "products/{id}/measurements" })
-            api.MapGet("/" + route, (HttpRequest request) => Handle(request, route));
-        api.MapPost("/comparisons", (HttpRequest request) => Handle(request, "comparisons"));
+        void Get(string path, CatalogOperation operation) =>
+            api.MapGet(path, (HttpRequest request) => Handle(request, operation));
+        Get("/products", CatalogOperation.List);
+        Get("/search", CatalogOperation.Search);
+        Get("/filters", CatalogOperation.Filters);
+        Get("/products/{id}", CatalogOperation.Product);
+        Get("/products/{id}/offers", CatalogOperation.Offers);
+        Get("/products/{id}/price-history", CatalogOperation.History);
+        Get("/products/{id}/measurements", CatalogOperation.Measurements);
+        api.MapPost("/comparisons", (HttpRequest request) => Handle(request, CatalogOperation.Compare));
 
-        async Task<IResult> Handle(HttpRequest request, string route)
+        async Task<IResult> Handle(HttpRequest request, CatalogOperation operation)
         {
-            bool browse = route is "products" or "search" or "filters";
-            var context = CatalogQuery.Parse(request.Query, browse, route == "search",
-                route is "products/{id}/offers" or "products/{id}/price-history");
-            var page = browse ? BrowseRequest.Parse(context, request.Query, route == "filters") : null;
-            string[]? ids = route == "comparisons" ? await ComparisonBody.ReadIds(request) : null;
-            var selection = browse ? null : ids ?? [(string)request.RouteValues["id"]!];
-            var photos = route is "products" or "search" or "products/{id}" or "comparisons" ? currentPhotos() : null;
-            var query = new CatalogRead(selection,
-                route is "products/{id}/measurements" ? null :
-                    new Destination(context.Market, context.ShipTo, context.SourceCurrency ?? context.Currency),
-                false,
-                route is "products/{id}" or "products/{id}/measurements" or "comparisons", page, photos,
-                context.SourceCurrency == null ? null : context.Currency);
+            var (context, query) = await CatalogRequest.Parse(request, operation, currentPhotos);
             var snapshot = await read(query, request.HttpContext.RequestAborted);
             var now = clock.GetUtcNow();
-            var view = new CatalogView(snapshot, context, now, route == "search", photos);
+            var view = new CatalogView(snapshot, context, now, operation == CatalogOperation.Search, query.Photos);
             IResult Ok(object data, string? nextCursor = null) => Results.Ok(new
             {
                 synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now,
                 displayUntil = view.DisplayUntil, data, nextCursor
             });
 
-            if (page != null)
+            if (query.Browse is { } page)
             {
                 if (page.After is { } anchor && (anchor.Publication != snapshot.PublicationVersion ||
                     anchor.Rights != snapshot.RightsVersion || anchor.Until <= now))
@@ -134,22 +72,24 @@ public static class CatalogEndpoints
             }
 
             var variants = snapshot.Variants.ToDictionary(v => v.Id);
-            if (ids is not null)
+            if (operation == CatalogOperation.Compare)
             {
+                var ids = query.Ids!;
                 if (!ids.All(variants.ContainsKey)) return Results.Problem(statusCode: 404);
                 var selected = ids.Select(id => variants[id]).ToArray();
                 return Ok(selected.Select(v => view.Product(v, selected)).ToArray());
             }
 
-            var id = (string)request.RouteValues["id"]!;
+            var id = query.Ids!.Single();
             if (!variants.TryGetValue(id, out var variant))
                 return Results.Problem(statusCode: 404);
-            return route switch
+            return operation switch
             {
-                "products/{id}/offers" => Ok(view.Offers(id).ToArray()),
-                "products/{id}/price-history" => Ok(Array.Empty<Offer>()),
-                "products/{id}/measurements" => Ok(view.Fields(variant).Where(f => f.Value.Curve != null).ToArray()),
-                _ => Ok(view.Product(variant, [], detail: true))
+                CatalogOperation.Offers => Ok(view.Offers(id).ToArray()),
+                CatalogOperation.History => Ok(Array.Empty<Offer>()),
+                CatalogOperation.Measurements => Ok(view.Fields(variant).Where(f => f.Value.Curve != null).ToArray()),
+                CatalogOperation.Product => Ok(view.Product(variant, [], detail: true)),
+                _ => throw new InvalidOperationException("Unexpected detail operation.")
             };
         }
     }

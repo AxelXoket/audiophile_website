@@ -29,6 +29,10 @@ public class WebGatewayTests
     [InlineData("private-query")]
     [InlineData("private-body")]
     [InlineData("invalid-selection")]
+    [InlineData("photo-frame")]
+    [InlineData("photo-extra")]
+    [InlineData("photo-duplicate")]
+    [InlineData("photo-sort")]
     [InlineData("photo-404")]
     [InlineData("photo-503")]
     [InlineData("redirect")]
@@ -60,6 +64,7 @@ public class WebGatewayTests
                 "style" => Results.Content("/* fixture */", "text/css"),
                 "style-media" => Results.Content("not CSS", "text/javascript"),
                 "style-redirect" => Results.Redirect("/assets/other.css"),
+                "photo-frame" when context.Request.QueryString.Value == "?purpose=frame" => Results.Problem(statusCode: 404),
                 "photo-404" => Results.Problem(statusCode: 404),
                 "photo-503" => Results.Problem(statusCode: 503),
                 "redirect" => Results.Redirect("/unexpected"),
@@ -87,7 +92,11 @@ public class WebGatewayTests
             "cover" or "cover-wrong" => "/assets/hero-A_123456.png",
             "unknown-font" => "/assets/other-2_test55.ttf",
             "private-query" => "/tr/catalog?email=fixture&token=private",
-            "photo-404" or "photo-503" => "/media/products/fixture/" + new string('a', 64) + ".jpg",
+            _ when scenario.StartsWith("photo-", StringComparison.Ordinal) =>
+                "/media/products/fixture/" + new string('a', 64) + ".jpg" + (scenario switch {
+                    "photo-frame" => "?purpose=frame", "photo-extra" => "?purpose=frame&lang=tr",
+                    "photo-duplicate" => "?purpose=frame&purpose=frame", "photo-sort" => "?sort=name", _ => ""
+                }),
             "missing" => "/api/v1/unknown",
             _ => "/api/v1/products"
         };
@@ -97,12 +106,12 @@ public class WebGatewayTests
             _ => await client.GetAsync(path, ct)
         };
         var expected = scenario switch {
-            "private-query" => 400, "private-body" or "invalid-selection" => 422,
-            "missing" or "unknown-font" or "style-map" or "photo-404" => 404, "photo-503" => 503,
+            "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
+            "missing" or "unknown-font" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
             "cover-wrong" or "typeface-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));

@@ -4,6 +4,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <ProjectReference Include="../../contracts/Catalog.Contracts.csproj" />
+    <Compile Include="../http/PhotoRequest.cs" Link="PhotoRequest.cs" />
     <Compile Include="../http/ApiResponses.cs" Link="ApiResponses.cs" />
     <Compile Include="../http/ComparisonBody.cs" Link="ComparisonBody.cs" />
     <Compile Include="../http/ApiMetrics.cs" Link="ApiMetrics.cs" />

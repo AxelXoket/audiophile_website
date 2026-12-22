@@ -1,0 +1,60 @@
+# The Audiophile Catalog | Brand
+
+## 1. Name and promise
+
+The Audiophile Catalog is an independent guide to headphones. A listener should be able to identify the exact model, compare the evidence and trace a claim to its source. A source may sell headphones. This catalog does not take orders, process headphone purchases or represent a retailer.
+
+Use the English name unchanged in both languages. Use “Katalog” in Turkish navigation and “Catalog” in English. A paid research feature is separate from editorial coverage. Never turn its availability into an endorsement.
+
+## 2. Color roles and contrast
+
+The [catalog stylesheet](services/web/app/atelier.module.css) scopes tokens to the site so embedded account screens keep their own styles. The second value in each cell is the contrast against that theme's paper.
+
+| Role | Token | Day | Night | Use |
+| --- | --- | --- | --- | --- |
+| Paper | `--base` | #fbfbfa | #0e0e10 | Page |
+| Ink | `--ink` | #191a1c · 16.82:1 | #fafafa · 18.48:1 | Model and specifications |
+| Action | `--brass` | #82542d · 6.23:1 | #edc5a0 · 12.03:1 | Selected action and source |
+| Accent | `--wave-hi` | #236786 · 6.04:1 | #b5edff · 15.17:1 | Signal highlight |
+| Danger | Reserved | #a12c32 · 6.94:1 | #ffaca5 · 10.74:1 | Destructive action plus explicit text |
+| Secondary | `--sub` | #606164 · 5.98:1 | #b8b8bf · 9.78:1 | Units and credits |
+| Focus | `--focus` | #196387 · 6.39:1 | #90d3fa · 11.83:1 | Keyboard outline |
+
+Danger is a proposed role. Introduce a token when a destructive catalog action ships. Cards use `--ground` (#fff or #19191c). Keep reflections outside text. Do not rely on color for selection or stock. Check the actual surface for each new pairing. The figures above cover flat colors only. Use [WCAG contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and at least 4.5:1 for ordinary text. Recheck overlays separately.
+
+## 3. Type
+
+Load the local variable fonts. Use Space Grotesk for the name and model hierarchy and IBM Plex Sans for reading. Preserve Turkish case, punctuation in model codes and the difference between Ω, dB/mW and dB/V.
+
+| Level | Desktop scale | Rule |
+| --- | --- | --- |
+| Wordmark | 18 to 25 px, weight 550 | Keep the name legible |
+| Display | 54 to 82 px, weight 440 | One page heading |
+| Detail heading | 28 to 36 px | Wrap long names |
+| Model | 20 to 28 px, weight 515 | Keep suffix and generation |
+| Reading | 14 px, line height 1.48 | Allow zoom and text reflow |
+
+Use local fallbacks while loading. Check İ, ı, Ş, Ğ, Ü, 32 Ω and ATH-CKS30TW+ in the same card.
+
+## 4. Shape, space and light
+
+Use an 8 px corner for product surfaces. Work in 4, 8, 12, 16, 24 and 32 px intervals. Keep the product plane consistent between cards. Light belongs at the edge, with a quiet neutral center. Use `--shade` (#21170c12 or #0003) for separation. Avoid a new shadow on every text group. Align the name, key fact and action across a row even if a photo is missing.
+
+## 5. Voice
+
+State what was observed, its scope and what the listener can do next. Keep interface instructions to twelve words or fewer. Use a visible credit directly beneath the item.
+
+| We say | We never say | Reason |
+| --- | --- | --- |
+| View at the store | Buy from us | The store handles the order |
+| Stock unconfirmed | In stock | A listing alone proves no stock |
+| Source did not specify impedance | 0 Ω | Missing and measured zero differ |
+| Edited image · View source | Native Full HD | Processing cannot add original detail |
+| Choose a model to replace | Selection failed | A sixth selection needs a decision |
+| No matching models · Clear filters | Nothing here | Preserve the query and offer a way out |
+
+## 6. Wordmark
+
+Use the text **The Audiophile Catalog** with an accessible home link. Reserve the width before fonts load. No manufacturer logo or claim of affiliation belongs in the mark. An animated listener and the landing page remain separate design decisions. This document approves neither a likeness nor branded artwork.
+
+Continue with the [screen specification](DESIGN.md).

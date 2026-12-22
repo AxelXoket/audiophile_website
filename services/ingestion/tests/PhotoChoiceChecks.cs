@@ -217,6 +217,9 @@ public static class PhotoChoiceChecks
             return Task.CompletedTask;
         }));
         await Case("photo_album_per_file_rights", () => WithFiles(Album));
+        foreach (var scenario in new[] { "revoke_angle", "revoke_frame", "ninth", "missing_cover",
+            "duplicate", "extra", "unsupported", "catalog_filter" })
+            await Case("photo_scope_" + scenario, () => WithFiles(root => Scope(root, scenario)));
         foreach (var error in new[] { "permission", "digest", "range", "empty", "upscale", "secondary" })
             await Case("photo_mask_" + error, () =>
             {
@@ -332,6 +335,86 @@ public static class PhotoChoiceChecks
     {
         Mask = new(High.Sha256, [[40,20,1000,20,1000,1900,40,1900]])
     };
+
+    private static async Task Scope(string root, string scenario)
+    {
+        var other = Low with { DetailOnly = true, Source = "https://example.test/other" };
+        var library = new PhotoLibrary(root, Reviewed(other, Hero()));
+        var cover = library.Current[Device.Id];
+        var second = cover.Originals().Single(p => p.DetailOnly);
+        var use = ProductPhoto.Required;
+        var snapshot = Allow((High, use | Usage.EditMedia), (other, use));
+        var index = new Dictionary<string, ProductPhoto> { [Device.Id] = cover };
+        if (scenario == "ninth")
+        {
+            // Exercise the HTTP boundary without relying on the import limit.
+            var angles = Enumerable.Range(1, 9).Select(i =>
+            {
+                var hash = Digest([(byte)i]);
+                return second with { Sha256 = hash, Info = second.Info with
+                {
+                    Original = new(hash, Low.Width, Low.Height),
+                    Url = $"/media/products/{Device.Id}/{hash}.jpg"
+                } };
+            }).ToArray();
+            foreach (var angle in angles)
+                snapshot = snapshot with { Grants = snapshot.Grants.SetItem(angle.GrantKey,
+                    new Grant(angle.GrantVersion, use, Now.AddMinutes(2))) };
+            index[Device.Id] = cover with { Alternatives = angles };
+        }
+        int reads = 0;
+        await using var app = DemoServer.Build(0);
+        app.MapCatalog((_, _) => { reads++; return Task.FromResult(snapshot); }, new Clock(), () => index);
+        await app.StartAsync();
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        var frame = cover.Info.Url + "?purpose=frame";
+        async Task Denied(string address, int status)
+        {
+            using var response = await client.GetAsync(address);
+            That((int)response.StatusCode == status && !response.Headers.Contains("Link"));
+            That(response.Content.Headers.ContentType?.MediaType == "application/problem+json");
+            That((int)JsonNode.Parse(await response.Content.ReadAsByteArrayAsync())!["status"]! == status);
+        }
+        async Task<JsonNode> Detail() => JsonNode.Parse(await client.GetStringAsync(
+            "products/s12-pro?lang=en&market=DE&shipTo=FR&currency=EUR"))!["data"]!;
+        if (scenario == "ninth")
+        {
+            var angles = index[Device.Id].Alternatives;
+            That((await Detail())["gallery"]!.AsArray().Count == 8);
+            That((await client.GetByteArrayAsync(angles[7].Info.Url)).SequenceEqual(Small));
+            await Denied(angles[8].Info.Url, 404);
+        }
+        else if (scenario is "revoke_frame" or "revoke_angle" or "missing_cover")
+        {
+            That((await client.GetByteArrayAsync(frame)).SequenceEqual(Large));
+            That((await client.GetByteArrayAsync(second.Info.Url)).SequenceEqual(Small));
+            snapshot = scenario switch
+            {
+                "revoke_frame" => Allow((High, use), (other, use)),
+                "revoke_angle" => Allow((High, use | Usage.EditMedia)),
+                _ => Allow((other, use))
+            };
+            var row = await Detail();
+            That((row["photo"]?["mask"] != null) == (scenario == "revoke_angle"));
+            That((row["gallery"] != null) == (scenario == "revoke_frame"));
+            if (scenario == "revoke_frame") That((await client.GetByteArrayAsync(second.Info.Url)).SequenceEqual(Small));
+            else await Denied(second.Info.Url, 404);
+            if (scenario == "revoke_angle") That((await client.GetByteArrayAsync(frame)).SequenceEqual(Large));
+            else await Denied(frame, 404);
+        }
+        else
+        {
+            var query = scenario switch {
+                "duplicate" => "?purpose=frame&purpose=frame", "extra" => "?purpose=frame&lang=tr",
+                "unsupported" => "?purpose=thumbnail", _ => "?sort=name"
+            };
+            await Denied(cover.Info.Url + query, 400);
+            That(reads == 0);
+            That((await client.GetByteArrayAsync(cover.Info.Url)).SequenceEqual(Large));
+            That((await client.GetByteArrayAsync(frame)).SequenceEqual(Large));
+        }
+        await app.StopAsync();
+    }
 
     private static async Task Album(string root)
     {

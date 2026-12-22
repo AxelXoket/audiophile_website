@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.15.0
+  version: 1.16.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -171,6 +171,10 @@ paths:
       description: Fetch the selected original or reviewed presentation using the catalog photo URL. Responses are private and must not be stored.
       parameters:
         - $ref: '#/components/parameters/id'
+        - name: purpose
+          in: query
+          description: The only accepted query is the literal ?purpose=frame. It requires a current edit grant and a reviewed mask. Omit the query for ordinary display.
+          schema: { type: string, enum: [frame] }
         - name: hash
           in: path
           required: true
@@ -185,6 +189,9 @@ paths:
               schema: { type: string }
           content:
             image/jpeg: {}
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Unknown, repeated or noncanonical image query.
         '404':
           $ref: '#/components/responses/Problem'
           description: The original is missing, no longer matches this URL or cannot be displayed.

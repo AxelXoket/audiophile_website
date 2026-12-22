@@ -95,6 +95,49 @@ public static class ApiChecks
             That(!JsonSerializer.SerializeToNode(Read(active))!.AsObject().ContainsKey("Editorial"));
             return Task.CompletedTask;
         });
+        await Case("read_scope_pages", () => Capture("products", true, false, true));
+        await Case("read_scope_search", () => Capture("search", true, false, true));
+        await Case("read_scope_filters", () => Capture("filters", true, false, false));
+        await Case("read_scope_detail", () => Capture(Detail, false, true, true));
+        await Case("read_scope_offers", () => Capture(Offers, false, false, false));
+        await Case("read_scope_conversion", () => Capture(Offers, false, false, false, convert: true));
+        await Case("read_scope_history", () => Capture(History, false, false, false));
+        await Case("read_scope_measurements", () => Capture(Detail + "/measurements", false, true, false));
+        await Case("read_scope_comparison", () => Capture("comparisons", false, true, true));
+
+        async Task Capture(string route, bool browse, bool fields, bool media, bool convert = false)
+        {
+            await using var server = DemoServer.Build(0);
+            CatalogRead? captured = null;
+            int reads = 0, lookups = 0;
+            server.MapCatalog((query, _) =>
+            {
+                reads++;
+                captured = query;
+                return Task.FromResult(source.Read(clock.Now));
+            }, clock, () => { lookups++; return new Dictionary<string, ProductPhoto>(); });
+            await server.StartAsync();
+            using var browser = LoopbackClient.Create(new Uri(server.Urls.Single()));
+            var parameters = convert ? Query.Replace("EUR", "TRY") + "&sourceCurrency=eur" : Query;
+            using var response = route == "comparisons"
+                ? await browser.PostAsync(route + Query, new StringContent(
+                    """{"ids":["s12-pro","ananda-stealth"]}""", Encoding.UTF8, "application/json"))
+                : await browser.GetAsync(route + parameters + (route == "search" ? "&q=HE1000se" : ""));
+            That(response.IsSuccessStatusCode && reads == 1 && lookups == (media ? 1 : 0));
+            var request = captured!;
+            That((request.Browse != null) == browse && request.Fields == fields && !request.History);
+            That((request.Photos != null) == media && request.DisplayCurrency == (convert ? "TRY" : null));
+            That(request.Target == (route.EndsWith("/measurements", StringComparison.Ordinal)
+                ? null : new Destination("DE", "FR", "EUR")));
+            if (browse)
+            {
+                That(request.Ids == null && request.Browse!.Facets == (route == "filters"));
+                That(request.Browse!.Text == (route == "search" ? "HE1000se" : ""));
+            }
+            else That(request.Ids!.SequenceEqual(route == "comparisons"
+                ? new[] { "s12-pro", "ananda-stealth" } : new[] { "ananda-stealth" }));
+        }
+
         await using var app = DemoServer.Create(0, clock, source);
         await app.StartAsync();
         using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
