@@ -152,6 +152,7 @@ public sealed partial class CatalogTests
                             Assert.True(await Catalog.Publication.PostgresPublisher.PublishAsync(writer, Seed with
                             {
                                 PublicationVersion = Seed.PublicationVersion + 1, RightsVersion = revision, History = [],
+                                Variants = [.. Seed.Variants, new("sample-six", "HIFIMAN", "Sample Six", "on-ear")],
                                 Listings = [.. Seed.Listings.Select(l => l with { GrantVersion = 2 })]
                             }, Cancel));
                             await run.StandardInput.WriteLineAsync("ready");

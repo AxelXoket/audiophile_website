@@ -37,7 +37,7 @@ def gtin(value):
 
 
 def part_number(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}", value):
+    if not isinstance(value, str) or len(value) > 80 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*[+]?( [A-Z]{2,3})?", value):
         raise ValueError("Invalid part number")
     return value.upper()
 
@@ -90,7 +90,7 @@ def review_index(book):
                 if ref["hold"] not in ("multiple-variants", "packaging-or-display-unit", "conflicting-barcode"):
                     raise ValueError("Missing review reason")
                 reason = ref["hold"]
-            elif item["form"] not in ("over-ear", "in-ear", "wireless-in-ear"):
+            elif item["form"] not in ("over-ear", "on-ear", "in-ear", "wireless-in-ear"):
                 reason = "unsupported-form"
             elif "gtin" not in ref:
                 reason = "unconfirmed-barcode"
@@ -153,14 +153,126 @@ def routes(index):
             for form, r in sorted(index.values(), key=order)]
 
 
+# Model discovery never creates an offer, a permission or a published variant.
+DIRECTORIES = {
+    "Audeze": {"www.audeze.com"},
+    "Audio-Technica": {"www.audio-technica.co.jp"},
+    "FiiO": {"www.fiio.com"},
+    "Focal": {"www.focal.com"},
+    "HIFIMAN": {"store.hifiman.com"},
+    "Meze Audio": {"mezeaudio.com"},
+    "Sennheiser": {"assets.sennheiser.com", "global.sennheiser-hearing.com", "my.sennheiser-hearing.com", "newsroom.sennheiser.com",
+                   "spares.sennheiser.com", "uk.sennheiser-hearing.com", "us.sennheiser-hearing.com",
+                   "www.sennheiser-hearing.com", "www.sennheiser.com"},
+    "Sony": {"support.sony.jp", "www.sony.com", "www.sony.jp"},
+}
+
+
+def models(book, directories):
+    """Keep one model per identity and retain independent manufacturer references."""
+    results = {}
+    codes, parts, product_pages = set(), set(), set()
+
+    def key(brand, model):
+        return brand.casefold(), re.sub(r"[ ._-]", "", model.casefold())
+
+    for item in book["products"]:
+        brand, name = item["brand"], item["model"]
+        if page(item["manufacturer"]) not in book["brands"].get(brand, []):
+            raise ValueError("Unrecognized manufacturer")
+        row = results.setdefault(key(brand, name), dict(brand=brand, model=name, source=item["manufacturer"],
+                                                       verification="reference"))
+        if item["manufacturer"] != row["source"] and item["manufacturer"] not in row.get("also", []):
+            row.setdefault("also", []).append(item["manufacturer"])
+        if item["part"] is not None:
+            part = part_number(item["part"])
+            parts.add((brand, part))
+            # Only infer a product address when the manufacturer uses the model code as its slug.
+            if brand == "Audio-Technica" and name.upper() == part:
+                product_pages.add((brand, name, "https://www.audio-technica.co.jp/product/" + name.replace("+", "plus")))
+        codes.update(gtin(ref["gtin"]) for ref in item["offers"] if "gtin" in ref)
+    if not isinstance(directories, list) or not directories:
+        raise ValueError("Empty model review")
+    for group in directories:
+        if not isinstance(group, dict) or set(group) - {
+                "brand", "source", "verification", "models", "example", "also", "form", "hold", "section"}:
+            raise ValueError("Unexpected review field")
+        source, names = group["source"], group["models"]
+        brand, method = group["brand"], group["verification"]
+        address = re.sub(r"\?page=[1-9][0-9]?$", "", source)
+        if page(address) not in DIRECTORIES.get(brand, set()) or method not in ("indexed", "directory", "product", "document"):
+            raise ValueError("Unrecognized model source")
+        if method == "document":
+            section = group.get("section")
+            if not isinstance(section, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9., +()-]{0,119}", section):
+                raise ValueError("Missing document section")
+        elif "section" in group:
+            raise ValueError("Unexpected document section")
+        if not isinstance(names, list) or not names or method in ("product", "document") and len(names) != 1:
+            raise ValueError("Invalid model group")
+        for name in names:
+            if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 +._()-]{0,99}", name) or name != name.strip():
+                raise ValueError("Invalid model")
+            identity = key(brand, name)
+            if identity in results:
+                existing = results[identity]
+                if (existing["verification"] != "reference" or method != "product"
+                        or set(group) != {"brand", "models", "source", "verification"}
+                        or source == existing["source"] or source in existing.get("also", [])):
+                    raise ValueError("Duplicate model")
+                if (existing["brand"], existing["model"]) != (brand, name) or (brand, name, source) not in product_pages:
+                    raise ValueError("Mismatched product page")
+                existing.setdefault("also", []).append(source)
+                continue
+            row = dict(brand=brand, model=name, source=source, verification=method)
+            if method == "document":
+                row["section"] = group["section"]
+            if "also" in group:
+                more = group["also"]
+                if (not isinstance(more, list) or not more or len(names) != 1
+                        or any(page(link) not in DIRECTORIES[brand] for link in more)
+                        or len({source, *more}) != len(more) + 1):
+                    raise ValueError("Invalid secondary source")
+                row["also"] = more
+            if "hold" in group:
+                if group["hold"] != "verify-form" or "form" in group:
+                    raise ValueError("Unexpected review hold")
+                row["hold"] = "verify-form"
+            if "form" in group:
+                if group["form"] != "on-ear" or method not in ("product", "document"):
+                    raise ValueError("Unverified wearing style")
+                row["form"] = "on-ear"
+            if "example" in group:
+                sample = group["example"]
+                if (method != "product" or not isinstance(sample, dict)
+                        or set(sample) - {"barcodeSource"} != {"mpn", "gtin"}):
+                    raise ValueError("Unexpected model example")
+                if "barcodeSource" in sample and page(sample["barcodeSource"]) != "webshop.europemi.com":
+                    raise ValueError("Unrecognized barcode source")
+                mpn, variant = part_number(sample["mpn"]), gtin(sample["gtin"])
+                if (brand, mpn) in parts or variant in codes:
+                    raise ValueError("Conflicting example")
+                parts.add((brand, mpn))
+                codes.add(variant)
+                row["example"] = dict(sample, mpn=mpn)
+            results[identity] = row
+    return [results[k] for k in sorted(results)]
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--claims", action="store_true", help="Join one normalized FeedDocument from stdin")
     mode.add_argument("--routes", action="store_true", help="List eligible feed pairs for operator review")
+    mode.add_argument("--models", action="store_true", help="List research candidates only, with manufacturer sources")
     args = cli.parse_args()
     book = json.loads(Path(__file__).with_name("source-review.json").read_text("utf-8"), object_pairs_hook=read_unique)
     index, rows = review_index(book)
+    if args.models:
+        raw = Path(__file__).with_name("model-review.json").read_text("utf-8")
+        groups = json.loads(raw, object_pairs_hook=read_unique)
+        print(json.dumps({"reviewOnly": True, "models": models(book, groups)}, ensure_ascii=False, indent=2))
+        return
     if args.routes:
         print(json.dumps(routes(index), ensure_ascii=False, indent=2))
         return

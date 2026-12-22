@@ -137,6 +137,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         var type = (context.Lang, variant.Form) switch
         {
             ("tr", "over-ear") => "Kulak çevreleyen",
+            ("tr", "on-ear") => "Kulak üzerine oturan",
             ("tr", "in-ear") => "Kulak içi",
             ("tr", "wireless-in-ear") => "Kablosuz kulak içi",
             _ => variant.Form

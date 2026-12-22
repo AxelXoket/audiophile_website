@@ -82,8 +82,14 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
         if (Facets)
             return new([], false, until, eligible.Select(x => x.Brand).Distinct().Order(StringComparer.Ordinal).ToArray(),
                 eligible.Select(x => x.Form).Distinct().Order(StringComparer.Ordinal).ToArray());
+        int Priority(Variant variant)
+        {
+            if (Term.Length == 0 || CatalogQuery.Normalize(variant.Model) != Term &&
+                CatalogQuery.Normalize(variant.Brand + variant.Model) != Term) return 2;
+            return variant.Model.EndsWith('+') == Text.EndsWith('+') ? 0 : 1;
+        }
         var sorted = eligible.OrderBy(v => ByPrice ? view.Product(v).LowestTotal ?? decimal.MaxValue : 0)
-            .ThenBy(v => Term.Length != 0 && CatalogQuery.Normalize(v.Model) == Term ? 0 : 1)
+            .ThenBy(Priority)
             .ThenBy(v => v.Model, StringComparer.Ordinal).ThenBy(v => v.Id, StringComparer.Ordinal)
             .Select(v => v.Id).ToArray();
         var index = After == null ? 0 : Array.IndexOf(sorted, After.Id) + 1;

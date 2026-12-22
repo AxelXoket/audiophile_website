@@ -69,7 +69,8 @@ public sealed record CatalogQuery(string Lang, string Market, string ShipTo, str
         var exact = filtered.Where(v => Normalize(v.Brand + v.Model).Contains(term, StringComparison.Ordinal)
             || Normalize(v.Id) == term || Normalize(v.Form) == term || (v.Form,term) is
             ("wireless-in-ear", "kablosuz" or "kablosuzkulakiçi" or "wireless") or
-            ("in-ear", "kulakiçi") or ("over-ear", "kulakçevreleyen")).ToArray();
+            ("in-ear", "kulakiçi") or ("over-ear", "kulakçevreleyen") or
+            ("on-ear", "kulaküstü" or "kulaküzerineoturan")).ToArray();
         if (exact.Length > 0 || term.Length < 5) return exact;
         return filtered.Where(v => OneLetterOff(term, Normalize(v.Brand)) || OneLetterOff(term, Normalize(v.Model)) ||
             OneLetterOff(term, Normalize(v.Brand + v.Model)));

@@ -313,6 +313,177 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task OnEarUpgradeKeepsPreviousFeedPins()
+    {
+        var db = "fit_" + Guid.NewGuid().ToString("N");
+        await using var bootstrap = await fixture.Connect("postgres");
+        await Execute(bootstrap, $"CREATE DATABASE {db} TEMPLATE template0");
+        await using var admin = await fixture.Connect(db);
+        var assembly = typeof(LocalPostgres).Assembly;
+        var migrations = assembly.GetManifestResourceNames()
+            .Where(name => name.EndsWith(".sql")).Order(StringComparer.Ordinal).ToList();
+        var cut = migrations.FindIndex(name => name.EndsWith("051_on_ear.sql"));
+        Assert.True(cut > 0 && migrations[cut - 1].EndsWith("050_model_suffixes.sql"));
+        async Task Migrate(string name)
+        {
+            using var input = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            var script = await input.ReadToEndAsync(Cancel);
+            await Execute(admin, string.Join('\n', script.Split('\n')
+                .Where(line => !line.StartsWith("CREATE ROLE ", StringComparison.Ordinal))));
+        }
+        foreach (var name in migrations.Take(cut)) await Migrate(name);
+        await using var feeds = new RefreshDb(fixture, db);
+        await feeds.Register("maker", true);
+        await feeds.Register("shop", false);
+        var next = Route();
+        next["variant"]!["Form"] = "on-ear";
+        await Denied("23514", () => Bind(admin, next));
+        await Bind(admin, Route());
+        const string bindings = """
+            SELECT jsonb_build_array(
+                (SELECT jsonb_agg(to_jsonb(r) ORDER BY source_key, variant_key) FROM ingestion.route_pin r),
+                (SELECT jsonb_agg(to_jsonb(f) ORDER BY source, id) FROM ingestion.feed_scope f))::text
+            """;
+        Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM ingestion.route_pin"));
+        Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM ingestion.feed_scope"));
+        var prior = Assert.IsType<string>(await Scalar(admin, bindings));
+        await Migrate(migrations[cut]);
+        Assert.Equal(prior, await Scalar(admin, bindings));
+        await Bind(admin, Route());
+        await Denied("22023", () => Bind(admin, next));
+        Assert.Equal(prior, await Scalar(admin, bindings));
+        var fresh = next.DeepClone().AsObject();
+        fresh["variant"]!["Id"] = "gtin-04010118474743";
+        fresh["variant"]!["Model"] = "Example 2";
+        fresh["mpn"] = "EX2";
+        fresh["store"] = "https://shop.example/second";
+        fresh["variant"]!["Form"] = "unknown";
+        await Denied("23514", () => Bind(admin, fresh));
+        fresh["variant"]!["Form"] = "on-ear";
+        await Bind(admin, fresh);
+        Assert.Equal(4L, await Scalar(admin, "SELECT count(*) FROM ingestion.route_pin"));
+        Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM ingestion.feed_scope WHERE variant->>'Form'='on-ear'"));
+    }
+
+    [Fact]
+    public async Task OnEarRoutesPublishWithoutChangingTheFit()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var admin = await fixture.Connect(db);
+        await using var feeds = new RefreshDb(fixture, db);
+        await feeds.Register("maker", true);
+        await feeds.Register("shop", false);
+        var route = Route();
+        route["variant"]!["Form"] = "on-ear";
+        await Bind(admin, route);
+        await Denied("22023", () => Bind(admin, Route()));
+        var at = FeedTime;
+        foreach (var maker in new[] { true, false })
+        {
+            var doc = List(at, maker ? null : 300);
+            var product = Product(doc);
+            product["url"] = route[maker ? "manufacturer" : "store"]!.DeepClone();
+            product["category"] = "On-Ear Headphones";
+            await feeds.Import(maker ? "maker" : "shop", doc);
+        }
+        var snapshot = await feeds.Read();
+        Assert.Equal("on-ear", Assert.Single(snapshot.Variants).Form);
+        await using var api = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        async Task<JsonNode> ReadFit(string routePath) =>
+            (await client.GetFromJsonAsync<JsonNode>(routePath, Cancel))!["data"]!;
+        var listing = "products" + DestinationQuery;
+        var detail = await ReadFit("products/" + Id + DestinationQuery);
+        Assert.Equal("Kulak üzerine oturan", (string?)detail["formLabel"]);
+        Assert.Equal("on-ear", (string?)detail["variant"]!["form"]);
+        Assert.Equal((string?)route["store"], (string?)detail["lowestOffer"]!["url"]);
+        Assert.Equal("on-ear", (string?)Assert.Single((await ReadFit("filters" + DestinationQuery))["forms"]!.AsArray()));
+        Assert.Empty((await ReadFit(listing + "&form=over-ear")).AsArray());
+        var found = Assert.Single((await ReadFit(listing + "&form=on-ear")).AsArray());
+        Assert.Equal(Id, (string?)found!["variant"]!["id"]);
+        foreach (var term in new[] { "on-ear", "Kulak üstü", "Kulak üzerine oturan" })
+        {
+            var hit = Assert.Single((await ReadFit(TextQuery("tr", term))).AsArray());
+            Assert.Equal(Id, (string?)hit!["variant"]!["id"]);
+            Assert.Equal(Id, Assert.Single(CatalogQuery.Select(snapshot.Variants,
+                new BrowseRequest("tr", term, CatalogQuery.SearchTerm(term), [], [], [], [],
+                    null, null, false, false, 24, false, null))).Id);
+        }
+        await feeds.Grant("maker", 2, Usage.None);
+        Assert.Empty((await ReadFit(listing + "&form=on-ear")).AsArray());
+        Assert.Empty((await ReadFit("filters" + DestinationQuery))["forms"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task DistinctModelSuffixesSurvivePublicationAndPaging()
+    {
+        const string plain = "ATH-CKS30TW", plus = plain + "+";
+        const string first = "gtin-04961310159559", second = "gtin-04961310162610";
+        var db = await fixture.CreateDatabase();
+        await using var feeds = new RefreshDb(fixture, db);
+        var at = FeedTime;
+        JsonObject Pair(bool maker)
+        {
+            var doc = List(at, maker ? null : 300);
+            var original = Product(doc);
+            original["category"] = "True Wireless Earbuds";
+            original["model"] = plain;
+            original["mpn"] = plain + " BK";
+            original["gtin"] = first[6..];
+            var alternate = original.DeepClone();
+            alternate["model"] = plus;
+            alternate["mpn"] = plus + " BK";
+            alternate["gtin"] = second[6..];
+            if (!maker) alternate["offers"]!["url"] = "https://shop.example/plus";
+            doc["itemListElement"]!.AsArray().Add(alternate);
+            doc["numberOfItems"] = 2;
+            return doc;
+        }
+        foreach (var bad in new[] { "+", plain + "++", plain + "  BK", plain + "+ BK!", new string('A', 80) + "+" })
+        {
+            var invalid = Pair(true);
+            Product(invalid)["mpn"] = bad;
+            Assert.Throws<InvalidDataException>(() => ProductFeed.Parse(Bytes(invalid), Source(), Now));
+        }
+        await feeds.Register("maker", true);
+        await feeds.Import("maker", Pair(true));
+        await feeds.Register("shop", false);
+        await feeds.Import("shop", Pair(false));
+        var snapshot = await feeds.Read();
+        Assert.Equal(2, snapshot.Variants.Count());
+        await using var api = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        var context = new CatalogQuery("en", "DE", "FR", "EUR");
+        foreach (string term in new[] { plus, plain, "ath cks30tw+", "Sample " + plus, "cks30" })
+        {
+            string[] ids = term.EndsWith('+') ? [second, first] : [first, second];
+            var path = TextQuery("en", term) + "&limit=1";
+            foreach (var expected in ids)
+            {
+                var response = (await client.GetFromJsonAsync<JsonNode>(path, Cancel))!;
+                var result = Assert.Single(response["data"]!.AsArray())!;
+                Assert.Equal(expected, (string?)result["variant"]!["id"]);
+                Assert.Equal(expected == second ? plus : plain, (string?)result["variant"]!["model"]);
+                var cursor = (string?)response["nextCursor"];
+                if (expected == ids[0])
+                {
+                    Assert.False(string.IsNullOrEmpty(cursor));
+                    path += "&after=" + cursor;
+                }
+                else Assert.Null(cursor);
+            }
+            var browse = new BrowseRequest("en", term, CatalogQuery.SearchTerm(term), [], [], [], [],
+                null, null, false, false, 24, false, null);
+            Assert.Equal(ids, browse.Select(snapshot, new CatalogView(snapshot, context, Now), Now).Ids);
+        }
+        await feeds.Grant("maker", 2, Usage.None);
+        var gone = await client.GetFromJsonAsync<JsonNode>(TextQuery("en", plus), Cancel);
+        Assert.Empty(gone!["data"]!.AsArray());
+    }
+
+    [Fact]
     public async Task VerifiedDiscoveryAndImmediateWithdrawal()
     {
         var db = await Published();

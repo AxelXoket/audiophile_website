@@ -1,3 +1,83 @@
-.original {
+.mount {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.frame {
+  width: 100%;
+  aspect-ratio: 1.08;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 42% 32%, #fffefa, #f3f0ec 58%, #e3ddd7);
+  color: #716457;
+}
+
+:global(html[data-theme=dark]) .frame {
+  background: radial-gradient(ellipse at 44% 38%, #36363b, #252529 62%, #1d1d20);
+  color: #cdbca9;
+}
+
+.frame svg {
+  width: clamp(30px, 21%, 66px);
+}
+
+.frame :is(img,canvas) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+}
+
+.frame img {
+  padding: 5%;
+}
+
+.frame[aria-busy=true] :is(img,canvas) {
+  visibility: hidden;
+}
+
+.frame[aria-busy=true]::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: wait 1.2s linear infinite;
+}
+
+@keyframes wait {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame[aria-busy=true]::before { animation: none; }
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  text-align: center;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  height: 4.3em;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--sub);
+  background: var(--ground);
+}
+
+@container (width < 205px) {
+  .caption { height: 6em; }
+}
+
+@container (width < 140px) {
+  .caption { height: 8.8em; padding-inline: 4px; }
 }

@@ -81,6 +81,8 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [047](../database/047_regional_routes.sql) | [Regional references and feed bindings](#regional-references) |
 | [048](../database/048_market_order.sql) | Extend the market order for directory matches and feeds with equal deadlines |
 | [049](../database/049_current_prices.sql) | [Keep only current prices](../services/publication/README.md#current-prices) |
+| [050](../database/050_model_suffixes.sql) | Preserve product suffixes and prioritize exact model codes |
+| [051](../database/051_on_ear.sql) | Retain existing feed bindings and add on-ear routes before importing on-ear products |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 

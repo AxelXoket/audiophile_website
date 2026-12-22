@@ -46,6 +46,8 @@ internal static class WebGateway
         }
         app.MapGet("/assets/{file}", (HttpContext http, string file) =>
             !Safe(file) ? Missing(http) :
+            Asset(file, "hero-", ".png") ? Forward(http, pages, "/assets/" + file, "cover") :
+            Asset(file, "space-", ".ttf") || Asset(file, "plex-", ".ttf") ? Forward(http, pages, "/assets/" + file, "font") :
             file.EndsWith(".js", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "script") :
             file.EndsWith(".css", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "style") :
             Missing(http));
@@ -60,6 +62,9 @@ internal static class WebGateway
                 ? Forward(http, products, "/media/products/" + id + "/" + hash + ".jpg", "jpeg") : Missing(http));
 
         static Task Missing(HttpContext http) => Results.Problem(statusCode: 404).ExecuteAsync(http);
+        static bool Asset(string file, string prefix, string suffix) =>
+            file.Length == prefix.Length + 8 + suffix.Length && file.StartsWith(prefix, StringComparison.Ordinal) &&
+            file.EndsWith(suffix, StringComparison.Ordinal) && !file.AsSpan(prefix.Length, 8).Contains('.');
         static bool Safe(string segment) => segment.Length is > 0 and <= 200 &&
             segment[0] != '.' && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
@@ -115,6 +120,8 @@ internal static class WebGateway
             {
                 "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 503,
                 "script" => media?.MediaType is "application/javascript" or "text/javascript" && status == 200,
+                "cover" => media?.MediaType == "image/png" && status == 200,
+                "font" => media?.MediaType == "font/ttf" && status == 200,
                 "style" => media?.MediaType == "text/css" && status == 200,
                 "jpeg" => media?.MediaType == "image/jpeg" && status == 200 && result.Headers.Contains("Link"),
                 _ => media?.MediaType == "application/json" && status == 200
@@ -136,7 +143,7 @@ internal static class WebGateway
                     status == 200 && path.Contains("/products/", StringComparison.Ordinal)
                         ? "https://www.youtube-nocookie.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
-                    $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; connect-src 'self'; img-src 'self'";
+                    $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'";
                 response.Headers["X-Robots-Tag"] = "noindex";
             }
             await result.Content.CopyToAsync(response.Body, timeout.Token);

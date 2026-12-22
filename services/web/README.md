@@ -8,6 +8,10 @@ The account service accepts browser requests. Only public catalog queries and do
 
 ## Features
 
+- Open `/tr/catalog?market=TR&shipTo=TR&currency=TRY` for the Turkish catalog. Switch between grid and list, search by manufacturer or model, and compare up to five products. A sixth selection requires a replacement.
+- Open a card for verified driver and enclosure data, impedance, sensitivity, weight and source links. The detail page also plots published measurements. Use the arrow keys to switch models, Escape to return, or swipe through licensed views.
+- Save a model to the signed-in collection. The catalog reads only session and collection data. A temporary filter outage leaves validated rows visible. A mismatched filter response closes the list. A change to the market, language, destination, currency, publication or rights removes the old quick view before replacement details arrive.
+
 - Start with Türkiye and TRY. Model references, delivered totals and supporting links travel with their respective data. A sales link opens the listed product.
 - Show the condition and seller link for quoted prices, alternatives and recommendations. See [offer identity](../accounts/README.md#offer-identity).
 - Open the [embedded review](../ingestion/README.md#review-playback) from product details. Listing a product sends no request to the video host.
@@ -19,6 +23,18 @@ The account service accepts browser requests. Only public catalog queries and do
 - Maintain a collection with either membership plan, choose whether to save new chats, delete a request or account and download one validated export page at a time.
 - Choose an enabled [research provider](../intelligence/README.md#provider-selection) or keep the default. Confirm the effective provider and spending ceiling before sending. A changed offer needs a new confirmation. An uncertain submission keeps the original body and key for a manual retry. A confirmed [reservation refusal](../intelligence/README.md#provider-selection) releases the account controls. Only the worker receives credentials.
 - Inspect Premium allowances and existing research. Submit, cancel or renew a request, check its cost separately, review choices and missing evidence, manage watches and acknowledge notifications.
+
+## Catalog artwork
+
+The catalog uses three versioned static files in [app/assets](app/assets/). They are part of the site source. The build serves them from the same origin.
+
+| File | Use and source | SHA-256 |
+| --- | --- | --- |
+| [space.ttf](app/assets/space.ttf) | Headings, [Space Grotesk 2.000](https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf), [SIL OFL 1.1](app/assets/space-OFL.txt) | `acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72` |
+| [plex.ttf](app/assets/plex.ttf) | Body text, [IBM Plex Sans 3.201](https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsans/IBMPlexSans%5Bwdth,wght%5D.ttf), [SIL OFL 1.1](app/assets/plex-OFL.txt) | `3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3` |
+| [hero.png](app/assets/hero.png) | Original decorative banner created for the catalog. Exclude it from product and comparison photos. | `5094bfb1a332cc5c2543dafad558c9912aa0511002b7c8b4d97ef1f2f9e4ae98` |
+
+Keep both copyright notices and license texts with the font files. Use the same frame size for missing, loading and visible photographs. Show the source, credit, license, original dimensions and any processing only after the image loads or the current mask has been drawn. Remove the previous attribution when access ends.
 
 ## Architecture
 
@@ -76,4 +92,4 @@ The test starts its own HTTPS origin and internal listeners, uses temporary brow
 
 ## Known Limitations
 
-The controls exercise the connections without visual styling. Google, email and human verification use local substitutes in tests. Live provider configuration needs separate verification. Sales remain closed. The web client exposes report summaries and raw measurement values. Charts and visual layout are outside this build. Use a trusted local environment for the integration test.
+The catalog and product pages use the local typefaces and artwork. Other sections retain basic controls. Google, email and human verification use local substitutes in tests. Live provider configuration needs separate verification. Sales remain closed. The model research list is separate from the published catalog. Some variants have fewer than three licensed images. Use a trusted local environment for the integration test.

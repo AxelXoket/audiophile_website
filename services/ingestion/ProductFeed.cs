@@ -40,13 +40,14 @@ public static class ProductFeed
             var form = Text(product, "category") switch
             {
                 "Over-Ear Headphones" => "over-ear",
+                "On-Ear Headphones" => "on-ear",
                 "In-Ear Headphones" => "in-ear",
                 "True Wireless Earbuds" => "wireless-in-ear",
                 _ => throw Invalid()
             };
             var model = Text(product, "model");
-            var mpn = Text(product, "mpn");
-            if (!Regex.IsMatch(mpn, @"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,79}\z") ||
+            var mpn = Text(product, "mpn", 80);
+            if (!Regex.IsMatch(mpn, @"\A[A-Za-z0-9][A-Za-z0-9._/-]*[+]?( [A-Z]{2,3})?\z") ||
                 Regex.IsMatch(model + " " + mpn,
                     @"\b(cables?|case|pads?|adapter|dac|amp|amplifier|bundle|replacement|headband)\b",
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))

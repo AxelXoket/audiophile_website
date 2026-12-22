@@ -1,0 +1,1126 @@
+[
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-M30x",
+    "verification": "product",
+    "models": [
+      "ATH-M30x"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-M40x",
+    "verification": "product",
+    "models": [
+      "ATH-M40x"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-M50x",
+    "verification": "product",
+    "models": [
+      "ATH-M50x"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/MM-520",
+    "verification": "product",
+    "models": [
+      "MM-520"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/crbn2",
+    "verification": "product",
+    "models": [
+      "CRBN2"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-2",
+    "verification": "product",
+    "models": [
+      "LCD-2"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-2-classic",
+    "verification": "product",
+    "models": [
+      "LCD-2 Classic"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-3",
+    "verification": "product",
+    "models": [
+      "LCD-3"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-5s",
+    "verification": "product",
+    "models": [
+      "LCD-5s"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-gx",
+    "verification": "product",
+    "models": [
+      "LCD-GX"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-mx4",
+    "verification": "product",
+    "models": [
+      "LCD-MX4"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-s20",
+    "verification": "product",
+    "models": [
+      "LCD-S20"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-x",
+    "verification": "product",
+    "models": [
+      "LCD-X"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/lcd-xc",
+    "verification": "product",
+    "models": [
+      "LCD-XC"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/maxwell-2-anc-wireless-gaming-headset",
+    "verification": "product",
+    "models": [
+      "Maxwell 2 ANC"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/maxwell-2-wireless-gaming-headset",
+    "verification": "product",
+    "models": [
+      "Maxwell 2"
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "source": "https://www.audeze.com/products/mm-100",
+    "verification": "product",
+    "models": [
+      "MM-100"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-CKS30TW",
+    "verification": "product",
+    "models": [
+      "ATH-CKS30TW"
+    ],
+    "example": {
+      "mpn": "ATH-CKS30TW BK",
+      "gtin": "4961310159559"
+    }
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-CKS30TWplus",
+    "verification": "product",
+    "models": [
+      "ATH-CKS30TW+"
+    ],
+    "example": {
+      "mpn": "ATH-CKS30TW+ BK",
+      "gtin": "4961310162610"
+    }
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-AR3",
+    "verification": "product",
+    "models": [
+      "ATH-AR3"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.audio-technica.co.jp/support/manual/"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-M60x",
+    "verification": "product",
+    "models": [
+      "ATH-M60x"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.audio-technica.co.jp/support/manual/"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/product/ATH-M60xa",
+    "verification": "product",
+    "models": [
+      "ATH-M60xa"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.audio-technica.co.jp/support/manual/"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/support/manual/",
+    "verification": "directory",
+    "models": [
+      "ATH-AR5",
+      "ATH-ES10",
+      "ATH-ES500",
+      "ATH-ES700",
+      "ATH-ES750",
+      "ATH-ES88",
+      "ATH-ESW950"
+    ],
+    "hold": "verify-form"
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/support/manual/",
+    "verification": "directory",
+    "models": [
+      "ATH-A1000X",
+      "ATH-A1000Z",
+      "ATH-A2000X",
+      "ATH-A2000Z",
+      "ATH-A500X",
+      "ATH-A500Z",
+      "ATH-A700X",
+      "ATH-A900X",
+      "ATH-A900Z",
+      "ATH-AD1000X",
+      "ATH-AD2000X",
+      "ATH-AD500X",
+      "ATH-AD700X",
+      "ATH-AD900X",
+      "ATH-ADX3000",
+      "ATH-ADX5000",
+      "ATH-ADX7000",
+      "ATH-AL5NC",
+      "ATH-ANC400BT",
+      "ATH-ANC900BT",
+      "ATH-AP2000Ti",
+      "ATH-AVA500",
+      "ATH-AWAS",
+      "ATH-AWKG",
+      "ATH-AWKT",
+      "ATH-CHX7",
+      "ATH-CK2000Ti",
+      "ATH-CK90PROMK2",
+      "ATH-CKB70",
+      "ATH-CKR10",
+      "ATH-CKR100",
+      "ATH-CKR7",
+      "ATH-CKR70",
+      "ATH-CKR700BT",
+      "ATH-CKR9",
+      "ATH-CKR90",
+      "ATH-CKS1000",
+      "ATH-CKS1100",
+      "ATH-CKS1100X",
+      "ATH-CKS50TW2",
+      "ATH-CKS770",
+      "ATH-CKS770X",
+      "ATH-CKS770XBT",
+      "ATH-CKS99",
+      "ATH-CKS990",
+      "ATH-CKX9",
+      "ATH-CM2000Ti",
+      "ATH-DSR5BT",
+      "ATH-E40",
+      "ATH-E50",
+      "ATH-E70",
+      "ATH-HL7BT",
+      "ATH-IEX1",
+      "ATH-IM01",
+      "ATH-IM02",
+      "ATH-IM03",
+      "ATH-IM04",
+      "ATH-IM50",
+      "ATH-IM70",
+      "ATH-LS200",
+      "ATH-LS300",
+      "ATH-LS400",
+      "ATH-LS50",
+      "ATH-LS70",
+      "ATH-M50xBT2",
+      "ATH-M70x",
+      "ATH-MSR7",
+      "ATH-MSR7b",
+      "ATH-OX5",
+      "ATH-OX7AMP",
+      "ATH-PRO500MK2",
+      "ATH-PRO5MK2",
+      "ATH-PRO5MK3",
+      "ATH-PRO5X",
+      "ATH-PRO700MK2",
+      "ATH-PRO7X",
+      "ATH-R30x",
+      "ATH-R50x",
+      "ATH-R70x",
+      "ATH-R70xa",
+      "ATH-S300BT",
+      "ATH-SPORT90BT",
+      "ATH-SR50",
+      "ATH-SR50BT",
+      "ATH-SR9",
+      "ATH-SX1a",
+      "ATH-TWX7",
+      "ATH-TWX9",
+      "ATH-TWX9MK2",
+      "ATH-W1000X",
+      "ATH-W1000Z",
+      "ATH-W5000",
+      "ATH-WP900",
+      "ATH-WS1100",
+      "ATH-WS770",
+      "ATH-WS99",
+      "ATH-WS990BT",
+      "ATH-WS99BT"
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/support/parts/search/",
+    "verification": "directory",
+    "models": [
+      "ATH-ES7",
+      "ATH-ESW9"
+    ],
+    "hold": "verify-form"
+  },
+  {
+    "brand": "Audio-Technica",
+    "source": "https://www.audio-technica.co.jp/support/parts/search/",
+    "verification": "directory",
+    "models": [
+      "ATH-AD1000",
+      "ATH-AD2000",
+      "ATH-AD500",
+      "ATH-AD700",
+      "ATH-AD900",
+      "ATH-ANC300TW",
+      "ATH-ANC7b",
+      "ATH-ANC9",
+      "ATH-AR5BT",
+      "ATH-CKR70TW",
+      "ATH-CKR7TW",
+      "ATH-CKS50TW",
+      "ATH-CKS5TW",
+      "ATH-DSR7BT",
+      "ATH-DSR9BT",
+      "ATH-L5000",
+      "ATH-M30",
+      "ATH-M50",
+      "ATH-M50xBT",
+      "ATH-SPORT5TW",
+      "ATH-SPORT7TW"
+    ]
+  },
+  {
+    "brand": "FiiO",
+    "source": "https://www.fiio.com/earphones",
+    "verification": "indexed",
+    "models": [
+      "FD15",
+      "FD7",
+      "FD3",
+      "JD7",
+      "FD11",
+      "FA7S",
+      "FA19",
+      "FX15",
+      "FX17",
+      "FX25",
+      "FH19",
+      "FH11",
+      "FH3",
+      "FH9",
+      "FH7S",
+      "FH5s",
+      "JT9",
+      "JT7",
+      "FT13",
+      "FT15",
+      "FT7",
+      "FT5",
+      "FT1",
+      "FT1 PRO",
+      "JT1",
+      "FW3",
+      "FW5",
+      "FH7",
+      "FA7",
+      "FD5",
+      "FH5",
+      "FA9",
+      "FH1s",
+      "FA1"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/azurys",
+    "verification": "product",
+    "models": [
+      "Azurys"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/bathys",
+    "verification": "product",
+    "models": [
+      "Bathys"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/bathys-mg",
+    "verification": "product",
+    "models": [
+      "Bathys MG"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/celestee",
+    "verification": "product",
+    "models": [
+      "Celestee"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/clear",
+    "verification": "product",
+    "models": [
+      "Clear"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/clear-mg",
+    "verification": "product",
+    "models": [
+      "Clear MG"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/clear-mg-professional",
+    "verification": "product",
+    "models": [
+      "Clear Mg Pro"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/elegia",
+    "verification": "product",
+    "models": [
+      "Elegia"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/elex",
+    "verification": "product",
+    "models": [
+      "Elex"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/hadenys",
+    "verification": "product",
+    "models": [
+      "Hadenys"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/lensys-professional",
+    "verification": "product",
+    "models": [
+      "Lensys Professional"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/listen-professional",
+    "verification": "product",
+    "models": [
+      "Listen Professional"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/listen-wireless",
+    "verification": "product",
+    "models": [
+      "Listen Wireless"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/radiance-bentley",
+    "verification": "product",
+    "models": [
+      "Radiance Bentley"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/stellia",
+    "verification": "product",
+    "models": [
+      "Stellia"
+    ]
+  },
+  {
+    "brand": "Focal",
+    "source": "https://www.focal.com/products/utopia",
+    "verification": "product",
+    "models": [
+      "Utopia"
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "source": "https://store.hifiman.com/index.php/ananda-stealth-new-headband.html",
+    "verification": "product",
+    "models": [
+      "ANANDA Stealth"
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "source": "https://store.hifiman.com/index.php/ananda-unveiled.html",
+    "verification": "product",
+    "models": [
+      "ANANDA UNVEILED"
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "source": "https://store.hifiman.com/index.php/arya-wifi.html",
+    "verification": "product",
+    "models": [
+      "Arya WiFi"
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "source": "https://store.hifiman.com/index.php/he1000-wifi.html",
+    "verification": "product",
+    "models": [
+      "HE1000 WiFi"
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "source": "https://store.hifiman.com/index.php/headphones.html",
+    "verification": "indexed",
+    "models": [
+      "SUNDARA",
+      "Arya Unveiled",
+      "HE-R10 Dynamic Version",
+      "HE-R9",
+      "SUNDARA Closed-Back",
+      "HE1000 UNVEILED",
+      "Arya Organic",
+      "Edition XS",
+      "Edition XV",
+      "HE6 Remastered",
+      "HE600",
+      "AUDIVINA LE"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/105-aer",
+    "verification": "product",
+    "models": [
+      "105 AER"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/105-silva",
+    "verification": "product",
+    "models": [
+      "105 Silva"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/109-pro",
+    "verification": "product",
+    "models": [
+      "109 PRO"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/99-classics-v2",
+    "verification": "product",
+    "models": [
+      "99 CLASSICS 2ND GEN"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/alba",
+    "verification": "product",
+    "models": [
+      "Alba"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/astru",
+    "verification": "product",
+    "models": [
+      "ASTRU"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/elite",
+    "verification": "product",
+    "models": [
+      "Elite"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/empyrean2",
+    "verification": "product",
+    "models": [
+      "Empyrean II"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/poet",
+    "verification": "product",
+    "models": [
+      "Poet"
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "source": "https://mezeaudio.com/pages/strada",
+    "verification": "product",
+    "models": [
+      "STRADA"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://global.sennheiser-hearing.com/collections/audiophiles-headphones?page=1",
+    "verification": "directory",
+    "models": [
+      "HD 559",
+      "HD 560S",
+      "HD 599",
+      "HD 820",
+      "IE 600",
+      "IE 900",
+      "Massdrop HD 6XX"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://assets.sennheiser.com/global-downloads/file/5498/Preisliste_Consumer_Electronics_2015.pdf",
+    "verification": "document",
+    "models": [
+      "MOMENTUM 2 On-Ear Wireless"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://global.sennheiser-hearing.com/products/kbl-momentum-wireless"
+    ],
+    "section": "p. 11, MOMENTUM 2 On-Ear Wireless Black and Ivory"
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://global.sennheiser-hearing.com/products/kbl-momentum-wireless",
+    "verification": "directory",
+    "models": [
+      "MOMENTUM 2 Wireless"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://my.sennheiser-hearing.com/collections/headphones/products/hd-505-copper",
+    "verification": "product",
+    "models": [
+      "HD 505"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://newsroom.sennheiser.com/new-300-pro-headphones-and-headsets-deliver-the-ultimate-in-comfort-214940",
+    "verification": "directory",
+    "models": [
+      "HD 250 Linear"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://newsroom.sennheiser.com/reinventing-the-dynamic-driver-principle-222972",
+    "verification": "directory",
+    "models": [
+      "IE 40 PRO",
+      "IE 400 PRO",
+      "IE 500 PRO"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "verification": "product",
+    "models": [
+      "HD 25"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://spares.sennheiser.com/da-dk/catalog/pro-audio-headphones-pro"
+    ],
+    "source": "https://www.sennheiser.com/en-us/catalog/products/kopfhorer/hd-25/hd-25-506909",
+    "example": {
+      "mpn": "506909",
+      "gtin": "4044155209242",
+      "barcodeSource": "https://webshop.europemi.com/products/detail/17898"
+    }
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://www.sennheiser.com/en-us/catalog/products/accessories/hd-25-light/hd-25-light-506910",
+    "verification": "product",
+    "models": [
+      "HD 25 LIGHT"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://spares.sennheiser.com/da-dk/catalog/pro-audio-headphones-pro"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://assets.sennheiser.com/downloads/f16d5fd2e8683ce08a50156e538ae40c.pdf",
+    "verification": "document",
+    "models": [
+      "HD 25-13-II"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://spares.sennheiser.com/da-dk/catalog/pro-audio-headphones-pro"
+    ],
+    "section": "p. 2, HD 25, 502102"
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://assets.sennheiser.com/downloads/f16d5fd2e8683ce08a50156e538ae40c.pdf",
+    "verification": "document",
+    "models": [
+      "HD 25-SP-II"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://spares.sennheiser.com/da-dk/catalog/pro-audio-headphones-pro"
+    ],
+    "section": "p. 2, HD 25 SP, 502103"
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://spares.sennheiser.com/da-dk/catalog/pro-audio-headphones-pro",
+    "verification": "directory",
+    "models": [
+      "HD 280 PRO",
+      "HD 300 PRO",
+      "HD 300 PROTECT",
+      "HD 380 PRO",
+      "HD 400 PRO",
+      "HD 490 PRO",
+      "HD 6 MIX",
+      "HD 7 DJ",
+      "HD 8 DJ"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://uk.sennheiser-hearing.com/collections/all-audiophile",
+    "verification": "directory",
+    "models": [
+      "HDB 630"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://us.sennheiser-hearing.com/collections/audiophile-headphones?page=2",
+    "verification": "directory",
+    "models": [
+      "IE 300",
+      "IE 80 S",
+      "IE 800 S"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://us.sennheiser-hearing.com/collections/new/products/hd-660-s",
+    "verification": "directory",
+    "models": [
+      "HD 660 S"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://us.sennheiser-hearing.com/pages/smartcontrol",
+    "verification": "directory",
+    "models": [
+      "ACCENTUM Plus Wireless",
+      "ACCENTUM True Wireless",
+      "ACCENTUM Wireless",
+      "CX Plus True Wireless",
+      "CX True Wireless",
+      "CX350BT",
+      "CX400BT",
+      "CX6.00",
+      "CX7.00",
+      "HD 4.40BT",
+      "HD 4.50BTNC",
+      "HD350BT",
+      "HD450BT",
+      "IE80S BT",
+      "MOMENTUM Sport",
+      "MOMENTUM True Wireless",
+      "MOMENTUM True Wireless 2",
+      "MOMENTUM True Wireless 3",
+      "MOMENTUM True Wireless 4",
+      "PXC 550",
+      "PXC 550-II",
+      "SPORT True Wireless"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://us.sennheiser-hearing.com/products/pxc-480",
+    "verification": "directory",
+    "models": [
+      "PXC 480"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://www.sennheiser-hearing.com/p/momentum-2/1000/",
+    "verification": "directory",
+    "models": [
+      "MOMENTUM 2"
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "source": "https://www.sennheiser.com/en-us/catalog/products/headphones",
+    "verification": "directory",
+    "models": [
+      "HD 480 PRO"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://support.sony.jp/electronics/support/wired-headphones-headband/mdr-m1st/articles/00258104",
+    "verification": "directory",
+    "models": [
+      "MDR-7506"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wired-headphones-headband/mdr-z1r/articles/00258104",
+    "verification": "indexed",
+    "models": [
+      "IER-H500A",
+      "IER-M500",
+      "IER-M7",
+      "IER-M9",
+      "IER-NW510N",
+      "IER-Z1R",
+      "MDR-1AM2",
+      "MDR-CD900ST",
+      "MDR-H600A",
+      "MDR-M1",
+      "MDR-M1ST",
+      "MDR-MV1",
+      "MDR-Z1R",
+      "MDR-Z7",
+      "MDR-Z7M2",
+      "XBA-N1",
+      "XBA-N3",
+      "XBA-Z5"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wired-headphones-in-ear/mdr-xb55ap/articles/00159290",
+    "verification": "indexed",
+    "models": [
+      "WF-XB700",
+      "WH-CH710N",
+      "WI-SP510"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "verification": "product",
+    "models": [
+      "WH-H800"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wf-1000xm6/articles/00346846"
+    ],
+    "source": "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wh-h800/specifications"
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/CorporateCruise/Press/201910/19-1016/",
+    "verification": "document",
+    "models": [
+      "WH-H810"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wf-1000xm6/articles/00346846"
+    ],
+    "section": "h.ear on 3 Mini Wireless WH-H810"
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wh-xb700/specifications",
+    "verification": "product",
+    "models": [
+      "WH-XB700"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wf-1000xm6/articles/00346846"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wf-1000xm6/articles/00346846",
+    "verification": "indexed",
+    "models": [
+      "MDR-XB950B1",
+      "WF-1000X",
+      "WF-1000XM3",
+      "WF-1000XM4",
+      "WF-1000XM5",
+      "WF-1000XM6",
+      "WF-C500",
+      "WF-C510",
+      "WF-C700N",
+      "WF-C710N",
+      "WF-H800",
+      "WF-L900",
+      "WF-L910",
+      "WF-LC900",
+      "WF-LS900N",
+      "WF-LS910N",
+      "WF-SP700N",
+      "WF-SP800N",
+      "WF-SP900",
+      "WH-1000XM2",
+      "WH-1000XM3",
+      "WH-1000XM4",
+      "WH-1000XM6",
+      "WH-CH700N",
+      "WH-CH720N",
+      "WH-CH730N",
+      "WH-H900N",
+      "WH-H910N",
+      "WH-ULT900N",
+      "WH-XB900N",
+      "WH-XB910N",
+      "WI-1000X",
+      "WI-1000XM2",
+      "WI-C600N",
+      "WI-H700",
+      "WI-SP600N"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/wf-lc900/articles/00346846",
+    "verification": "indexed",
+    "models": [
+      "WF-G700N",
+      "WH-G910N"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/gallery/",
+    "verification": "directory",
+    "models": [
+      "MDR-EX800ST"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/products/catalog/smartphoneACC.pdf",
+    "verification": "document",
+    "models": [
+      "MDR-10RC"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.jp/headphone/past/"
+    ],
+    "section": "p. 7, MDR-10RC"
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.com/electronics/support/wireless-headphones-bluetooth-headphones/mdr-zx330bt/specifications",
+    "verification": "product",
+    "models": [
+      "MDR-ZX330BT"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.jp/headphone/past/"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/products/MDR-ZX660/index.html",
+    "verification": "product",
+    "models": [
+      "MDR-ZX660"
+    ],
+    "form": "on-ear",
+    "also": [
+      "https://www.sony.jp/headphone/past/"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/past/",
+    "verification": "indexed",
+    "models": [
+      "MDR-XB650BT",
+      "MDR-ZX500",
+      "MDR-ZX600"
+    ],
+    "hold": "verify-form"
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/past/",
+    "verification": "indexed",
+    "models": [
+      "MDR-100ABN",
+      "MDR-10RBT",
+      "MDR-10RNC",
+      "MDR-1A",
+      "MDR-1ABT",
+      "MDR-1ADAC",
+      "MDR-1R",
+      "MDR-1RBT",
+      "MDR-1RBTMK2",
+      "MDR-1RMK2",
+      "MDR-1RNC",
+      "MDR-AS800BT",
+      "MDR-EX1000",
+      "MDR-EX510SL",
+      "MDR-EX600",
+      "MDR-EX750AP",
+      "MDR-EX750BT",
+      "MDR-EX750NA",
+      "MDR-XB1000",
+      "MDR-XB60EX",
+      "MDR-XB90EX",
+      "MDR-XB950BT",
+      "MDR-ZX700",
+      "MDR-ZX770BN",
+      "XBA-10",
+      "XBA-100",
+      "XBA-30",
+      "XBA-A1",
+      "XBA-A2",
+      "XBA-A3",
+      "XBA-H1",
+      "XBA-H3"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/products/MDR-XB75AP/",
+    "verification": "indexed",
+    "models": [
+      "MDR-XB75AP"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/products/MDR-XB950N1/",
+    "verification": "indexed",
+    "models": [
+      "MDR-XB950N1"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/products/MDR-Z1000/",
+    "verification": "indexed",
+    "models": [
+      "MDR-Z1000"
+    ]
+  },
+  {
+    "brand": "Sony",
+    "source": "https://www.sony.jp/headphone/products/archive/MDR-SA5000/",
+    "verification": "directory",
+    "models": [
+      "MDR-SA5000"
+    ]
+  }
+]

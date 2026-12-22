@@ -231,7 +231,7 @@ async function json(response: Response): Promise<unknown> {
   return response.json();
 }
 
-export function createAccount(send: typeof fetch, render: (view: Panel) => void) {
+export function createAccount(send: typeof fetch, render: (view: Panel) => void, collectionOnly = false) {
   let scope = new AbortController();
   let token = "";
   let binding = "";
@@ -305,6 +305,12 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void)
       return false;
     }
     token = session.csrfToken;
+    if (collectionOnly) {
+      const items = collection(await read(signal, "/api/v1/collection"));
+      if (signal.aborted) return false;
+      render({ kind: "member", collection: items, period: null, sales: "unavailable", save: null });
+      return items !== null && !signal.aborted;
+    }
     const [status, items, sales, preference] = await Promise.all([
       read(signal, "/api/v1/membership"), read(signal, "/api/v1/collection"),
       read(signal, "/api/v1/membership/sales"), read(signal, "/api/v1/preferences/chat-history")

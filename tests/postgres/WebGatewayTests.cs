@@ -17,6 +17,11 @@ public class WebGatewayTests
     [Theory]
     [InlineData("document")]
     [InlineData("style")]
+    [InlineData("typeface")]
+    [InlineData("cover")]
+    [InlineData("typeface-wrong")]
+    [InlineData("cover-wrong")]
+    [InlineData("unknown-font")]
     [InlineData("style-media")]
     [InlineData("style-redirect")]
     [InlineData("style-map")]
@@ -41,12 +46,17 @@ public class WebGatewayTests
         server.Run(async context => {
             Interlocked.Increment(ref calls);
             leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For");
+            if (scenario.StartsWith("typeface", StringComparison.Ordinal) || scenario.StartsWith("cover", StringComparison.Ordinal))
+                leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") || context.Request.QueryString.HasValue;
             if (scenario.StartsWith("style", StringComparison.Ordinal))
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") ||
                     context.Request.Path != "/assets/main-1_a.css" || context.Request.QueryString.HasValue;
             context.Response.Headers.SetCookie = "example=wrong";
             var result = scenario switch {
                 "document" => Results.Content("<html></html>", "text/html"),
+                "typeface" => Results.Bytes([1, 2, 3], "font/ttf"),
+                "cover" => Results.Bytes([4, 5, 6], "image/png"),
+                "cover-wrong" or "typeface-wrong" => Results.Content("wrong asset", "text/html"),
                 "style" => Results.Content("/* fixture */", "text/css"),
                 "style-media" => Results.Content("not CSS", "text/javascript"),
                 "style-redirect" => Results.Redirect("/assets/other.css"),
@@ -60,7 +70,7 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = scenario is "document" or "private-query" or "style" or "style-media" or "style-redirect";
+        bool render = scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "private-query" or "style" or "style-media" or "style-redirect";
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
             routes: app => WebGateway.Map(app, render ? url : closed, render ? closed : url));
@@ -73,6 +83,9 @@ public class WebGatewayTests
             "document" => "/account",
             "style" or "style-media" or "style-redirect" => "/assets/main-1_a.css",
             "style-map" => "/assets/main-1_a.css.map",
+            "typeface" or "typeface-wrong" => "/assets/plex-2_test55.ttf",
+            "cover" or "cover-wrong" => "/assets/hero-A_123456.png",
+            "unknown-font" => "/assets/other-2_test55.ttf",
             "private-query" => "/tr/catalog?email=fixture&token=private",
             "photo-404" or "photo-503" => "/media/products/fixture/" + new string('a', 64) + ".jpg",
             "missing" => "/api/v1/unknown",
@@ -85,11 +98,11 @@ public class WebGatewayTests
         };
         var expected = scenario switch {
             "private-query" => 400, "private-body" or "invalid-selection" => 422,
-            "missing" or "style-map" or "photo-404" => 404, "photo-503" => 503,
-            "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
+            "missing" or "unknown-font" or "style-map" or "photo-404" => 404, "photo-503" => 503,
+            "cover-wrong" or "typeface-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(scenario is "missing" or "style-map" or "private-query" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
@@ -97,16 +110,23 @@ public class WebGatewayTests
         if (scenario == "document")
         {
             var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("font-src 'self'", policy.Split("; "));
             Assert.Contains("style-src 'self'", policy.Split("; "));
             Assert.DoesNotContain("unsafe-inline", policy);
             Assert.Contains("'strict-dynamic'", policy);
+        }
+        if (scenario is "cover" or "typeface")
+        {
+            Assert.Equal(scenario == "cover" ? "image/png" : "font/ttf", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(scenario == "cover" ? new byte[] { 4, 5, 6 } : new byte[] { 1, 2, 3 },
+                await response.Content.ReadAsByteArrayAsync(ct));
         }
         if (scenario == "style")
         {
             Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal("/* fixture */", await response.Content.ReadAsStringAsync(ct));
         }
-        if (expected >= 400 && scenario is not ("missing" or "style-map"))
+        if (expected >= 400 && scenario is not ("missing" or "unknown-font" or "style-map"))
         {
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);

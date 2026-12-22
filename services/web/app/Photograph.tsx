@@ -3,24 +3,64 @@ import type { components } from "./catalog.generated";
 import { useEffect, useRef, useState } from "react";
 import { frame, frameSize, type ImageRecord } from "./frame";
 
-export function ModelSources({sources}: {sources?: components["schemas"]["Product"]["identitySources"]}) {
-  if (!sources?.length) return <p>Catalog record. External source unavailable.</p>;
-  return <div>{sources.map(item => <p key={item.source}>
-    {item.manufacturer ? "Manufacturer" : "Source"}{" "}
+export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
+  if (!sources?.length) return <small>{tr ? "Katalog kaydı · Harici kaynak yok" : "Catalog record. External source unavailable."}</small>;
+  return <small>{sources.map(item => <span key={item.source}>
+    {item.manufacturer ? (tr ? "Üretici" : "Manufacturer") : (tr ? "Kaynak" : "Source")}{" "}
     {item.url ? <a href={item.url} rel="noreferrer">{item.source}</a> : item.source}
-    {" "}<time dateTime={item.checkedAt}>{item.checkedAt}</time>
-  </p>)}</div>;
+    {" "}<time dateTime={item.checkedAt}>{item.checkedAt.slice(0,10)}</time>
+  </span>)}</small>;
 }
 
-export function Photograph({ photo, model, compare = false }: {
-  photo: ImageRecord; model: string; compare?: boolean
-}) {
+type PhotoProps = {
+  photo: ImageRecord; model: string; compare?: boolean; tr?: boolean; dark?: boolean
+};
+
+export function NoPhoto({ tr, unavailable = false }: { tr: boolean; unavailable?: boolean }) {
+  const label = tr ? "Görsel yok" : "No image";
+  return <div className={media.mount}>
+    <div className={media.frame} data-artwork={unavailable ? "unavailable" : "empty"} role="img" aria-label={label}>
+      <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"
+        strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 9h27a5 5 0 0 1 5 5v19m-3 5a5 5 0 0 1-3 1H11a5 5 0 0 1-5-5V15"/>
+        <path d="m6 33 10-11 16 17m-4-12 4-5 10 11M5 5l38 38"/>
+        <circle cx="30" cy="16" r="2.5"/>
+      </svg>
+    </div>
+    <span className={media.caption} role={unavailable ? "status" : undefined} aria-hidden={unavailable ? undefined : true}>
+      {unavailable ? tr ? "Yüklenemedi" : "Unavailable" : label}
+    </span>
+  </div>;
+}
+
+export function Photograph(props: PhotoProps) {
+  const { photo } = props;
+  // A replacement must not inherit the previous image's pixels or load state.
+  return <Exposure key={JSON.stringify([photo.url, photo.original.sha256, photo.mask, props.dark])} {...props}/>;
+}
+
+function Exposure({ photo, model, tr = false, dark, compare = false }: PhotoProps) {
   const [failed, setFailed] = useState<ImageRecord>();
+  const [loaded, setLoaded] = useState<ImageRecord | "original">();
+  // A fresh mask render clears the canvas even when the JPEG is cached.
+  const ready = photo.mask ? loaded === photo : loaded === "original";
   const surface = useRef<HTMLCanvasElement>(null);
+  const original = useRef<HTMLImageElement>(null);
   const framed = !!photo.mask;
+  const unavailable = failed === photo;
   useEffect(() => {
+    if (unavailable) return;
+    if (!framed) {
+      // A server-rendered image may already have loaded before hydration.
+      const image = original.current;
+      if (image?.complete) {
+        if (image.naturalWidth) setLoaded("original");
+        else setFailed(photo);
+      }
+      return;
+    }
     const canvas = surface.current;
-    if (!canvas || !framed) return;
+    if (!canvas) return;
     const image = new Image();
     const theme = matchMedia("(prefers-color-scheme: dark)");
     let active = true;
@@ -29,33 +69,40 @@ export function Photograph({ photo, model, compare = false }: {
       try {
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error();
-        frame(ctx, image, photo, theme.matches);
+        frame(ctx, image, photo, dark ?? (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : theme.matches));
+        setLoaded(photo);
       } catch { setFailed(photo); }
     };
+    const observer = new MutationObserver(paint);
     image.onload = () => {
       if (!active) return;
       paint();
       theme.addEventListener("change",paint);
+      observer.observe(document.documentElement, { attributes:true, attributeFilter:["data-theme"] });
     };
     image.onerror = () => { if (active) setFailed(photo); };
     image.src = photo.url + "?purpose=frame";
     return () => {
       active = false;
+      observer.disconnect();
       theme.removeEventListener("change",paint);
       image.onload = image.onerror = null;
       canvas.getContext("2d")?.clearRect(0,0,frameSize,frameSize);
     };
-  },[photo,framed]);
-  if (failed === photo) return null;
-  return <figure>
-    {framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
-      <img onError={() => setFailed(photo)} src={photo.url} alt={model}
-        width={compare ? frameSize : photo.width} height={compare ? frameSize : photo.height}
-        className={compare ? media.original : undefined} />}
-    <figcaption>{photo.kind === "enhanced" ? "Enhanced" : "Original"} {photo.original.width} x {photo.original.height}
-      {framed && " (background adapted)"}{" "}
-      <a href={photo.source} rel="noreferrer">{photo.credit}</a>{" "}
-      <a href={photo.license} rel="noreferrer">License</a>
-    </figcaption>
+  },[photo,framed,dark,unavailable]);
+  if (unavailable) return <NoPhoto tr={tr} unavailable/>;
+  return <figure className={media.mount}>
+    <div className={media.frame} data-artwork={ready ? "ready" : "pending"} aria-busy={!ready}>
+      {framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
+        <img ref={original} loading={compare ? "lazy" : "eager"} decoding="async" onLoad={() => setLoaded("original")}
+          onError={() => { setLoaded(undefined); setFailed(photo); }} src={photo.url} alt={model}
+          width={photo.width} height={photo.height} />}
+    </div>
+    {ready ? <figcaption className={media.caption}>
+      <span>{photo.kind === "enhanced" ? (tr ? "İyileştirilmiş" : "Enhanced") : (tr ? "Özgün" : "Original")} {photo.original.width} x {photo.original.height}
+        {framed && (tr ? " (arka plan uyarlandı)" : " (background adapted)")}</span>
+      <span><a href={photo.source} rel="noreferrer">{photo.credit}</a>{" · "}
+        <a href={photo.license} rel="noreferrer">{tr ? "Lisans" : "License"}</a></span>
+    </figcaption> : <span className={media.caption} role="status">{tr ? "Yükleniyor" : "Loading"}</span>}
   </figure>;
 }

@@ -1,0 +1,70 @@
+import type { components } from "./catalog.generated";
+import { publicQuery, type Page } from "./catalog.ts";
+
+type Schemas = components["schemas"];
+// The generated gallery item intersects Photo with an empty OpenAPI refinement.
+export type Product = Omit<Schemas["Product"], "gallery"> & { gallery?: Schemas["Photo"][] };
+export type Field = components["schemas"]["PublishedField"];
+export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal">;
+
+export const options = {
+  driver: {
+    dynamic: ["Dinamik", "Dynamic"], planar: ["Düzlemsel manyetik", "Planar magnetic"],
+    armature: ["Dengeli armatür", "Balanced armature"], electrostatic: ["Elektrostatik", "Electrostatic"],
+    hybrid: ["Hibrit", "Hybrid"]
+  },
+  enclosure: { open: ["Açık arka","Open back"], closed: ["Kapalı arka","Closed back"],
+    "semi-open": ["Yarı açık","Semi-open"] },
+  form: { "in-ear": ["Kulak içi","In-ear"], "wireless-in-ear": ["Kablosuz kulak içi","Wireless in-ear"],
+    "over-ear": ["Kulak çevreleyen","Over-ear"], "on-ear": ["Kulak üzerine oturan","On-ear"] },
+  condition: { new: ["Sıfır","New"], used: ["İkinci el","Used"], refurbished: ["Yenilenmiş","Refurbished"],
+    "open-box": ["Açık kutu","Open box"], demo: ["Teşhir","Display"], damaged: ["Hasarlı","Damaged"],
+    unknown: ["Durum belirtilmedi","Condition unknown"] }
+} as const;
+
+export function label(group: keyof typeof options, key: string, tr: boolean) {
+  const values: Record<string, readonly string[]> = options[group];
+  return Object.hasOwn(values, key) ? values[key][tr ? 0 : 1] : key;
+}
+
+const fields = {
+  driver: ["Sürücü teknolojisi", "Driver technology"], enclosure: ["Kabin", "Enclosure"],
+  sensitivity: ["Hassasiyet", "Sensitivity"], impedance: ["Empedans", "Impedance"],
+  weight: ["Ağırlık", "Weight"], "frequency-response": ["Frekans yanıtı", "Frequency response"],
+  isolation: ["Yalıtım", "Isolation"], distortion: ["Bozulma", "Distortion"]
+};
+
+export function describe(field: Field, tr: boolean) {
+  const { kind, label: code, number, unit } = field.value;
+  const title = fields[kind]?.[tr ? 0 : 1];
+  if (!title) return null;
+  if (kind === "driver" || kind === "enclosure") {
+    if (!code || !Object.hasOwn(options[kind], code) || unit !== "category") return null;
+    return { title, value: label(kind, code, tr) };
+  }
+  if (number == null || !Number.isFinite(number) || number <= 0 ||
+    !(kind === "weight" && unit === "g" || kind === "impedance" && unit === "ohm" ||
+      kind === "sensitivity" && (unit === "dB/mW" || unit === "dB/V"))) return null;
+  return { title, value: number.toLocaleString(tr ? "tr-TR" : "en-US", {maximumFractionDigits: 10}) +
+    " " + (unit === "ohm" ? "Ω" : unit) };
+}
+
+export function photos(product: Product) {
+  const files = new Set<string>(), urls = new Set<string>();
+  return [product.photo, ...product.gallery ?? []].filter(photo => photo != null).filter(photo => {
+    if (files.has(photo.original.sha256) || urls.has(photo.url)) return false;
+    files.add(photo.original.sha256);
+    urls.add(photo.url);
+    return true;
+  });
+}
+
+export function browseUrl(page: Page, changes: Partial<Page>) {
+  const query = { ...page, ...changes, after: undefined };
+  return "/" + query.lang + "/catalog?" + publicQuery(query);
+}
+
+export function detailUrl(page: Page, id: string) {
+  const { market, shipTo, currency, lang } = page;
+  return "/" + lang + "/products/" + encodeURIComponent(id) + "?" + publicQuery({ market, shipTo, currency, lang });
+}
