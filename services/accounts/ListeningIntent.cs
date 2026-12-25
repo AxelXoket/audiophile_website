@@ -71,7 +71,7 @@ internal static class ListeningIntent
             body.Lang is not ("tr" or "en") || ids.Length > 5 ||
             ids.Distinct(StringComparer.Ordinal).Count() != ids.Length ||
             ids.Any(id => id is not { Length: > 0 and <= 128 } ||
-                id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_'))) ||
+                id[0] == '.' || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))) ||
             body.Maximum is <= 0 or > 100000000 || body.Maximum != null && body.Destination == null ||
             body.Destination is { } d && (!Code(d.Market, 2) || !Code(d.ShipTo, 2) || !Code(d.Currency, 3)))
             return null;

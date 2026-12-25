@@ -1,4 +1,5 @@
 using Catalog.Http;
+using System.Net;
 using System.Security.Cryptography;
 
 namespace Catalog.Accounts;
@@ -14,9 +15,27 @@ internal static class WebGateway
         return uri;
     }
 
-    internal static void Map(WebApplication app, string? renderer, string? catalog)
+    internal const string CountryHeader = "X-Client-Country";
+
+    private static string InitialLanguage(HttpContext http, IPAddress? edge)
+    {
+        var peer = http.Connection.RemoteIpAddress;
+        if (peer?.IsIPv4MappedToIPv6 == true) peer = peer.MapToIPv4();
+        if (edge is null || !edge.Equals(peer)) return "en";
+
+        // Only an explicitly configured edge may replace visitor-supplied country information.
+        var headers = http.Request.Headers;
+        var client = headers["X-Client-IP"];
+        if (headers.ContainsKey("X-Original-For") || client.Count != 1 || !IPAddress.TryParse(client[0], out _))
+            return "en";
+        var country = headers[CountryHeader];
+        return country.Count == 1 && string.Equals(country[0], "TR", StringComparison.OrdinalIgnoreCase) ? "tr" : "en";
+    }
+
+    internal static void Map(WebApplication app, string? renderer, string? catalog, bool useEdgeCountry = false)
     {
         if (renderer == null && catalog == null) return;
+        var edge = useEdgeCountry ? app.Services.GetRequiredService<AccessOptions>().Edge : null;
         var pages = Local(renderer);
         var products = Local(catalog);
         if (pages == products) throw new InvalidOperationException("Use separate upstream ports.");
@@ -39,6 +58,12 @@ internal static class WebGateway
             app.MapGet(path, (HttpContext http) => Forward(http, pages, path, "html"));
         foreach (var language in new[] { "en", "tr" })
         {
+            foreach (var area in new[] { "account", "login", "register", "collection", "premium", "research", "assistant",
+                                         "watches", "notifications", "history", "privacy", "security" })
+            {
+                var destination = "/" + language + "/" + area;
+                app.MapGet(destination, (HttpContext http) => Forward(http, pages, destination, "html", accountPage: true));
+            }
             app.MapGet("/" + language + "/products/{id}", (HttpContext http, string id) =>
                 Safe(id) ? Forward(http, pages, "/" + language + "/products/" + id, "html") : Missing(http));
             app.MapGet("/" + language + "/compare", (HttpContext http) =>
@@ -46,7 +71,7 @@ internal static class WebGateway
         }
         app.MapGet("/assets/{file}", (HttpContext http, string file) =>
             !Safe(file) ? Missing(http) :
-            Asset(file, "hero-", ".png") ? Forward(http, pages, "/assets/" + file, "cover") :
+            Asset(file, "hero-", ".png") || Asset(file, "hero-meze-", ".png") ? Forward(http, pages, "/assets/" + file, "cover") :
             Asset(file, "space-", ".ttf") || Asset(file, "plex-", ".ttf") ? Forward(http, pages, "/assets/" + file, "font") :
             file.EndsWith(".js", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "script") :
             file.EndsWith(".css", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "style") :
@@ -68,7 +93,7 @@ internal static class WebGateway
         static bool Safe(string segment) => segment.Length is > 0 and <= 200 &&
             segment[0] != '.' && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
-        async Task Forward(HttpContext http, Uri target, string path, string kind = "json")
+        async Task Forward(HttpContext http, Uri target, string path, string kind = "json", bool accountPage = false)
         {
             var request = http.Request;
             var response = http.Response;
@@ -81,7 +106,8 @@ internal static class WebGateway
                 "inStock" or "sort" or "limit" or "after" or "q") &&
                 !(kind == "json" && key is "lang" or "sourceCurrency") &&
                 !(compare && key == "id") && !(detail && key == "sourceCurrency") &&
-                !(path == "/account" && key is "verify" or "factor")))
+                !(path == "/account" && key is "verify" or "factor") &&
+                !(path is "/en/register" or "/tr/register" && key == "verify" && request.Query[key] == "google")))
             {
                 await Results.Problem(statusCode: 400).ExecuteAsync(http);
                 return;
@@ -104,6 +130,7 @@ internal static class WebGateway
             }
             var nonce = kind == "html" ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
             if (nonce != null) message.Headers.Add("X-Document-Nonce", nonce);
+            if (path == "/") message.Headers.Add("X-Document-Language", InitialLanguage(http, edge));
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
             using var result = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -137,7 +164,7 @@ internal static class WebGateway
             if (kind == "jpeg") response.Headers.Link = result.Headers.GetValues("Link").ToArray();
             if (nonce != null)
             {
-                var login = path == "/account";
+                var login = path == "/account" || accountPage;
                 var forms = login ? "'self' https://accounts.google.com" : "'self'";
                 var frames = login ? "https://challenges.cloudflare.com" :
                     status == 200 && path.Contains("/products/", StringComparison.Ordinal)

@@ -183,12 +183,13 @@ test("Google availability requires the private session response", async () => {
   await assert.rejects(read(json({...opts,google:1})),{status:503});
   await assert.rejects(read(Response.json(opts)),{status:503});
 });
-test("same variant with a different offer cannot enter a reassessment twice", async () => {
+test("same variant with a different offer cannot enter a reassessment twice", async t => {
+  t.mock.method(Date,"now",()=>Date.parse(time));
   const item = {variantId:"test",facts:[],opinions:{truncated:false,groups:[]},measurements:{truncated:false,series:[]},issueGroups:[],
     offer:{source:"test",destination,total:120,observedAt:time,validUntil:"2027-01-01T00:00:00Z"}};
   const job = {id,operation:"research",sequence:5,state:"Completed",report:null,events:null,
     cost:{state:"Settled",spentMicros:12,ceilingMicros:100}};
-  const state = items => json({...job,reassessment:{basis:"current-evidence",items}});
+  const state = items => json({...job,reassessment:{basis:"current-evidence",items}},200,{Date:header});
   const {api} = await session(state([item]),state([item,{...item,offer:{...item.offer,total:125}}]),
     json({...job,id:other}),json({...job,cost:{...job.cost,spentMicros:101},report:{lang:"en",choices:[],gaps:[]}}));
   assert.equal((await api.job(id)).reassessment.items.length,1);
@@ -474,7 +475,8 @@ for (const [field, bytes] of [
   });
 }
 
-test("private quotes keep the condition and link together in notifications and advice", async () => {
+test("private quotes keep the condition and link together in notifications and advice", async t => {
+  t.mock.method(Date,"now",()=>Date.parse(time));
   const quote = { source: "shop", condition: "used", url: "https://shop.example/used", total: 100,
     destination, observedAt: time, validUntil: "2027-01-01T00:00:00Z" };
   const alert = details => json([{ id, watchId: other, read: false, topic: "alternative", destination,
@@ -482,7 +484,7 @@ test("private quotes keep the condition and link together in notifications and a
       alternativeUrl: "https://shop.example/new", alternativeSource: "shop", alternativeTotal: 90, ...details } }]);
   const result = offer => json({ id, operation:"research", sequence:5, state:"Completed", events:null,
     cost:{state:"Settled",spentMicros:12,ceilingMicros:100}, report: { lang:"en", gaps:[],
-      choices:[{ variantId:"item", reason:"within-budget", offer }] } });
+      choices:[{ variantId:"item", reason:"within-budget", offer }] } },200,{Date:header});
   const {api} = await session(alert({}), result(quote), alert({condition:"mint"}), alert({url:"http://shop.example"}),
     alert({alternativeUrl:"https://wrong@shop.example"}), alert({alternativeCondition:"untested"}),
     result({...quote,condition:"mint"}),result({...quote,url:"http://shop.example"}));
@@ -492,4 +494,51 @@ test("private quotes keep the condition and link together in notifications and a
   assert.deepEqual((await api.job(id)).report.choices[0].offer, quote);
   for (let i = 0; i < 4; i++) await assert.rejects(api.notifications(), {status:502});
   for (let i = 0; i < 2; i++) await assert.rejects(api.job(id), {status:502});
+});
+
+const clock = Date.parse(time);
+const header = new Date(clock).toUTCString();
+const reading = {
+  id,operation:"research",sequence:5,state:"Completed",events:null,
+  cost:{state:"Settled",spentMicros:12,ceilingMicros:100},report:null
+};
+const timedOffer = {source:"shop",destination,total:120,observedAt:time,validUntil:new Date(clock+10_000).toISOString()};
+const ranked = {...reading,report:{lang:"en",gaps:[],choices:[{variantId:"item",reason:"wireless",offer:timedOffer}]}};
+const update = {...reading,reassessment:{basis:"current-evidence",items:[{
+  variantId:"item",offer:null,opinions:{truncated:false,groups:[]},measurements:{truncated:false,series:[]},issueGroups:[],
+  facts:[{kind:"weight",label:null,number:204,unit:"g",proofs:[{source:"lab",url:"https://example.org/lab",
+    observedAt:time,expiresAt:timedOffer.validUntil}]}]
+}]}};
+for (const [label,stamp] of [
+  ["missing",null],["invalid","invalid"],["numeric","0"],["local",time],
+  ["duplicate",header+", "+header],["calendar","Mon, 31 Feb 2025 00:00:00 GMT"],
+  ["weekday",header.replace(/^\w+/,header.startsWith("Tue")?"Wed":"Tue")]
+]) test("Hide both kinds of evidence for a " + label + " server date", async t => {
+  t.mock.method(Date,"now",()=>clock-60000);
+  const headers=stamp===null?{}:{Date:stamp};
+  const {api,calls}=await session(json(ranked,200,headers),json(update,200,headers),json(reading,200,headers));
+  for(let i=0;i<2;i++){
+    const view=await api.readJob(id);
+    assert.equal(view.remaining,0);
+    assert.deepEqual(view.job,reading);
+  }
+  const status=await api.readJob(id);
+  assert.ok(status.remaining>0);
+  assert.deepEqual(status.job,reading);
+  assert.deepEqual(calls.map(c=>c.method),["GET","GET","GET"]);
+});
+for(const [name,skew,progress,remaining] of [
+  ["slow with a current server clock",-60000,0,9000],
+  ["slow at server expiry",-60000,10000,0],
+  ["ahead before expiry",9999,0,1],
+  ["ahead at expiry",10000,0,0]
+]) test("Limit evidence when the device is "+name,async t=>{
+  t.mock.method(Date,"now",()=>clock+skew);
+  const date={Date:new Date(clock+progress).toUTCString()};
+  const {api}=await session(json(ranked,200,date),json(update,200,date));
+  for (const row of [ranked,update]) {
+    const result=await api.readJob(id);
+    assert.equal(result.remaining,remaining);
+    assert.deepEqual(result.job,remaining?row:reading);
+  }
 });

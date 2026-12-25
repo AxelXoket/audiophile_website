@@ -92,6 +92,42 @@ public sealed partial class CatalogTests
         Assert.Empty(withdrawn.Grants);
     }
 
+    [Fact]
+    public async Task MediaLeasesAndReadersShareTheSourceLimit()
+    {
+        var db = await Published();
+        var photo = DemoServer.LoadPhotos()["airpods-pro-3"];
+        await using var admin = await fixture.Connect(db);
+        await using var worker = await fixture.Connect(db, "test_ingestion");
+        await using var reader = await fixture.Connect(db, "test_reader");
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var feeds = new RefreshDb(fixture, db);
+        foreach (var revision in new[] { 9007199254740991L, 9007199254740992L })
+        {
+            bool visible = revision == 9007199254740991L;
+            var key = photo.GrantKey;
+            var grant = new Grant(revision, ProductPhoto.Required, Now.AddHours(1));
+            await ChangeGrantAsync(rights, key, grant, Cancel);
+            var task = Guid.NewGuid();
+            var token = Guid.NewGuid();
+            await Execute(admin, $"""
+                INSERT INTO ingestion.media_target(id,source,grant_version,kind,variant,market,
+                    reference,endpoint,lease,lease_end)
+                VALUES ('{task}','{key}',{revision},'photo','airpods-pro-3','TR',
+                    'mock','https://fixture.invalid/photo','{token}',now()+interval '1 minute')
+                """);
+            var page = await feeds.Read();
+            var json = await PhotoGrants(reader, page, new[] { new { photo.Variant, photo.Sha256 } });
+            Assert.NotNull(json);
+            var grants = JsonNode.Parse(json)!.AsObject();
+            Assert.Equal(visible, grants.ContainsKey(key));
+            Assert.Equal(visible, await Scalar(worker, $"SELECT ingestion.hold_photo_use('{key}',{revision},0)"));
+            Assert.Equal(visible, await Scalar(worker, $"SELECT ingestion.media_allowed('{task}','{token}')"));
+            Assert.Equal(visible, await Scalar(admin, $"SELECT EXISTS(SELECT FROM ingestion.active_media WHERE id='{task}')"));
+            Assert.Equal(1L, await Scalar(admin, $"SELECT count(*) FROM ingestion.media_target WHERE id='{task}'"));
+        }
+    }
+
     private static async Task<string?> PhotoGrants(NpgsqlConnection reader, Snapshot page, object input)
     {
         await using var cmd = new NpgsqlCommand("SELECT read_model.photo_grants($1,$2,$3)::text", reader);
@@ -424,6 +460,66 @@ public sealed partial class CatalogTests
         Assert.Equal(low.Sha256, await Selected());
     }
 
+    private NpgsqlDataSource IstanbulReader(string db) =>
+        NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(fixture.Connection(db, "test_reader"))
+        {
+            Timezone = "Europe/Istanbul"
+        }.ConnectionString);
+
+    private static async Task CheckOffset(NpgsqlDataSource source)
+    {
+        await using var reader = await source.OpenConnectionAsync(Cancel);
+        Assert.Equal(10800, await Scalar(reader,
+            "SELECT extract(timezone FROM timestamptz '9999-12-31 22:00:00+00')::integer"));
+    }
+
+    [Fact]
+    public async Task FullCatalogUsesUtcForPhotoGrants()
+    {
+        var db = await Published();
+        var photo = DemoServer.LoadPhotos()["airpods-pro-3"];
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var admin = await fixture.Connect(db);
+        await using var source = IstanbulReader(db);
+        await CheckOffset(source);
+        var catalog = new PostgresCatalog(source);
+        var last = new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero).AddTicks(9999990);
+        var key = photo.GrantKey;
+        await ChangeGrantAsync(rights, key, new(1, ProductPhoto.Required, last), Cancel);
+        await Execute(admin, "SET TIME ZONE 'Europe/Istanbul'");
+        var full = await catalog.ReadAsync(Cancel);
+        Assert.Equal(last, full.Grants[key].ExpiresAt);
+        Assert.Equal(TimeSpan.Zero, full.Grants[key].ExpiresAt.Offset);
+        Assert.Contains("demo", full.Grants.Keys);
+        var curated = (string)(await Scalar(admin, "SELECT payload::text FROM read_model.curated"))!;
+        Assert.Equal(last, JsonSerializer.Deserialize<Snapshot>(curated)!.Grants[key].ExpiresAt);
+        foreach (var expiry in new[] { "infinity", "10000-01-01 00:00:00+00" })
+        {
+            await Execute(admin, $"UPDATE rights.source SET expires_at='{expiry}' WHERE source='{key}'");
+            full = await catalog.ReadAsync(Cancel);
+            Assert.DoesNotContain(key, full.Grants.Keys);
+            Assert.Contains("demo", full.Grants.Keys);
+            Assert.False((bool)(await Scalar(admin,
+                $"SELECT (payload->'Grants') ? '{key}' FROM read_model.curated"))!);
+        }
+    }
+
+    [Fact]
+    public async Task OfferSliceKeepsTheLastValidUtcGrant()
+    {
+        var db = await Published();
+        await using var admin = await fixture.Connect(db);
+        await using var source = IstanbulReader(db);
+        await CheckOffset(source);
+        var request = new CatalogRead(["ananda-stealth"], new Destination("DE", "FR", "EUR"));
+        var catalog = new PostgresCatalog(source);
+        await Execute(admin, "UPDATE rights.source SET expires_at='9999-12-31 22:00:00+00' WHERE source='demo'");
+        var slice = await catalog.ReadAsync(request, Cancel);
+        Assert.NotEmpty(slice.Listings);
+        Assert.Equal(new DateTimeOffset(9999, 12, 31, 22, 0, 0, TimeSpan.Zero), slice.Grants["demo"].ExpiresAt);
+        Assert.Equal(TimeSpan.Zero, slice.Grants["demo"].ExpiresAt.Offset);
+    }
+
     [Fact]
     public async Task InfinitePhotoRightsCannotExposeAJpeg()
     {
@@ -433,7 +529,8 @@ public sealed partial class CatalogTests
         await using var rights = await fixture.Connect(db, "test_rights");
         var mask = (int)(ProductPhoto.Required | Usage.EditMedia);
         await using var importer = await fixture.Connect(db, "test_ingestion");
-        await using var source = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var source = IstanbulReader(db);
+        await CheckOffset(source);
         await using var app = DemoServer.Create(0, TimeProvider.System, database: source, photos: photos);
         await app.StartAsync(Cancel);
         using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));

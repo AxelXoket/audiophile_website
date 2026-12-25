@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, appendFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { catalog } from "../app/catalog.ts";
@@ -10,7 +11,7 @@ import { watchJob } from "../app/research.ts";
 
 const origin = process.env.BFF_ORIGIN;
 const input = createInterface({ input: process.stdin });
-const { a, b, discussionSession, c, d, job, pass, factor } = JSON.parse((await once(input, "line"))[0]);
+const { a, b, discussionSession, c, d, screens, job, pass, factor } = JSON.parse((await once(input, "line"))[0]);
 const renderer = spawn(process.execPath, ["start.mjs"], {
   stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true
 });
@@ -63,18 +64,36 @@ try {
   const document = await fetch(url, { redirect: "error" });
   assert.equal(document.status, 200);
   const html = await document.text();
-  assert.match(html, /ananda/i);
-  assert.match(html, /<li>/);
+  assert.ok(/ananda/i.test(html));
+  assert.ok(/<li>/.test(html));
+  assert.ok(/3,5 mm \/ 4,4 mm/.test(html.split("<body").at(-1).split("<script")[0]));
   assert.match(document.headers.get("cache-control"), /no-store/);
   const csp = document.headers.get("content-security-policy");
   assert.ok(csp.split("; ").includes("style-src 'self'"));
   assert.ok(!csp.includes("unsafe-inline"));
-  const nonce = csp.match(/nonce-([a-zA-Z0-9+/]{32})/)[1];
-  assert.ok(html.includes('nonce="' + nonce + '"'));
+  function pageNonce(policy) {
+    const tokens=policy.split("; ").find(d=>d.startsWith("script-src ")).split(" ");
+    const nonces=tokens.filter(t=>/^'nonce-[a-zA-Z0-9+/]{32}'$/.test(t));
+    assert.equal(nonces.length,1);
+    return nonces[0].slice(7,-1);
+  }
+  function signedTheme(markup,nonce) {
+    const head=markup.split("</head>")[0];
+    const tags=[...head.matchAll(/<script\b([^>]*)>([^<]*)<\/script>/g)];
+    return tags.length===1 && tags[0][2].includes("catalog.theme") &&
+      tags[0][1].trim()==='nonce="'+nonce+'"';
+  }
+  const nonce=pageNonce(csp);
+  assert.ok(signedTheme(html,nonce));
   const second = await fetch(origin + "/account", { headers: { Cookie: a } });
   assert.equal(second.status, 200);
   assert.ok(!second.headers.get("content-security-policy").includes(nonce));
   const shell = await second.text();
+  const nextNonce=pageNonce(second.headers.get("content-security-policy"));
+  assert.ok(nonce!==nextNonce && signedTheme(shell,nextNonce));
+  assert.equal(signedTheme(shell,nonce),false);
+  assert.equal(signedTheme(html,nextNonce),false);
+  assert.equal(signedTheme(html.replace(/<script\b[^>]*>/,"<script>"),nonce),false);
   assert.ok(!shell.includes(a.split("=")[1]) && !/csrfToken|s12-pro|__Host-session/i.test(shell));
   assert.equal((await fetch(origin + "/en/catalog?market=DE&currency=EUR")).status, 400);
   for (const suffix of ["x", "x&id=x", "a&id=b&id=c&id=d&id=e&id=f"]) {
@@ -93,8 +112,14 @@ try {
   const rejected = [];
   const failures = [];
   let challengeScripts = 0;
+  const remembered = [];
   const frames = [];
   await profile.route("**/*", route => {
+    const req=route.request();
+    if (req.method()==="POST" && /^\/api\/v1\/(research|assistant)(\/|$)/.test(new URL(req.url()).pathname)) {
+      rejected.push("research");
+      return route.abort();
+    }
     if (route.request().url() === "https://www.youtube-nocookie.com/embed/abcdefghijk") {
       frames.push(route.request().headers());
       return route.fulfill({ contentType:"text/html", body:"<p>Fixture player</p>" });
@@ -104,11 +129,13 @@ try {
       return route.fulfill({ contentType: "application/javascript", body:
         `window.turnstile={render(el,options){
           if(options.sitekey==='test'&&options.action==='google')
-            options.callback('${stage === "Google factor" ? "google-factor" : "google"}');
+            options.callback('${stage === "Google factor" ? "google-factor" : stage === "Google registration" ? "google-register" : "google"}');
           if(options.sitekey==='test'&&['login','register'].includes(options.action))
             options.callback(options.action==='login'?'${stage === "second factor" ? "action-factor" : "action"}':'registration');
           return 'test'},remove(){}}` });
     }
+    if (req.url()===origin+"/auth/google" && req.method()==="POST")
+      remembered.push(new URLSearchParams(req.postData()).getAll("remember"));
     if (route.request().url() === origin + "/auth/google" ||
         (route.request().url() === origin + "/auth/login" && ["challenge","second factor"].includes(stage)) ||
         (route.request().url() === origin + "/auth/register" && stage === "registration"))
@@ -118,6 +145,8 @@ try {
     return route.abort();
   });
   const page = await profile.newPage();
+  profile.on("page", tab => tab.on("popup",()=>rejected.push("popup")));
+  page.on("popup",()=>rejected.push("popup"));
   page.setDefaultTimeout(10000);
   page.on("pageerror", () => failures.push("script"));
   page.on("response", response => {
@@ -126,7 +155,7 @@ try {
   stage = "anonymous";
   await page.goto(origin + "/account");
   const text = value => page.getByText(value, { exact: true }).waitFor();
-  await text("signed-out");
+  await text("Signed out");
   const button = name => page.getByRole("button", { name, exact: true });
   const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value);
   const proceed = () => button("Continue").click();
@@ -148,10 +177,22 @@ try {
   assert.ok(await form.locator("input[name=__RequestVerificationToken]").inputValue());
   stage = "registration";
   const email = "synthetic@example.invalid";
-  await button("Create account").click();
+  await page.getByRole("link",{name:"Create account",exact:true}).click();
+  await page.waitForURL("**/en/register#*");
+  await button("Sign up with Google").waitFor();
+  assert.equal(await form.locator("[name=registerLanguage]").inputValue(),"en");
+  let registrationPosts = 0;
+  page.on("request",req => {
+    if (req.method()==="POST" && new URL(req.url()).pathname==="/auth/register") registrationPosts++;
+  });
   await fill("Username", "newlistener");
   await fill("Email", email);
   await fill("Password", pass);
+  await fill("Confirm password", pass+" ");
+  await proceed();
+  await page.getByRole("alert").filter({hasText:"Passwords do not match."}).waitFor();
+  assert.equal(registrationPosts,0);
+  assert.equal(await page.evaluate(()=>document.activeElement.name),"confirmation");
   await fill("Confirm password", pass);
   await proceed();
   await text("Complete verification and submit again.");
@@ -160,9 +201,12 @@ try {
   const receipt = once(input, "line");
   console.log("MAIL");
   const [code] = await receipt;
+  await page.reload();
   await fill("Email code", code);
   await proceed();
   assert.equal(challengeScripts, 1);
+  await page.waitForURL("**/en/login#*");
+  assert.equal(await cookie(),undefined);
   stage = "challenge";
   await fill("Email or username", email);
   await fill("Password", pass);
@@ -170,10 +214,11 @@ try {
   await text("Complete verification and submit again.");
   assert.equal(await cookie(), undefined);
   await proceed();
-  await text("member");
+  await text("Signed in");
   assert.equal(await page.evaluate(() => "turnstile" in window), false);
-  assert.equal(challengeScripts, 1);
+  assert.equal(challengeScripts, 2);
   assert.equal((await cookie()).expires, -1);
+  await page.goto(origin + "/account");
   passed("Google form, local callback and server-requested verification");
   stage = "authenticator setup";
   await button("List sessions").click();
@@ -188,7 +233,7 @@ try {
   assert.equal(await page.locator("[data-recovery]").count(), 0);
   passed("current session and authenticator enrollment with one-time recovery codes");
   await button("Sign out").click();
-  await text("signed-out");
+  await text("Signed out");
   stage = "second factor";
   await fill("Email or username", "listener");
   await fill("Password", pass);
@@ -198,16 +243,17 @@ try {
   await proceed();
   await page.getByLabel("Authenticator or recovery code").waitFor();
   assert.equal(await cookie(), undefined);
+  await page.reload();
   await fill("Authenticator or recovery code", factor);
   await proceed();
-  await text("member");
-  assert.equal(challengeScripts, 2);
+  await text("Signed in");
+  assert.equal(challengeScripts, 3);
   assert.equal(await page.evaluate(() => "turnstile" in window), false);
   const persistent = await cookie();
   const lifetime = persistent.expires - Date.now() / 1000;
   assert.ok(persistent.httpOnly && persistent.secure && Math.abs(lifetime - 30 * 86400) < 90);
   await button("Sign out").click();
-  await text("signed-out");
+  await text("Signed out");
   passed("synthetic email, local login, second factor and 30-day session");
   const session = async cookie => {
     const [name, value] = cookie.split("=");
@@ -223,7 +269,7 @@ try {
   await session(a);
   await page.reload();
   stage = "private data";
-  await text("member");
+  await text("Signed in");
   await text("Free");
   await text("Sales closed");
   assert.equal(await page.evaluate(() => document.cookie.includes("__Host-session")), false);
@@ -271,11 +317,40 @@ try {
   await changed(a, "he1000se", "s12-pro");
   await button("Remove").click();
   await page.locator("li").waitFor({ state: "detached" });
-  await text("member");
+  await text("Signed in");
   page.on("response", res => {
     if (/^\/api\/v1\/(member-)?comments\//.test(new URL(res.url()).pathname))
       passed("thread transport " + res.request().method() + " " + res.status());
   });
+  async function productScreen(tab,name,animations="disabled") {
+    if(process.env.WEB_TEST_PREVIEW!=="1") return;
+    await tab.evaluate(()=>document.fonts.ready);
+    const shot=await tab.screenshot({path:"product-"+name+".png",fullPage:true,animations});
+    const sha256=createHash("sha256").update(shot).digest("hex");
+    if(process.env.WEB_CAPTURE) await appendFile(join(process.env.WEB_CAPTURE,"detail-shots.jsonl"),
+      JSON.stringify({name:"product-"+name+".png",sha256})+"\n");
+    passed("product capture "+name+" "+sha256);
+    return shot;
+  }
+  async function productFits(tab,root,controls) {
+    const previous=tab.viewportSize();
+    try {
+      for(const width of [320,390,768,1440]) {
+        await tab.setViewportSize({width,height:width<500?844:900});
+        await tab.evaluate(()=>document.fonts.ready);
+        const view=await root.evaluate((section,selector)=>{
+          const d=document.documentElement;
+          const box=section.getBoundingClientRect();
+          const items=[...section.querySelectorAll(selector)].map(node=>{
+            const {left,right,width,height}=node.getBoundingClientRect();
+            return left>=box.left && right<=box.right && width>0 && height>0;
+          });
+          return {items,overflow:d.scrollWidth-d.clientWidth,inside:box.left>=0 && box.right<=innerWidth};
+        },controls);
+        assert.ok(view.inside && view.overflow<=0 && view.items.length>0 && view.items.every(Boolean));
+      }
+    } finally {await tab.setViewportSize(previous);}
+  }
   stage = "member discussion";
   const discussion = origin + "/en/products/ananda-stealth?market=DE&shipTo=FR&currency=EUR";
   const announceChange = () => other.evaluate(() => {
@@ -300,6 +375,11 @@ try {
   stage = "first public note";
   await text("Scope One");
   await text("Sound <b>stage</b>");
+  const activeComments=page.locator('section[aria-label="Product comments"]');
+  await activeComments.locator("article").waitFor();
+  await productFits(page,activeComments,"article,textarea,article button");
+  await productScreen(page,"en-comments");
+  passed("populated discussion and member form remain usable at four widths");
   await fill("Comment", "private draft");
   await session(discussionSession);
   await announceChange();
@@ -364,10 +444,57 @@ try {
   await other.bringToFront();
   await other.goto(origin + "/account");
   await other.getByRole("button", {name:"Sign out",exact:true}).click();
-  await other.getByText("signed-out", {exact:true}).waitFor();
+  await other.getByText("Signed out", {exact:true}).waitFor();
   await page.bringToFront();
   await text("Anonymous");
   await text("Sound <b>stage</b>");
+  stage = "active guest discussion entry";
+  const guestTest=await profile.newPage();
+  guestTest.setDefaultTimeout(7000);
+  guestTest.on("pageerror",()=>failures.push("guest discussion"));
+  const guestLayout=[];
+  try {
+    for(const lang of ["tr","en"]) for(const width of [768,320]) {
+      await guestTest.setViewportSize({width,height:width<500?844:940});
+      await guestTest.goto(discussion.replace("/en/","/"+lang+"/"));
+      const group=guestTest.locator("section[aria-label]:has(>article[id^=comment-])");
+      await group.locator("article").waitFor();
+      const commentBar=group.locator(":scope > a[href='/"+lang+"/login']");
+      await commentBar.waitFor();
+      await guestTest.evaluate(()=>document.fonts.ready);
+      await commentBar.focus();
+      await guestTest.keyboard.press("Tab");
+      const next=await group.evaluate(node=>node.querySelector("article button")===document.activeElement);
+      await guestTest.keyboard.press("Shift+Tab");
+      const entry=await commentBar.evaluate(link=>{
+        const article=document.querySelector("article:has(>h1)");
+        const video=article.lastElementChild.querySelector("section[aria-label] button");
+        const code=article.lastElementChild.querySelector(":scope > p");
+        const left=node=>node.getBoundingClientRect().left;
+        const summary=article.querySelector('a[href="#offers"]').parentElement;
+        const box=link.getBoundingClientRect();
+        const overlaps=[link.previousElementSibling,link.nextElementSibling].some(node=>{
+          const area=node.getBoundingClientRect();
+          return area.top<box.bottom && area.bottom>box.top && area.left<box.right && area.right>box.left;
+        });
+        return {linkHeight:box.height,linkWidth:box.width,overlaps,
+          active:document.activeElement===link && link.matches(":focus-visible"),
+          hit:document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===link,
+          comments:link.parentNode.querySelectorAll("article").length,summary:left(summary),
+          code:left(code),video:left(video),inside:video.getBoundingClientRect().right<=summary.getBoundingClientRect().right};
+      });
+      await productScreen(guestTest,lang+"-guest-comments-"+width);
+      await commentBar.click();
+      await guestTest.waitForURL(origin+"/"+lang+"/login");
+      await guestTest.locator("input[type=password]").waitFor();
+      guestLayout.push({...entry,lang,width,next,clicked:true});
+      if(process.env.WEB_CAPTURE) await writeFile(join(process.env.WEB_CAPTURE,"guest-comments.json"),JSON.stringify(guestLayout));
+      passed("filled guest entry "+JSON.stringify(guestLayout.at(-1)));
+    }
+  } finally {
+    await guestTest.close();
+    await page.bringToFront();
+  }
   await button("Replies (1)").click();
   stage = "guest reply";
   await text("A reply");
@@ -403,7 +530,7 @@ try {
   stage = "resume member";
   await session(a);
   await page.goto(origin + "/account");
-  await text("member");
+  await text("Signed in");
   stage = "session end";
   const status = await page.evaluate(async () => {
     const { csrfToken } = await (await fetch("/api/v1/me")).json();
@@ -411,7 +538,7 @@ try {
   });
   assert.equal(status, 204);
   await button("Refresh").click();
-  await text("signed-out");
+  await text("Signed out");
   assert.equal(await page.locator("li").count(), 0);
   await page.goto(url);
   await page.locator("li").filter({ hasText: /ananda/i }).waitFor();
@@ -432,14 +559,50 @@ try {
       Array.from(document.fonts).some(face => face.family.replaceAll('"',"") === name && face.status === "loaded"));
   }), true);
   const open = page.getByRole("button", { name: /Hızlı incele .*ananda/i });
+  const plugSources = async (container, tr, card = false) => {
+    await container.waitFor({state:"visible"});
+    const summary = container.locator("summary").filter({hasText:tr ? "Kablolu · Bluetooth" : "Wired · Bluetooth"});
+    if (card) {
+      await summary.focus();
+      await summary.press("Enter");
+    }
+    const text = await container.innerText();
+    assert.ok(text.includes(tr ? "3,5 mm / 4,4 mm" : "3.5 mm / 4.4 mm"));
+    assert.ok(text.includes("2 × A2DC") && text.includes("Bluetooth"));
+    const reference = container.locator('a[href="https://copy.invalid/product"]');
+    assert.equal(await reference.count(),1);
+    assert.ok(await reference.isVisible());
+    for (const site of ["desk", "cable"])
+      assert.equal(await container.locator('a[href="https://' + site + '.invalid/product"]').count(), 3);
+    if (card) {
+      await summary.press("Space");
+      assert.equal(await reference.isVisible(),false);
+      assert.ok(await summary.evaluate(el => el === document.activeElement));
+    }
+  };
+  await plugSources(page.locator("article").filter({has:open}),true,true);
+  const cardLight = () => open.evaluate(button =>
+    ["::before","::after"].map(layer => Number(getComputedStyle(button.closest("li"),layer).opacity)));
+  await open.hover();
+  assert.ok((await cardLight()).every(opacity => opacity > 0));
   await open.click();
   const view = page.getByRole("dialog");
   await view.locator("canvas").first().waitFor();
   await view.getByRole("heading", { name: /ananda/i }).waitFor();
+  assert.deepEqual(await cardLight(), [0,0]);
+  await plugSources(view,true);
   assert.match(await view.innerText(), /515 EUR/);
   await page.keyboard.press("Escape");
   assert.equal(await view.count(), 0);
   assert.equal(await open.evaluate(button => button === document.activeElement), true);
+  await open.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok((await cardLight()).every(opacity => opacity > 0));
+  await page.mouse.move(1,1);
+  assert.deepEqual(await cardLight(), [0,0]);
+  await open.hover();
+  assert.ok((await cardLight()).every(opacity => opacity > 0));
+  await page.mouse.move(1,1);
+  passed("card glow follows hover only outside an open quick view");
   passed("catalog navigation, typefaces, quick view, delivered total and keyboard return");
   stage = "three local gallery frames";
   const itemPath = origin + "/api/v1/products/" + id + "?*";
@@ -626,10 +789,12 @@ try {
     delete updated.data.gallery;
     const listAfter = structuredClone(listBefore);
     delete listAfter.data[0].photo;
+    delete listAfter.data[0].fields;
+    delete updated.data.fields;
     const filtersAfter = structuredClone(filtersBefore);
     for (const envelope of [updated,listAfter,filtersAfter]) envelope[field]++;
     const previous = structuredClone(album);
-    previous.data.fields = [{value:{ kind:"impedance", number:59, unit:"ohm" },
+    previous.data.fields = [...previous.data.fields,{value:{ kind:"impedance", number:59, unit:"ohm", revision:"v1", curve:null, label:null },
       proofs:[{source:"Prior lab", url:"https://camera.example/lab", license:"Fixture",
         digest:"a".repeat(64), expiresAt:album.displayUntil}]}];
     try {
@@ -647,6 +812,7 @@ try {
       const dialog = tab.getByRole("dialog");
       await dialog.locator("figure img").waitFor();
       assert.match(await dialog.innerText(),/Prior lab/);
+      await plugSources(dialog,true);
       assert.match(await dialog.innerText(),/515 EUR/);
       await tab.evaluate(() => {
         const card = document.querySelector("article");
@@ -656,7 +822,8 @@ try {
             observer.disconnect();
             const modal = document.querySelector("dialog[open]");
             resolve({ listed: card.isConnected, waiting: !!modal?.querySelector("[role=status]"),
-              stale: !!modal?.querySelector("figure,dl,a") || /Frame 1|Prior lab|515 EUR/.test(modal?.textContent ?? "") });
+              stale: !!document.querySelector('a[href="https://desk.invalid/product"]') ||
+                !!modal?.querySelector("figure,dl,a") || /Frame 1|Prior lab|515 EUR/.test(modal?.textContent ?? "") });
           });
           observer.observe(card,{subtree:true,childList:true});
         });
@@ -740,33 +907,132 @@ try {
   await page.locator('input[type="hidden"][name="id"]').nth(1).waitFor({state:"attached"});
   assert.equal(await page.locator('input[type="hidden"][name="id"]').count(), 2);
   await button("Compare products").click();
-  await page.locator("article:has(> h1)").nth(1).waitFor();
-  assert.equal(await page.locator("article:has(> h1)").count(), 2);
-  await restorePage("article:has(> h1)", 2);
+  await page.locator("article:has(> h2)").nth(1).waitFor();
+  assert.equal(await page.locator("article:has(> h2)").count(), 2);
+  await restorePage("article:has(> h2)", 2);
   passed("list, product and comparison restored after pagehide, partial service interruption");
   passed("server product documents, delivered costs and two-product comparison");
-  stage = "research library";
-  // Lose only the first response, after the server committed the reservation.
-  await page.addInitScript(() => {
-    const send = window.fetch;
-    window.requestProof = { count: 0, same: false, statuses: [] };
-    let key;
-    window.fetch = async (path, init) => {
-      if (path !== "/api/v1/research" || init?.method !== "POST") return send(path, init);
-      const res = await send(path, init);
-      const proof = window.requestProof;
-      proof.statuses.push(res.status);
-      const next = new Headers(init.headers).get("Idempotency-Key");
-      if (++proof.count === 1) {
-        key = next;
-        await res.arrayBuffer();
-        throw new TypeError("Lost local receipt");
-      }
-      proof.same = !!key && key === next;
-      window.fetch = send;
-      return res;
+  {
+    const comparisonAddress = page.url();
+    const selectedIds = new URL(comparisonAddress).searchParams.getAll("id");
+    const capture = async name => {
+      if (process.env.WEB_TEST_PREVIEW === "1")
+        await page.screenshot({path: name + ".png", fullPage:true, animations:"disabled"});
     };
-  });
+    const paid = [];
+    const observe = r => {
+      if (r.method() === "POST" && /^\/api\/v1\/(research|assistant)(\/|$)/.test(new URL(r.url()).pathname))
+        paid.push(new URL(r.url()).pathname);
+    };
+    profile.on("request",observe);
+    const fits = async () => {
+      for (const width of [320,390,768,1440]) {
+        await page.setViewportSize({width,height:940});
+        await page.evaluate(() => document.fonts.ready);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), stage+" "+width);
+      }
+    };
+    stage = "home and public search";
+    if (process.env.WEB_LANDING_ENTRY==="1") {
+      assert.notEqual(process.env.WEB_GATEWAY_MATRIX,"1");
+      stage="landing entry";
+      const {landingEntry}=await import("./landing-entry.mjs");
+      await landingEntry(browser,origin);
+      await page.bringToFront();
+      passed("landing routes, original artwork GETs, keyboard sources, failures, search and accounts");
+      stage="home and public search";
+    }
+    await page.goto(origin + "/tr");
+    await page.waitForFunction(()=>document.querySelectorAll('[data-cylinder] [data-state="ready"]').length===18);
+    const images=page.locator("[data-cylinder] figure img");
+    assert.equal(await images.count(),18);
+    await images.evaluateAll(items=>Promise.all(items.map(image=>image.decode())));
+    assert.equal(await page.locator("#guide figure[data-art]").count(),4);
+    await page.locator("section[data-running]").getByText("Temsili görsel · Yapay zekâ",{exact:true}).waitFor();
+    await fits();
+    await capture("home");
+    const lookup = page.getByLabel("Model ara",{exact:true});
+    await lookup.fill("ananda");
+    await lookup.press("Enter");
+    await page.waitForURL("**/tr/catalog?*");
+    assert.equal(new URL(page.url()).searchParams.get("q"),"ananda");
+    assert.equal(new URL(page.url()).searchParams.get("market"),"TR");
+    await page.locator("li").filter({hasText:/ananda/i}).first().waitFor();
+    passed("home search, decorative illustration, TR market and phone widths");
+    stage = "free membership guard";
+    await session(d);
+    await page.goto(origin + "/tr/research");
+    await page.getByRole("link",{name:"Üyeliği incele"}).waitFor();
+    async function checkPreview() {
+      const chat = page.locator("[data-preview]");
+      await chat.waitFor();
+      assert.equal(await chat.evaluate(node => node.inert), true);
+      assert.equal(await chat.locator("a,form,[tabindex]").count(),0);
+      assert.equal(await chat.locator("textarea,select,button").evaluateAll(items =>
+        items.length >= 4 && items.every(item => item.disabled)),true);
+      await chat.locator("textarea").click({force:true});
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      assert.equal(await chat.evaluate(node => node.contains(document.activeElement)),false);
+      assert.equal(await chat.locator("textarea").inputValue(),"");
+      assert.deepEqual(paid,[]);
+    }
+    await checkPreview();
+    await page.getByRole("link",{name:"Üyeliği incele"}).click();
+    await text("Katalog, kıyas ve koleksiyon ücretsiz.");
+    await text("Oturum açık");
+    await fits();
+    await capture("premium");
+    stage = "comparison to research";
+    await session(c);
+    await page.goto(comparisonAddress);
+    await page.getByRole("link",{name:"Deep research preview",exact:true}).click();
+    const selection = page.locator("[data-preview] [data-model]");
+    const codes=async ids=>{
+      await selection.nth(ids.length-1).waitFor();
+      assert.deepEqual(await selection.evaluateAll(rows=>rows.map(el=>el.dataset.model)),ids);
+      assert.ok((await selection.allTextContents()).every(name=>name.length && !ids.includes(name)));
+    };
+    await checkPreview();
+    await codes(selectedIds);
+    await page.locator("[data-preview]").getByText(/DE\s*FR · EUR/).waitFor();
+    assert.equal(new URL(page.url()).search,"");
+    await fits();
+    passed("free limits and exact comparison selection with delivery context");
+    stage = "research selection changed in place";
+    await page.evaluate(() => location.hash = "market=TR&shipTo=TR&currency=TRY&id=s12-pro");
+    await page.locator('[data-model="s12-pro"]').waitFor();
+    await codes(["s12-pro"]);
+    await page.locator("[data-preview]").getByText(/TRY/).waitFor();
+    await page.evaluate(() => location.hash += "&id=..");
+    await text("Invalid selection. Select again in the catalog.");
+    assert.equal(await button("Submit request").count(),0);
+    stage = "member routes";
+    for (const [path,label] of Object.entries({account:"Hesabım",collection:"Koleksiyon",privacy:"Verilerim",
+        security:"Güvenlik",history:"Geçmiş",notifications:"Bildirimler",watches:"Fiyat takibi",assistant:"Asistan",research:"Derin araştırma"})) {
+      const response = await page.goto(origin+"/tr/"+path+"#market=DE&shipTo=FR&currency=EUR"+
+        (["watches","assistant","research"].includes(path) ? "&id=ananda-stealth" : ""));
+      assert.equal(response.status(),200);
+      assert.match(response.headers()["cache-control"],/no-store/);
+      await page.getByRole("heading",{name:label,level:1,exact:true}).waitFor();
+      await text("Oturum açık");
+      if (path==="watches") assert.equal(await page.locator("[name=variant]").inputValue(),"ananda-stealth");
+      if (["assistant","research"].includes(path)) {
+        await checkPreview();
+        await codes(["ananda-stealth"]);
+        assert.equal(await page.locator("[data-preview] select").inputValue(),path);
+        if(path==="research") {
+          await fits();
+          await capture("research");
+        }
+      }
+    }
+    await page.setViewportSize(viewport);
+    profile.off("request",observe);
+    assert.deepEqual(paid,[]);
+    passed("ten member destinations and no paid POST before approval");
+  }
+  stage = "research library";
   await session(c);
   await page.goto(origin + "/account");
   await text("Premium");
@@ -774,6 +1040,96 @@ try {
   await button("Read research").click();
   await text("Request status Completed");
   await text("Cost status Settled");
+  stage = "completed research lifetime";
+  const gaps = [];
+  const evidenceProfile = await browser.newContext({serviceWorkers:"block"});
+  await evidenceProfile.addCookies(await profile.cookies());
+  try {
+    let reads = 0, paid = 0;
+    const tab = await evidenceProfile.newPage();
+    tab.setDefaultTimeout(6000);
+    const now = Date.now();
+    await tab.clock.install({time:now});
+    await tab.clock.pauseAt(now + 2000);
+    const iso = ms => new Date(now+ms).toISOString();
+    let hold;
+    const pause = new Promise(resolve => hold = resolve);
+    await tab.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== origin) { rejected.push(true); return route.abort(); }
+      if (req.method() !== "GET") paid++;
+      if (!/^\/api\/v1\/research\/[0-9a-f-]{36}$/.test(url.pathname)) return route.continue();
+      const n = ++reads;
+      assert.equal(req.method(),"GET");
+      const headers = {"Cache-Control":"private, no-store",Date:new Date(now).toUTCString()};
+      if (n === 2) await pause;
+      if (n === 4 || n === 7) return route.fulfill({status:n===4?503:404,headers,body:""});
+      const offer = {source:"Short offer", total:128, destination:{market:"DE",shipTo:"FR",currency:"EUR"},
+        observedAt:iso(-6000),validUntil:iso(n === 1 ? 7000 : 160000)};
+      const row = {id:url.pathname.split("/").at(-1),operation:"research",state:"Completed",sequence:5,
+        events:null,cost:{state:"Settled",spentMicros:10,ceilingMicros:20},report:null};
+      if (n === 1) row.report={lang:"en",gaps:[],choices:[{variantId:"s12-pro",reason:"wireless",offer}]};
+      if (n === 2 || n >= 5) row.reassessment = {basis:"current-evidence",items:[{
+        variantId:"s12-pro", offer:null, facts:[{kind:"weight",label:null,number:204,unit:"g",
+          proofs:[{source:n === 2?"Limited lab":"Current lab",url:"https://example.org/lab",
+            observedAt:iso(-70000),expiresAt:iso(n === 2?13500:160000)}]}],
+        opinions:{truncated:false,groups:[]},measurements:{truncated:false,series:[]},issueGroups:[]}]};
+      return route.fulfill({headers,json:row});
+    });
+    await tab.goto(origin+"/en/history");
+    await tab.getByRole("button",{name:"Read research",exact:true}).first().click();
+    const offerRow = tab.getByText(/Short offer/);
+    await offerRow.waitFor();
+    await tab.clock.fastForward(4900);
+    assert.equal(await offerRow.count(),1);
+    await tab.clock.fastForward(200);
+    await offerRow.waitFor({state:"detached",timeout:900}).catch(()=>{});
+    if (await offerRow.isVisible()) {
+      gaps.push("expired offer");
+      console.log("OBSERVED expired offer remained");
+      hold();
+    } else {
+      await expectReads(2);
+      hold();
+      const limited = tab.getByText(/Limited lab/);
+      await limited.waitFor();
+      assert.equal(await tab.getByText("Saved report",{exact:true}).count(),0);
+      assert.equal(await offerRow.count(),0);
+      await tab.clock.fastForward(6600);
+      await limited.waitFor({state:"detached"});
+      await expectReads(3);
+      await tab.getByText("No current evidence.",{exact:true}).waitFor();
+      await tab.clock.fastForward(15100);
+      await expectReads(4);
+      await tab.getByText("Current evidence unavailable.",{exact:true}).waitFor();
+      assert.equal(await tab.getByText("Cost status Settled",{exact:true}).count(),1);
+      await tab.clock.fastForward(15100);
+      const restored=tab.getByText(/Current lab/);
+      await restored.waitFor();
+      await tab.evaluate(()=>{
+        Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
+        Object.defineProperty(document,"hidden",{configurable:true,value:true});
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await restored.waitFor({state:"detached"});
+      await tab.evaluate(()=>{
+        delete document.visibilityState; delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await restored.waitFor();
+      assert.equal(reads,6);
+      await tab.clock.fastForward(15100);
+      await expectReads(7);
+      await restored.waitFor({state:"detached"});
+      assert.equal(await tab.getByText("Cost status Settled",{exact:true}).count(),0);
+      assert.equal(paid,0);
+      passed("completed offer, proof expiry, withdrawal, 503, visibility, regained evidence and 404 use GET only");
+    }
+    async function expectReads(n) {
+      for (let i=0; i<100 && reads<n; i++) await new Promise(resolve => setTimeout(resolve,10));
+      assert.equal(reads,n);
+    }
+  } finally { await evidenceProfile.close(); }
   assert.equal(await exchange("ALLOW"), "ready");
   stage = "notifications";
   await fill("Watched variant", "ananda-stealth");
@@ -784,104 +1140,85 @@ try {
   await button("Save watch").click();
   await button("Remove watch").waitFor();
   assert.equal(await exchange("ALERT"), "notified");
+  stage = "notification ordering";
+  const inboxTab = await profile.newPage();
+  inboxTab.setDefaultTimeout(8000);
+  await inboxTab.addInitScript(() => {
+    const original = window.fetch;
+    let first = true;
+    window.fetch = async (path, options) => {
+      if (path !== "/api/v1/notifications" || !first) return original(path,options);
+      first = false;
+      const res = await original(path,options);
+      const old = await res.clone().json();
+      if (old.length !== 1 || old[0].read) throw new Error("Missing unread fixture");
+      await new Promise(resolve => window.releaseNotifications = resolve);
+      return res;
+    };
+  });
+  await inboxTab.goto(origin+"/en/notifications");
+  await inboxTab.waitForFunction(() => typeof window.releaseNotifications === "function");
+  const refreshInbox = inboxTab.getByRole("button",{name:"List watches and notifications"});
+  await refreshInbox.click();
+  const unread = inboxTab.getByRole("button",{name:"Mark read"});
+  await unread.waitFor();
+  const product = inboxTab.locator("a[href*='/products/ananda-stealth']");
+  const destination = new URL(await product.getAttribute("href"),origin);
+  assert.deepEqual(Object.fromEntries(destination.searchParams),{market:"DE",shipTo:"FR",currency:"EUR"});
+  await page.bringToFront();
   await button("List watches and notifications").click();
   await button("Mark read").click();
   await button("Mark read").waitFor({ state: "detached" });
+  await refreshInbox.click();
+  await unread.waitFor({state:"detached"});
+  const badge = inboxTab.locator("nav [aria-current=page] span");
+  await badge.filter({hasText:/^0$/}).waitFor();
+  await inboxTab.evaluate(async () => {
+    window.releaseNotifications();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert.equal(await badge.textContent(),"0");
+  assert.equal(await unread.count(),0);
+  await inboxTab.close();
+  passed("late initial response cannot restore a read notification");
   await button("Remove watch").click();
   await button("Remove watch").waitFor({ state: "detached" });
   passed("watch creation, real alert, read acknowledgement and removal");
-  stage = "refresh and cancel";
-  await button("Refresh research").click();
-  await button("Cancel request").click();
-  await text("Request status Cancelled");
-  stage = "assistant";
-  await button("Research library").click();
-  await fill("Question", "Compare bass and comfort.");
-  await fill("Variant IDs", "s12-pro");
-  await button("Submit request").click();
-  await button("Cancel request").click();
-  await text("Request status Cancelled");
-  passed("explicit research renewal and assistant cancellation");
-  stage = "manual replay after lost receipt";
-  await button("Research library").click();
-  await page.getByLabel("Request type").selectOption("research");
-  await fill("Question", "Compare comfort for listening at home.");
-  await fill("Variant IDs", "s12-pro he1000se");
-  await text("Delivery and listening preferences");
-  await page.getByText("Delivery and listening preferences").click();
-  await fill("Research market", "DE");
-  await fill("Research delivery country", "FR");
-  await fill("Research currency", "EUR");
-  await fill("Delivered budget","900");
-  await page.getByLabel("weight priority").selectOption("prefer");
-  await fill("Maximum grams", "400");
-  await button("Submit request").click();
-  await button("Retry the same request").waitFor();
-  stage = "uncertain request during visibility reset";
-  await page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable:true, value:"hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await text("loading");
-  assert.equal(await button("Retry the same request").count(), 0);
-  await page.evaluate(() => {
-    delete document.visibilityState;
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await text("member");
-  await button("Retry the same request").waitFor();
-  assert.equal(await page.evaluate(() => window.requestProof.count), 1);
-  await button("Research library").click();
-  await button("Submit request").waitFor();
-  assert.equal(await button("Submit request").isEnabled(), false);
-  assert.equal(await button("Refresh").isEnabled(), false);
-  assert.equal(await button("Save to collection").isEnabled(), false);
-  await button("Retry the same request").click();
-  await button("Cancel request").click();
-  await text("Request status Cancelled");
-  assert.deepEqual(await page.evaluate(() => window.requestProof), { count:2, same:true, statuses:[202,200] });
-  passed("lost receipt, simulated visibility reset and manual replay with one key");
-  stage = "named research provider";
-  assert.equal(await exchange("PRESELECT"), "ready");
-  await button("Research library").click();
-  await page.getByLabel("Request type").selectOption("assistant");
-  assert.equal(await page.getByLabel("Research provider").count(), 0);
-  await page.getByLabel("Request type").selectOption("research");
-  const route = page.getByLabel("Research provider");
-  assert.deepEqual(await route.locator("option").allTextContents(),
-    ["Default", "Claude", "DeepSeek", "Gemini", "OpenAI", "OpenRouter"]);
-  await route.selectOption("gemini");
-  await fill("Question", "Compare comfort");
-  await fill("Variant IDs", "s12-pro");
-  await button("Submit request").click();
-  await text("Request status Queued");
-  assert.equal(await exchange("SELECTED"), "selected");
-  await button("Cancel request").click();
-  await text("Request status Cancelled");
-  assert.deepEqual(reservations.slice(-3), [
-    "Reserve 20 USD millionths for local processing?",
-    "Reserve 100 USD millionths for local processing?",
-    "Reserve 100 USD millionths for Gemini?"
-  ]);
-  passed("confirmed the assistant and research ceilings with their effective providers");
-  passed("five research providers, selected Gemini reservation, no dispatch, cancelled");
+  stage = "research is read only";
+  assert.equal(await page.locator("[name=question],[name=operation],[name=provider]").count(),0);
+  for (const name of ["Refresh research","Submit request","Retry the same request"])
+    assert.equal(await button(name).count(),0);
+  assert.deepEqual(reservations,[]);
+  passed("no paid operation available from the account dashboard or saved report");
   stage = "privacy deletion";
   await button("Request history").click();
-  await page.getByText(/assistant /).filter({ has: button("Delete request") }).getByRole("button").click();
-  await page.locator("p").filter({hasText: "assistant "}).filter({has:button("Delete request")}).waitFor({state:"detached"});
+  await page.getByText(/research /).filter({ has: button("Delete request") }).getByRole("button").click();
+  await page.locator("p").filter({hasText: "research "}).filter({has:button("Delete request")}).waitFor({state:"detached"});
   await button("Sign out everywhere").click();
-  await text("signed-out");
+  await text("Signed out");
   assert.equal(await cookie(), undefined);
   passed("request removal and global logout");
   stage = "erase a separate synthetic account";
   await session(d);
   await page.reload();
-  await text("member");
+  await text("Signed in");
   await button("Delete account").click();
-  await text("signed-out");
+  await text("Signed out");
   assert.equal(await cookie(), undefined);
   assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me")).status),401);
   passed("account erasure invalidates the synthetic session");
+  stage = "Google registration";
+  await page.goto(origin+"/tr/register");
+  const signup = button("Google ile hesap oluştur");
+  await signup.click();
+  await page.locator('form[action="/auth/google"] input[name="captcha"]').waitFor({state:"attached"});
+  assert.equal(await form.locator("[name=registerLanguage]").inputValue(),"tr");
+  await signup.click();
+  await page.getByText("Kayıt tamamlandı. Google ile giriş yap.").waitFor();
+  assert.equal(new URL(page.url()).pathname,"/tr/login");
+  assert.equal(await cookie(),undefined);
+  await page.goto(origin+"/account");
+  assert.deepEqual(remembered,[["false"],["false"]]);
   stage = "Google redirect";
   const callbacks = [];
   page.on("response", response => {
@@ -890,9 +1227,10 @@ try {
       callbacks.push([response.request().method(), response.status()]);
   });
   await other.goto(origin + "/account");
-  await other.getByText("signed-out", {exact:true}).waitFor();
+  await other.getByText("Signed out", {exact:true}).waitFor();
   assert.equal(await other.evaluate(() => document.visibilityState), "visible");
   await other.evaluate(() => {
+    sessionStorage.setItem("catalog.google.remember",String(Date.now()));
     window.accountSignals = 0;
     window.changes = new BroadcastChannel("account-change");
     window.changes.onmessage = e => {
@@ -908,7 +1246,8 @@ try {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") window.stayedVisible = false;
     });
-    if (location.hash !== "#signed-in" || performance.getEntriesByType("navigation")[0]?.type === "reload") return;
+    if (location.hash !== "#signed-in" || performance.getEntriesByType("navigation")[0]?.type === "reload" ||
+        sessionStorage.getItem("catalog.google.selection")) return;
     const send = window.fetch;
     window.fetch = (path, init) => {
       if (path !== "/api/v1/me") return send(path, init);
@@ -917,9 +1256,13 @@ try {
     };
   });
   async function googleForm() {
+    const preference=page.getByLabel("Remember me for 30 days");
+    assert.equal(await preference.isChecked(),false);
     await button("Continue with Google").click();
     await page.locator('form[action="/auth/google"] input[name="captcha"]').waitFor({state:"attached"});
-    await page.getByLabel("Remember me for 30 days").check();
+    assert.deepEqual(remembered.at(-1),["false"]);
+    assert.equal(await preference.isChecked(),false);
+    await preference.check();
     await button("Continue with Google").click();
   }
   await googleForm();
@@ -932,37 +1275,88 @@ try {
   stage = "Google session reconfirmation";
   assert.equal((await recheck).status(),200);
   assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type),"reload");
-  await text("member");
+  await text("Signed in");
   stage = "Google session in the second visible page";
-  await other.getByText("member", {exact:true}).waitFor({timeout:5000});
+  await other.getByText("Signed in", {exact:true}).waitFor({timeout:5000});
   assert.equal(new URL(page.url()).hash, "");
   assert.equal(await other.evaluate(() => window.accountSignals), 1);
+  for (const tab of [page,other])
+    assert.equal(await tab.evaluate(()=>sessionStorage.getItem("catalog.google.remember")),null);
   assert.equal(await other.evaluate(() => window.signalVisibility), "visible");
   assert.equal(await page.evaluate(() => window.stayedVisible), true);
   passed("Google sign-in survives an interrupted check and refreshes another visible page once");
   assert.equal(await page.evaluate(() => "turnstile" in window), false);
-  assert.ok((await cookie()).expires > 0);
+  assert.deepEqual(remembered.at(-1),["true"]);
+  assert.ok(Math.abs((await cookie()).expires - Date.now()/1000 - 30*86400) < 90);
   await button("Set up authenticator").click();
   const googleKey = await page.locator("[data-enrollment]").textContent();
   await fill("Setup code", await exchange("OTP " + googleKey));
   await button("Confirm authenticator").click();
   await button("Hide recovery codes").waitFor();
   await button("Sign out").click();
-  await text("signed-out");
+  await text("Signed out");
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("catalog.google.remember")),null);
   stage = "Google factor";
-  await googleForm();
+  const resumePath = "/en/research#currency=EUR&market=DE&shipTo=FR&id=s12-pro&id=he1000se";
+  let googlePaid = 0;
+  page.on("request", req => {
+    if(req.method()==="POST" && /^\/api\/v1\/(research|assistant)/.test(new URL(req.url()).pathname)) googlePaid++;
+  });
+  await page.goto(origin+resumePath);
+  await page.getByRole("link",{name:"Sign in",exact:true}).click();
+  const returnStage = async step => {
+    const [stored,area,selection] = await page.evaluate(() => {
+      const stored = sessionStorage.getItem("catalog.google.selection");
+      return [!!stored,location.pathname === "/en/research",!!stored && JSON.parse(stored).ids?.length === 2];
+    });
+    stage = "Google " + step + " stored=" + stored + " area=" + area + " hasPair=" + selection;
+    return selection;
+  };
+  const keep=page.getByLabel("Remember me for 30 days");
+  await keep.check();
+  await button("Continue with Google").click();
+  await page.locator('form[action="/auth/google"] input[name="captcha"]').waitFor({state:"attached"});
+  assert.deepEqual(remembered.at(-1),["true"]);
+  assert.equal(await keep.isChecked(),true);
+  assert.equal(await returnStage("verification"),true);
+  stage = "Google factor";
+  await button("Continue with Google").click();
   await page.getByLabel("Authenticator or recovery code").waitFor();
   assert.equal(await cookie(), undefined);
+  assert.equal(await returnStage("challenge"),true);
   await fill("Authenticator or recovery code", await exchange("NEW " + googleKey));
   await proceed();
-  await text("member");
-  assert.ok((await cookie()).expires > 0);
+  await text("Signed in");
+  await returnStage("finish");
+  await page.waitForURL(origin+resumePath,{timeout:4000});
+  assert.equal(new URL(page.url()).pathname,"/en/research");
+  assert.equal(new URL(page.url()).hash,new URL(origin+resumePath).hash);
+  assert.equal(googlePaid,0);
+  assert.deepEqual(remembered.at(-1),["true"]);
+  assert.ok(Math.abs((await cookie()).expires - Date.now()/1000 - 30*86400) < 90);
+  if (!gaps.length) {
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem("catalog.google.selection")),null);
+    for (const invalid of ["https://example.org/", JSON.stringify({time:Date.now(),area:"research",lang:"en",
+      market:"DE",shipTo:"FR",currency:"EUR",ids:["s12-pro"],next:"https://example.org/"}),"{"]) {
+      await page.evaluate(value => sessionStorage.setItem("catalog.google.selection",value),invalid);
+      await page.goto(origin+"/account#signed-in");
+      await text("Signed in");
+      assert.equal(page.url(),origin+"/account");
+      assert.equal(await page.evaluate(()=>sessionStorage.getItem("catalog.google.selection")),null);
+      await page.goto(origin+resumePath);
+      await text("Signed in");
+    }
+    assert.equal(googlePaid,0);
+    passed("anonymous selection survives Google and factor, malformed and external returns rejected");
+  }
   assert.equal(await page.evaluate(() => "turnstile" in window), false);
   await button("Sign out").click();
-  await text("signed-out");
+  await text("Signed out");
   passed("browser Google form, local identity redirect, second factor and remembered cookie");
   assert.deepEqual(callbacks, [["GET",302], ["GET",302]]);
   passed("route GET /auth/google/callback 302");
+  stage = "completed expiry and Google selection";
+  assert.equal(gaps.length,0);
   stage = "six eligible comparison products";
   const compareTab = await profile.newPage();
   compareTab.setDefaultTimeout(7500);
@@ -1021,7 +1415,7 @@ try {
   assert.equal(picked.includes(replaced[0]),false);
   assert.equal(await checkBoxes.nth(5).isChecked(),true);
   await compareTab.getByRole("button",{name:"Compare products"}).click();
-  const columns = compareTab.locator("article:has(>h1)");
+  const columns = compareTab.locator("article:has(>h2)");
   await columns.nth(4).waitFor();
   assert.deepEqual(new URL(compareTab.url()).searchParams.getAll("id"),replaced);
   assert.equal(await columns.count(),5);
@@ -1041,8 +1435,120 @@ try {
   await compareTab.close();
   passed("five selections by keyboard, sixth withheld and replaced, five server columns at four widths");
   stage = "licensed catalog image";
+  stage = "unused photo slot on a direct visit";
+  const rights=await browser.newContext({serviceWorkers:"block",viewport:{width:1440,height:940}});
+  const upcoming=await rights.newPage();
+  upcoming.setDefaultTimeout(7000);
+  upcoming.on("pageerror",()=>failures.push("photo"));
+  rights.on("page",tab=>{rejected.push("popup");void tab.close();});
+  await rights.route("**/*",route=>{
+    const req=route.request();
+    if(req.method()==="GET" && new URL(req.url()).origin===origin) return route.continue();
+    rejected.push("photo access");
+    return route.abort();
+  });
+  const firstDetail=origin+"/tr/products/airpods-pro-3?market=DE&shipTo=FR&currency=EUR";
+  const openDetail=upcoming.locator("article:has(>h1)");
+  await upcoming.clock.install();
+  const visit=await upcoming.goto(firstDetail);
+  assert.equal(visit.status(),200);
+  const blankSize=await measureFrame(openDetail,"empty");
+  assert.ok(blankSize[0]<=160 && blankSize[2]<=96);
+  await upcoming.evaluate(()=>{window.openVisit=true;});
+  await productScreen(upcoming,"tr-empty");
   const hash = await exchange("PHOTO");
   const photoPath = "/media/products/airpods-pro-3/" + hash + ".jpg";
+  const gate = Promise.withResolvers();
+  try {
+    stage="photo rights granted on open product";
+    const started=upcoming.waitForRequest(origin+photoPath);
+    const granted=upcoming.waitForResponse(origin+photoPath);
+    await upcoming.route(origin+photoPath,async route=>{
+      await gate.promise;
+      await route.continue();
+    },{times:1});
+    await upcoming.clock.fastForward(15_100);
+    await started;
+    const loading=await measureFrame(openDetail,"pending");
+    assert.ok(loading[0]>blankSize[0] && loading[2]>blankSize[2]);
+    assert.equal(await openDetail.locator("[aria-busy=true] [data-signal]:visible").count(),1);
+    assert.equal(await openDetail.locator("figcaption").count(),0);
+    await productScreen(upcoming,"tr-pending");
+    gate.resolve();
+    const source=await granted;
+    assert.equal(source.status(),200);
+    const licensed=await source.body();
+    assert.equal(createHash("sha256").update(licensed).digest("hex"),hash);
+    const readySize=await measureFrame(openDetail,"ready");
+    sameSize(loading,readySize);
+    assert.equal(await openDetail.locator("[data-signal]").count(),0);
+    assert.equal(await openDetail.locator("figcaption a").count(),2);
+    assert.equal(await upcoming.evaluate(()=>window.openVisit),true);
+    await upcoming.getByRole("link",{name:"Yorum yapmak için giriş yap"}).waitFor();
+    await productScreen(upcoming,"tr-ready");
+    await productFits(upcoming,openDetail,"h1,figure,figcaption,a[href='#offers']");
+    stage="empty second product and fresh licensed detail";
+    await upcoming.goto(discussion.replace("/en/","/tr/"));
+    sameSize(blankSize,await measureFrame(openDetail,"empty"));
+    assert.equal(await upcoming.evaluate(()=>window.openVisit),undefined);
+    await upcoming.route(origin+photoPath,r=>r.fulfill({status:404}),{times:1});
+    const noFile=upcoming.waitForResponse(origin+photoPath);
+    await upcoming.goto(firstDetail);
+    assert.equal((await noFile).status(),404);
+    const notFound=await measureFrame(openDetail,"unavailable");
+    sameSize(loading,notFound);
+    if(process.env.WEB_CAPTURE) await writeFile(join(process.env.WEB_CAPTURE,"detail-states.json"),
+      JSON.stringify({blankSize,loading,readySize,notFound,guestLayout}));
+    assert.equal(await openDetail.locator("figure,figcaption,img,canvas").count(),0);
+    await productScreen(upcoming,"tr-404");
+    stage="late authorized image during an interrupted visit";
+    const release=Promise.withResolvers(),finished=Promise.withResolvers();
+    const startedAgain=upcoming.waitForRequest(origin+photoPath);
+    try {
+      await upcoming.route(origin+photoPath,async route=>{
+        try {
+          await release.promise;
+          await route.fulfill({status:200,contentType:"image/jpeg",body:licensed});
+          finished.resolve();
+        } catch(error) {finished.reject(error);}
+      },{times:1});
+      await upcoming.clock.fastForward(15_100);
+      await startedAgain;
+      sameSize(loading,await measureFrame(openDetail,"pending"));
+      assert.equal(await openDetail.locator("[data-signal]:visible").count(),1);
+      await upcoming.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true})));
+      assert.equal(await openDetail.count(),0);
+      await upcoming.goto(discussion,{waitUntil:"domcontentloaded"});
+      sameSize(blankSize,await measureFrame(openDetail,"empty"));
+      release.resolve();
+      await finished.promise;
+      await upcoming.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.equal(await openDetail.locator("[data-signal],figure,img,figcaption,canvas").count(),0);
+      assert.equal(await openDetail.locator("h1").evaluate(el=>el.innerText.toLowerCase().includes("ananda")),true);
+      passed("pagehide clears pending image and a late reply cannot paint the next document");
+    } finally {release.resolve();}
+    passed("direct compact product, in-document grant, pending, ready, other product and refused image");
+  } finally {
+    gate.resolve();
+    await rights.close();
+    await page.bringToFront();
+  }
+  if (process.env.WEB_TEST_PREVIEW==="1" && process.env.WEB_GATEWAY_MATRIX!=="1") {
+    stage="licensed photo paint";
+    const {paintTransitions}=await import("./product-paint.mjs");
+    await paintTransitions({browser,origin,photoPath,firstDetail,productScreen,measureFrame,sameSize});
+    await page.bringToFront();
+    passed("visible photo, three stable frames and three rejected controls");
+  }
+  if (process.env.WEB_GATEWAY_MATRIX==="1") {
+    stage="HTTPS screen matrix";
+    assert.ok(screens);
+    const {gatewayScreens}=await import("./gateway-screens.mjs");
+    await gatewayScreens(browser,origin,{premium:screens,free:b});
+    await page.bringToFront();
+    passed("HTTPS screen matrix, themes, zoom and access levels");
+  }
+  stage = "licensed catalog image";
   // The source server grants one real file. Keep it pending while comparing
   // its reserved space with a model that has no photograph.
   stage = "album geometry and credits";
@@ -1084,9 +1590,34 @@ try {
     await firstCard.locator("img").waitFor({state:"attached"});
     assert.equal(await firstCard.locator("figcaption").count(),0);
     const pending = await measureFrame(firstCard,"pending");
+    const signal=firstCard.locator("[data-artwork=pending] canvas[aria-hidden=true]");
+    await signal.waitFor();
+    assert.equal(await signal.count(),1);
+    const loading=firstCard.locator("[data-artwork=pending]");
+    assert.equal(await loading.getAttribute("aria-busy"),"true");
+    assert.equal(await loading.evaluate(el=>getComputedStyle(el,"::before").content),"none");
+    await firstCard.getByRole("status").filter({hasText:"Loading"}).waitFor();
+    const theme=plates.getByRole("button",{name:"Dark theme"});
+    for (const dark of [true,false]) {
+      if (await theme.getAttribute("aria-pressed")!==String(dark)) await theme.click();
+      for (const motion of ["reduce","no-preference"]) {
+        await plates.emulateMedia({reducedMotion:motion});
+        const steady=await signal.evaluate(async el=>{
+          const tick=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          await tick();
+          const first=el.toDataURL();
+          await tick();
+          return first===el.toDataURL();
+        });
+        assert.equal(steady,motion==="reduce");
+        sameSize(pending,await measureFrame(firstCard,"pending"));
+      }
+    }
     sameSize(pending, await missing(blankCard,"empty"));
     hold.resolve();
     sameSize(pending,await measureFrame(firstCard,"ready"));
+    assert.equal(await firstCard.locator("canvas[aria-hidden=true]").count(),0);
+    passed("single pending artwork signal follows motion, theme and completion");
     const license = firstCard.getByRole("link",{name:"License",exact:true});
     await license.click({trial:true});
     assert.match(await license.getAttribute("href"), /^https:\/\/creativecommons.org\//);
@@ -1112,10 +1643,33 @@ try {
     for (const layout of paths) {
       stage = "photo frame " + layout;
       if (layout === "Comparison") {
-        await plates.goto(origin + "/en/compare?" + region + "&id=airpods-pro-3&id=" + id);
+        const refresh = url => url.origin === origin && url.pathname === "/api/v1/comparisons";
+        const release = Promise.withResolvers();
+        await plates.route(refresh, async route => {
+          await release.promise;
+          await route.continue();
+        }, {times:1});
+        const pending = plates.waitForRequest(req => refresh(new URL(req.url())));
+        try {
+          await plates.goto(origin + "/en/compare?" + region + "&id=airpods-pro-3&id=" + id);
+          const request = await pending;
+          assert.equal(request.method(),"POST");
+          assert.deepEqual(request.postDataJSON().ids,["airpods-pro-3",id]);
+          assert.deepEqual(Object.fromEntries(new URL(request.url()).searchParams),
+            {market:"DE",shipTo:"FR",currency:"EUR",lang:"en"});
+          const link = blankCard.locator('a[href="https://copy.invalid/product"]');
+          assert.equal(await link.count(),1);
+          assert.ok(await link.evaluate(el => !!el.closest("[hidden]")));
+          assert.equal(await link.isVisible(),false);
+        } finally {
+          release.resolve();
+        }
       } else {
         await plates.getByRole("button",{name:layout,exact:true}).click();
       }
+      await plugSources(blankCard,false,layout !== "Comparison");
+      if (layout === "Comparison") passed("comparison sources hidden until the live permission check completes");
+      assert.equal(await firstCard.locator('a[href="https://desk.invalid/product"]').count(),0);
       const theme = plates.getByRole("button",{name:"Dark theme"});
       for (const night of [true,false]) {
         await theme.click();
@@ -1171,6 +1725,7 @@ try {
     await plates.close();
   }
   await page.route(origin + photoPath, route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.setViewportSize({width:1440,height:940});
   const busy = page.waitForResponse(origin + photoPath);
   await page.clock.install();
   const detail = await page.goto(origin + "/en/products/airpods-pro-3?market=DE&shipTo=FR&currency=EUR");
@@ -1180,6 +1735,8 @@ try {
   await page.locator("figure").waitFor({ state: "detached" });
   const single = page.locator("article:has(>h1)");
   const offlineSize = await missing(single,"unavailable");
+  assert.ok(offlineSize[0]>blankSize[0] && offlineSize[2]>blankSize[2]);
+  await productScreen(page,"en-503");
   const image = page.waitForResponse(origin + photoPath);
   await page.clock.fastForward(15_100);
   const jpeg = await image;
@@ -1195,23 +1752,115 @@ try {
       img.naturalHeight === Number(img.getAttribute("height")) &&
       img.width <= img.parentElement.clientWidth && img.width > 0;
   }), true);
-  sameSize(offlineSize,await measureFrame(single,"ready"));
+  const displayed=await measureFrame(single,"ready");
+  sameSize(offlineSize,displayed);
   assert.equal(await single.locator("figcaption a").count(),2);
+  await productScreen(page,"en-ready");
   passed("licensed JPEG, dimensions, attribution and original digest");
+  stage = "independent connection withdrawal";
+  const proofPage = await profile.newPage();
+  try {
+    await proofPage.goto(discussion);
+    const info = proofPage.locator("article:has(> h1)");
+    await plugSources(info,false);
+    const live = await api.product({...context,lang:"en"},id,AbortSignal.timeout(5000));
+    const field = live.data.fields.find(f => f.value.kind==="device-plug");
+    const sample = {proofs:field.proofs,incompatibleWith:[],value:{kind:"isolation",
+      unit:"dB",revision:field.value.revision,number:null,label:null,curve:{
+        method:"sweep",methodVersion:"1",rig:"probe",calibration:"cal",software:"v1",
+        fit:"flat",baseline:"reference",channel:"mean",uncertainty:null,
+        points:[{hz:100,value:0},{hz:200,value:2}]}}};
+    await proofPage.route(outages,route=>route.fulfill({json:{...live,data:[sample]}}));
+    const chart=proofPage.getByRole("img",{name:"isolation · probe"});
+    await proofPage.clock.fastForward(15_100);
+    await chart.waitFor();
+    await productFits(proofPage,chart.locator(".."),"polyline,h3,p");
+    await productScreen(proofPage,"en-measurements");
+    passed("populated measurement chart and evidence at four widths");
+    sample.value.revision = "other-hardware";
+    await proofPage.clock.fastForward(15_100);
+    await proofPage.getByText("Product data unavailable.",{exact:true}).waitFor();
+    assert.equal(await info.count(),0);
+    assert.equal(await chart.count(),0);
+    await proofPage.unroute(outages);
+    await proofPage.clock.fastForward(15_100);
+    await plugSources(info,false);
+    passed("same version measurement mismatch suppresses chart and stale product");
+    const proof = info.locator('a[href="https://copy.invalid/product"]');
+    await proof.focus();
+    assert.ok(await proof.evaluate(el => document.activeElement === el));
+    assert.equal(await exchange("WITHDRAW_CABLE"), "withdrawn");
+    await proofPage.clock.fastForward(15_100);
+    await info.getByText("3.5 mm / 4.4 mm", {exact:false}).waitFor({state:"detached"});
+    await info.getByText("Bluetooth", {exact:false}).first().waitFor();
+    assert.equal(await info.locator('a[href="https://desk.invalid/product"]').count(),2);
+    assert.equal(await info.locator('a[href="https://copy.invalid/product"]').count(),0);
+    assert.ok(!(await info.innerText()).includes("4.4 mm"));
+    assert.ok(await info.locator("h1").evaluate(el => document.activeElement === el), "missing detail focus");
+    passed("sourced connectors and independent withdrawal");
+  } finally {
+    await proofPage.close();
+    await page.bringToFront();
+  }
   stage = "photo withdrawal";
+  await single.evaluate(article=>{
+    const credits=Array.from(article.querySelectorAll("figcaption a"),a=>a.href);
+    const observer=new MutationObserver(()=>{
+      if(!article.querySelector("[data-artwork=empty]")) return;
+      window.withdrawal={
+        previousLinks:credits.length,
+        presentLinks:Array.from(article.querySelectorAll("a"),a=>a.href).filter(href=>credits.includes(href)).length,
+        content:article.querySelectorAll("figcaption,figure,img,canvas").length
+      };
+      observer.disconnect();
+    });
+    observer.observe(article,{childList:true,subtree:true});
+  });
+  const jumpToOffers=single.locator('a[href="#offers"]');
+  await jumpToOffers.focus();
+  assert.ok(await jumpToOffers.evaluate(node=>node===document.activeElement));
   assert.equal(await exchange("WITHDRAW_PHOTO"), "withdrawn");
   await page.clock.fastForward(15_100);
   await page.locator("figure").waitFor({ state: "detached" });
   await page.locator("article:has(> h1)").waitFor();
-  sameSize(offlineSize,await missing(single,"empty"));
+  const withdrawnSize=await missing(single,"empty");
+  const active=await jumpToOffers.evaluate(node=>node===document.activeElement);
+  const mediaGone=await single.locator("figcaption,figure,img,canvas").count()===0;
+  const removed=await page.evaluate(()=>window.withdrawal);
+  const sample={unavailable:offlineSize,before:displayed,after:withdrawnSize,active,mediaGone,removed};
+  passed("withdrawal sizes "+JSON.stringify(sample));
+  if(process.env.WEB_CAPTURE) await writeFile(join(process.env.WEB_CAPTURE,"withdrawal.json"),JSON.stringify({sample,guestLayout}));
+  await productScreen(page,"en-withdrawn");
+  sameSize(offlineSize,withdrawnSize);
+  sameSize(displayed,withdrawnSize);
+  assert.ok(active && mediaGone);
+  assert.deepEqual(removed,{previousLinks:2,presentLinks:0,content:0});
   passed("open product rechecked the withdrawn photo without navigation");
+  await page.evaluate(()=>{window.beforeRestore=true;});
   await restorePage("article:has(> h1)", 1);
+  assert.equal(await page.evaluate(()=>window.beforeRestore),true);
+  sameSize(offlineSize,await missing(single,"empty"));
   assert.equal(await page.locator("figure").count(), 0);
   assert.equal((await fetch(origin + photoPath)).status, 404);
   await page.goto(origin + "/en");
   await page.goBack();
   await page.locator("article:has(> h1)").waitFor();
   assert.equal(await page.locator("figure").count(), 0);
+  const preserved=await page.evaluate(()=>!!window.beforeRestore);
+  const historySize=await missing(single,"empty");
+  if(process.env.WEB_CAPTURE) await writeFile(join(process.env.WEB_CAPTURE,"detail-history.json"),
+    JSON.stringify({preserved,historySize,blankSize,displayed}));
+  if(preserved) sameSize(offlineSize,historySize);
+  else sameSize(blankSize,historySize);
+  passed("history restored "+(preserved?"the same document":"a new document"));
+  await page.goto(firstDetail.replace("/tr/","/en/"));
+  assert.equal(await page.evaluate(()=>window.beforeRestore),undefined);
+  sameSize(blankSize,await missing(single,"empty"));
+  await productScreen(page,"en-empty");
+  const layoutFaults=guestLayout.filter(r=>r.linkHeight<44 || r.linkWidth<44 || !r.active || !r.hit ||
+    !r.next || !r.clicked || r.overlaps || !r.comments || r.code!==r.summary || r.video!==r.summary || !r.inside);
+  passed("filled entry fault count "+layoutFaults.length);
+  assert.equal(layoutFaults.length,0);
   passed("withdrawn image absent on restore and history navigation");
   stage = "stale first document";
   const oldCursor = origin + "/tr/catalog?market=DE&shipTo=FR&currency=EUR&limit=1";
@@ -1221,6 +1870,7 @@ try {
   await page.locator("li a").first().waitFor();
   assert.equal(await page.locator("li").count(), 1);
   passed("restart a stale cursor with its language, market, destination and limit");
+  assert.equal(reservations.length,0);
   assert.equal(failures.length, 0);
   assert.equal(rejected.length, 0);
   passed("isolated sessions");

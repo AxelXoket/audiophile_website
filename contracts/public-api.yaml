@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.16.0
+  version: 1.20.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -390,11 +390,11 @@ components:
       type: object
       required: [source, url, sourceVersion, fieldVersion, license, digest, observedAt, expiresAt]
       properties:
-        source: { type: string }
+        source: { type: string, maxLength: 128, pattern: '[^\s\uFEFF]' }
         url: { type: string, format: uri }
-        sourceVersion: { type: integer, minimum: 1 }
-        fieldVersion: { type: integer, minimum: 1 }
-        license: { type: string }
+        sourceVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        fieldVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        license: { type: string, maxLength: 96, pattern: '[^\s\uFEFF]' }
         digest: { type: string, pattern: '^[a-f0-9]{64}$' }
         observedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
@@ -633,13 +633,48 @@ components:
     PublishedField:
       type: object
       required: [value, proofs, incompatibleWith]
+      if:
+        properties:
+          value: { properties: { kind: { enum: [device-plug, headphone-plug, wireless] } } }
+      then:
+        properties:
+          proofs:
+            minItems: 2
+            uniqueItems: true
+          value:
+            properties:
+              revision: { pattern: '^[a-zA-Z0-9_.-]{1,96}(?![\s\S])' }
+              label: { type: string, maxLength: 96, pattern: '^[a-z0-9.-]+(?:\+[a-z0-9.-]+){0,5}(?![\s\S])' }
       properties:
         value:
           type: object
+          description: Connection labels carry up to six distinct, ascending ASCII codes separated by +. Missing fields convey no conclusion.
+          allOf:
+            - if: { properties: { kind: { const: device-plug } } }
+              then:
+                properties:
+                  unit: { const: category }
+                  label: { pattern: '^(?:2\.5mm(?:\+|$))?(?:3\.5mm(?:\+|$))?(?:4\.4mm(?:\+|$))?(?:6\.35mm(?:\+|$))?(?:lightning(?:\+|$))?(?:usb-a(?:\+|$))?(?:usb-c(?:\+|$))?(?:walkman-5pole(?:\+|$))?(?:xlr-4(?:\+|$))?$' }
+                  number: { type: 'null' }
+                  curve: { type: 'null' }
+            - if: { properties: { kind: { const: headphone-plug } } }
+              then:
+                properties:
+                  unit: { const: category }
+                  label: { pattern: '^(?:2\.5mm(?:\+|$))?(?:2\.5mm-lock(?:\+|$))?(?:2pin-0\.78mm(?:\+|$))?(?:2pin-0\.78mm-recessed(?:\+|$))?(?:3\.5mm(?:\+|$))?(?:3\.5mm-trrs(?:\+|$))?(?:a2dc(?:\+|$))?(?:ath-im-2pin(?:\+|$))?(?:dual-2\.5mm(?:\+|$))?(?:dual-2\.5mm-lock(?:\+|$))?(?:dual-3\.5mm(?:\+|$))?(?:dual-3\.5mm-lock(?:\+|$))?(?:dual-3\.5mm-trs(?:\+|$))?(?:dual-3\.5mm-ts(?:\+|$))?(?:dual-a2dc(?:\+|$))?(?:dual-mini-xlr-4(?:\+|$))?(?:dual-sennheiser-2pin(?:\+|$))?(?:fixed(?:\+|$))?(?:lemo(?:\+|$))?(?:mini-xlr(?:\+|$))?(?:mini-xlr-3(?:\+|$))?(?:mmcx(?:\+|$))?(?:odu(?:\+|$))?(?:sennheiser-ie-pro(?:\+|$))?(?:sennheiser-ie40-pro(?:\+|$))?(?:sony-ex-screw(?:\+|$))?(?:usb-c(?:\+|$))?$' }
+                  number: { type: 'null' }
+                  curve: { type: 'null' }
+            - if: { properties: { kind: { const: wireless } } }
+              then:
+                properties:
+                  unit: { const: category }
+                  label: { pattern: '^(?:bluetooth(?:\+|$))?(?:infrared(?:\+|$))?(?:radio(?:\+|$))?$' }
+                  number: { type: 'null' }
+                  curve: { type: 'null' }
           required: [revision, kind, unit, number, label, curve]
           properties:
             revision: { type: string, minLength: 1 }
-            kind: { enum: [weight, impedance, sensitivity, driver, enclosure, frequency-response, isolation, distortion] }
+            kind: { enum: [weight, impedance, sensitivity, driver, enclosure, frequency-response, isolation, distortion, device-plug, headphone-plug, wireless] }
             unit: { enum: [g, ohm, dB/V, dB/mW, category, dB, '%'] }
             number: { type: [number, 'null'], exclusiveMinimum: 0 }
             label: { type: [string, 'null'] }
@@ -694,7 +729,7 @@ components:
         required: [source, grantVersion, expiresAt, quote, section, total, alertEligible]
         properties:
           source: { type: string }
-          grantVersion: { type: integer }
+          grantVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
           expiresAt: { type: string, format: date-time }
           section: { type: string, enum: [local, import, other] }
           total: { $ref: '#/components/schemas/Amount' }
@@ -740,7 +775,7 @@ components:
       required: [source, grantVersion, url, digest, fromCurrency, toCurrency, digits, multiplier, publishedAt, validUntil, expiresAt]
       properties:
         source: { type: string }
-        grantVersion: { type: integer, minimum: 1 }
+        grantVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
         url: { type: string, format: uri, pattern: '^https://' }
         digest: { type: string, pattern: '^[0-9a-f]{64}$' }
         fromCurrency: { type: string, pattern: '^[A-Z]{3}$' }

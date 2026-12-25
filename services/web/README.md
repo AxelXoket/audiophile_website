@@ -2,11 +2,18 @@
 
 React Router serves catalog documents behind the HTTPS account service.
 
+Cards, quick view, product pages and comparisons label [each verified connection](../public-api/README.md) with its own sources. The client rejects mixed hardware revisions and copied evidence without independent confirmation. Open the connection row on a card to inspect the exact plugs and credits. Quick view, product pages and comparisons keep them expanded. A missing cable end stays blank. Detail and comparison views check each measurement against the connector revision of that product. If a refresh removes the focused reference, focus returns to the same product heading or card link. Neither product images nor device compatibility reports supply connection data.
+
 ---
 
 The account service accepts browser requests. Only public catalog queries and document requests reach the two loopback services. Both upstream settings are optional as a pair. Leaving both unset preserves the standalone account API.
 
 ## Features
+
+- Start at `/`, `/tr` or `/en`. Each language has separate pages for account, collection, premium, research, assistant, watches, notifications, history, privacy and security. The existing `/account` entry still accepts authentication callbacks.
+- Pass only public selections and delivery context in the browser fragment. Invalid selections block submission. A changed fragment resets the form. Always review the effective provider and ceiling before submitting. If a receipt is missing, retry from the same tab. After a full reload, inspect the library before submitting again. The browser does not persist private questions.
+- The home illustration depicts the Meze Audio 109 PRO for orientation. It is an original synthetic rendering based on the [product reference](https://mezeaudio.com/pages/109-pro), not a product photo. It grants no gallery rights. Static asset SHA-256 `ce97bc1c6c908d4331ff2c2e77ff99017e96568c479ae3bb899c9ee24ee63a17`.
+
 
 - Open `/tr/catalog?market=TR&shipTo=TR&currency=TRY` for the Turkish catalog. Switch between grid and list, search by manufacturer or model, and compare up to five products. A sixth selection requires a replacement.
 - Open a card for verified driver and enclosure data, impedance, sensitivity, weight and source links. The detail page also plots published measurements. Use the arrow keys to switch models, Escape to return, or swipe through licensed views.
@@ -19,10 +26,15 @@ The account service accepts browser requests. Only public catalog queries and do
 - A [reviewed photo](../ingestion/README.md#product-photos) can use a 2048 by 2048 comparison frame. Center the longest side at 1720 pixels and preserve the aspect ratio. Match the system background preference. Show the original dimensions and credit beside each picture. Run `node --require ./tests/offline.cjs tests/frame-browser.mjs` with `WEB_TEST_BROWSER` set to the local browser executable to check both backgrounds against synthetic pixels.
 
 - Browse and filter the catalog by language, market, delivery country and currency. Each cursor belongs to one query. Open a product for source links, measurements and current offers. Compare two to five variants with an explicit replacement at capacity.
-- Register by email or sign in with Google when configured. Handle a verification challenge, confirm an authenticator, view recovery codes, inspect sessions and sign out of one or all sessions.
+- Create an account at `/{lang}/register` with an email, username and matching passwords. Confirm the email code, then sign in at `/{lang}/login` with either identifier. The optional 30-day session starts after any required second factor. A configured Google account can use either form. Registration returns to sign-in without issuing a session.
+- Confirm an authenticator, view recovery codes, inspect sessions and sign out of one or all sessions.
 - Maintain a collection with either membership plan, choose whether to save new chats, delete a request or account and download one validated export page at a time.
-- Choose an enabled [research provider](../intelligence/README.md#provider-selection) or keep the default. Confirm the effective provider and spending ceiling before sending. A changed offer needs a new confirmation. An uncertain submission keeps the original body and key for a manual retry. A confirmed [reservation refusal](../intelligence/README.md#provider-selection) releases the account controls. Only the worker receives credentials.
-- Inspect Premium allowances and existing research. Submit, cancel or renew a request, check its cost separately, review choices and missing evidence, manage watches and acknowledge notifications.
+- Open research or the assistant to preview the conversation layout. The preview explains the pause outside an inert region. Guests and both membership levels can inspect the layout. It has no submission handler. Prior reports remain available through history. Selected model titles come from public catalog reads under the normal display window. An unavailable model falls back to its catalog code.
+- Inspect Premium allowances and existing research, cancel queued work, check costs, review choices and missing evidence, manage watches and acknowledge notifications.
+
+## Page layout
+
+The home search keeps market and destination settings in the public catalog query. Account sections share navigation, language controls and session status. A single comparison heading introduces individual model headings. Each model lists fit and verified fields before its gallery. Use [studio.module.css](app/studio.module.css) for the page layouts and the existing catalog variables for both themes. [Pending](app/Pending.tsx) reuses the catalog signal during reads, form submissions and departures. It follows the operation lifetime and respects reduced motion.
 
 ## Catalog artwork
 
@@ -69,7 +81,13 @@ Open `/account`, `/en`, `/tr` or `/en/catalog?market=DE&shipTo=FR&currency=EUR` 
 
 The gateway discards incoming identity headers on public reads and accepts only known routes. It disables upstream redirects and cookie storage. HTML uses a new script nonce on each request. The renderer links compiled stylesheets through the route manifest. The gateway accepts same-origin CSS assets only with a successful `text/css` response. Private responses and catalog documents use `private, no-store`. No credentials are written to browser storage. The account service issues the session cookie. A 30-day session never saves the password. A challenge pauses sign-in. The web form requests the verification widget only on demand and leaves that document before loading private content. See the [account flow](../accounts/README.md#request-flow) for the Google return paths and session binding.
 
-Only public comparison IDs and a random tab identifier use session storage. A hidden account page clears its displayed data and aborts private reads. A pending paid request can survive this reset in page memory. The client offers a manual retry with the same payload and key only after checking the same session and Premium access. A reload loses the pending request. Check the library before submitting again. The event reader resumes by event ID, retries interrupted reads with bounded backoff and requests a snapshot after HTTP 410. Reconnecting never submits paid work.
+Session storage holds public comparison IDs, the list layout, a random tab identifier and a short-lived Google sign-in selection. The selection contains a known section, language, market, delivery country, currency, public product IDs and a timestamp. It expires after five minutes and is consumed once. A separate timestamp keeps an explicit 30-day choice within the same tab during Google verification for up to five minutes. Registration never opts in. An account change clears the choice. The return path is rebuilt locally. Neither a destination URL nor a question, credential or payment instruction is saved. Unavailable storage leaves the default account destination.
+
+A completed result is checked by a free GET while visible. Each report or reassessment requires one standard GMT HTTP Date. A missing or malformed date hides evidence and prices until a valid read. Status and cost stay visible. The later of the client time and the upper bound of the server second limits display time. The display stops at the earliest offer or proof expiry, with another check after 15 seconds and a maximum display window of 30 seconds per read. A hidden tab clears the result. The same session can reopen it after validation. A new response replaces the whole ranking or evidence set. A temporary error hides evidence and leaves only the job status and charge. An unavailable record removes both. The web interface cannot start, retry or renew paid work.
+
+After a production build, set WEB_TEST_BROWSER to a local Chromium executable. Run `node --require ./tests/offline.cjs tests/research-clock.mjs` with NODE_ENV set to production. This renders the history page locally with six intercepted GET responses and checks expiry, disappearance and recovery.
+
+A hidden account page clears its displayed data and aborts private reads. The event reader resumes by event ID, retries interrupted reads with bounded backoff and requests a snapshot after HTTP 410. Reconnecting never submits paid work.
 
 ## Repository Layout
 
@@ -78,6 +96,8 @@ Only public comparison IDs and a random tab identifier use session storage. A hi
 - [WebGateway.cs](../accounts/WebGateway.cs) connects the web and catalog services to the account origin.
 
 ## Verification
+
+After building, set `NODE_ENV=production`, `WEB_TEST_BROWSER` to the installed Edge executable, and `WEB_TEMP` and `WEB_CAPTURE` to separate empty temporary and evidence folders. Run `node --require ./tests/offline.cjs tests/studio-browser.mjs`. This loads production documents with synthetic responses, records both themes and verifies the inactive chat. Use `WEB_SMOKE=1` for a short six-route run. The HTTPS integration below also exercises the gateway. For the additional route matrix, set `WEB_GATEWAY_MATRIX=1` and `WEB_CAPTURE` to an empty folder. This adds a separate synthetic session and extends the browser deadline only for the matrix. Local screenshots include both themes, touch and wheel checks, keyboard focus and 200% CSS zoom.
 
 Deploy the catalog API with `displayUntil` before updating the renderer. Catalog pages require JavaScript for live permission checks. Build and run the web tests first. For the optional test use the repository's [PostgreSQL test prerequisites](../../README.md#verification), the [reviewed original JPEG](../ingestion/README.md#product-photos), a compatible local Chromium executable and the project runtime. From the repository root on Windows run the following commands. The web test build includes an extra xUnit case. Build without that property for the standard suite.
 
@@ -88,8 +108,8 @@ dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -class Catalog.Te
 dotnet exec tests/postgres/bin/Debug/net10.0/PostgresTests.dll -method Catalog.Tests.CatalogTests.ProductionWebUsesTheSameHttpsOrigin -showLiveOutput
 ```
 
-The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. The browser uses a local challenge response. Checks include two visible pages, a Google callback interrupted by a reload, a 30-day cookie, session changes, six export types, product and comparison documents, JPEG bytes and attribution, watch delivery, history removal and account deletion. A simulated visibility change occurs between a lost receipt and a manual retry. The test checks the repeated request key, response statuses and database reservation count. The output lists request methods, route templates and statuses without private identifiers.
+The test starts its own HTTPS origin and internal listeners, uses temporary browser data, pins an ephemeral certificate and simulates identity, mail and research providers. The browser uses a local challenge response. Checks include two visible pages, a Google callback interrupted by a reload, a 30-day cookie, session changes, six export types, product and comparison documents, JPEG bytes and attribution, watch delivery, history removal and account deletion. The test checks the reservation count before and after the preview interactions. The output lists request methods, route templates and statuses without private identifiers.
 
 ## Known Limitations
 
-The catalog and product pages use the local typefaces and artwork. Other sections retain basic controls. Google, email and human verification use local substitutes in tests. Live provider configuration needs separate verification. Sales remain closed. The model research list is separate from the published catalog. Some variants have fewer than three licensed images. Use a trusted local environment for the integration test.
+The research and assistant screens are read-only previews. Google, email and human verification use local substitutes in tests. Live provider configuration needs separate verification. Sales remain closed. The model research list is separate from the published catalog. Some variants have fewer than three licensed images. Use a trusted local environment for the integration test.

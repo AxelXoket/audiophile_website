@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import { SelectedModel } from "./Reading";
+import { Crest, Icon } from "./Icons";
+import { entryUrl, sections, workspaceUrl, type Workspace } from "./journey";
+import c from "./studio.module.css";
+import m from "./motion.module.css";
+
+export function useDeparture() {
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const clear = () => setPending(false);
+    const navigation = (window as Window & { navigation?:EventTarget }).navigation;
+    navigation?.addEventListener("navigateerror", clear);
+    window.addEventListener("pageshow", clear);
+    window.addEventListener("pagehide", clear);
+    return () => {
+      navigation?.removeEventListener("navigateerror", clear);
+      window.removeEventListener("pageshow", clear);
+      window.removeEventListener("pagehide", clear);
+    };
+  }, []);
+  return [pending, () => setPending(true)] as const;
+}
+
+// Decorative driver assembly. It carries no model or measurement data.
+export function Driver() {
+  return <svg aria-hidden="true" className={c.driver} viewBox="0 0 500 300" fill="none" stroke="currentColor">
+    <path strokeDasharray="5 6" opacity=".55" d="M12 150H488M122 40H378M122 260H378"/>
+    {[110,148,208,298,356,390].map((x,i) => <g key={x} transform={"translate("+x+" 150) skewY(-12) scale(.59 1)"}>
+      <circle r="107" fill="var(--ground)" fillOpacity=".62"/>
+      <circle r="102" strokeWidth="2"/>
+      <circle r="87" strokeWidth="1.5"/>
+      {i===2 || i===4 ? Array.from({length:24},(_,j) =>
+        <path key={j} transform={"rotate("+j*15+")"} d="M-3 31L-8 80L7 80L3 31Z" opacity=".75"/>) :
+        [30,34,55,62,68,74,77].map(r => <circle key={r} r={r} opacity=".72"/>)}
+      {Array.from({length:12},(_,j) => <circle key={j} transform={"rotate("+j*30+")"} cy="94" r="3"/>)}
+      <circle r="27" stroke="var(--wave-hi)" strokeWidth="3"/>
+    </g>)}
+    <path d="M11 63H54L86 92M410 205L440 235H488M341 66L379 28H477" stroke="var(--wave-hi)"/>
+    <circle cx="86" cy="92" r="3"/><circle cx="410" cy="205" r="3"/><circle cx="341" cy="66" r="3"/>
+  </svg>;
+}
+
+export function Preview({ target }: { target:Workspace }) {
+  const { area, ids, page } = target;
+  const tr = page.lang === "tr";
+  const research = area === "research";
+  const samples = research ?
+    tr ? ["Ölçümleri karşılaştır", "Teslimat fiyatlarını incele"] : ["Compare measurements", "Check delivered prices"] :
+    tr ? ["Evde dinleme", "Yolculukta kullanım"] : ["Listening at home", "On the move"];
+  return <>
+    <p className={c.availability} role="status">
+      {research ? tr ? "Derin araştırma henüz kullanılamıyor." : "Deep research is not available yet." :
+        tr ? "Asistan henüz kullanılamıyor." : "The assistant is not available yet."}
+    </p>
+    {target.invalid && <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p>}
+    <div className={c.preview} inert aria-disabled="true" data-preview={area}>
+      <div className={c.toolbar}>
+        <span><Crest/>{sections[area][tr ? 0 : 1]}</span>
+        <small className={c.readOnly}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="2"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" strokeLinecap="round"/>
+          </svg>
+          {tr ? "Önizleme" : "Preview"}
+        </small>
+        <span>{page.market} <Icon name="arrow" size={14}/> {page.shipTo} · {page.currency}</span>
+      </div>
+      <div className={c.conversation}>
+        <div className={c.bubble}>{research ? tr ? "Hangi kulaklıkları karşılaştırmak istersin?" : "Which headphones would you like to compare?" :
+          tr ? "Nerede müzik dinliyorsun?" : "Where do you listen to music?"}</div>
+        <div className={c.suggestions}>{samples.map(text => <button key={text} type="button" disabled>{text}</button>)}</div>
+      </div>
+      <fieldset disabled className={c.composer}>
+        <legend>{tr ? "Seçilen modeller" : "Selected models"}</legend>
+        <div>{ids.length ? ids.map(id => <SelectedModel key={id} id={id} page={page}/>) :
+          <span><Icon name="plus" size={16}/>{tr ? "Model ekle" : "Add model"}</span>}</div>
+        <textarea disabled readOnly aria-label={tr ? "Sorun" : "Question"} placeholder={tr ? "Yazma kapalı" : "Messaging unavailable"}/>
+        <div><select disabled value={area} aria-label={tr ? "İstek türü" : "Request type"}>
+          <option value={area}>{sections[area][tr ? 0 : 1]}</option>
+        </select>
+        <button disabled type="button" aria-label={tr ? "Gönder" : "Send"}><Icon name="up"/></button></div>
+      </fieldset>
+    </div>
+  </>;
+}
+
+export function Plans({ target }: {target:Workspace}) {
+  const { page } = target;
+  const tr = page.lang === "tr";
+  return <>
+    <p>{tr ? "Katalog, kıyas ve koleksiyon ücretsiz." : "Catalog, comparison and collection are free."}</p>
+    <div className={c.plans}>
+      <article>
+        <span className={c.eyebrow}>{tr ? "Ücretsiz" : "Free"}</span>
+        <h2>{tr ? "Kendi koleksiyonun" : "Your collection"}</h2>
+        <p>{tr ? "Modelleri kaydet ve beş kulaklığa kadar karşılaştır." : "Save your picks and compare up to five headphones."}</p>
+        <a className={m.plainLink} href={workspaceUrl("collection",page)!}>{tr ? "Koleksiyonum" : "My collection"}<Icon name="save"/></a>
+      </article>
+      <article>
+        <span className={c.eyebrow} lang="en">Premium</span>
+        <h2>{tr ? "Fiyat takibi" : "Price watches"}</h2>
+        <p>{tr ? "Teslimat dahil hedef fiyatını belirle ve bildirimleri izle." : "Set a delivered price target and review alerts."}</p>
+        <a className={m.nextLink} href={workspaceUrl("watches",page)!}>{tr ? "Takiplerim" : "My watches"}<Icon name="arrow"/></a>
+      </article>
+    </div>
+    <div className={c.links}>{(["research","assistant"] as const).map(key =>
+      <a className={m.plainLink} key={key} href={workspaceUrl(key,page)!}>{sections[key][tr ? 0 : 1]} · {tr ? "Önizleme" : "Preview"}</a>)}</div>
+  </>;
+}
+
+export function Guest({ target }: {target:Workspace}) {
+  const tr = target.page.lang === "tr";
+  return <div className={c.guest}>
+    <p>{tr ? "Kişisel alanına erişmek için giriş yap." : "Sign in to access your account."}</p>
+    <div className={c.links}>
+      <a className={m.nextLink} href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"} <Icon name="arrow"/></a>
+      <a className={m.plainLink} href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>
+    </div>
+  </div>;
+}

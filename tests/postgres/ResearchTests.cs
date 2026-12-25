@@ -53,6 +53,35 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task DottedCatalogSelectionSurvivesResearchAndExport()
+    {
+        var db = await Published();
+        await using var admin = await fixture.Connect(db);
+        await using var writer = await fixture.Connect(db, "test_projection");
+        const string code = "studio.2";
+        var sibling = new Catalog.Contracts.Variant(code, "Test", "Studio 2", "over-ear");
+        Assert.True(await Catalog.Publication.PostgresPublisher.PublishAsync(writer, Seed with {
+            RightsVersion = (long)(await Scalar(admin, "SELECT rights FROM projection.checkpoint"))!,
+            PublicationVersion = Seed.PublicationVersion + 1, Variants = [.. Seed.Variants, sibling]
+        }, Cancel));
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 2);
+        using var client = await host.Client();
+        var auth = await SignIn(host, client, "101");
+        await Execute(admin, ActivateResearch);
+        foreach (var invalid in new[] { ".hidden", "..", "a/b", new string('x', 129) })
+        {
+            using var denied = await SubmitJob(client, auth.Token, ids: [invalid]);
+            Assert.Equal(422, (int)denied.StatusCode);
+        }
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+        using var response = await SubmitJob(client, auth.Token, ids: [code]);
+        Assert.Equal(202, (int)response.StatusCode);
+        var export = await ExportPage(client, auth.Token, "requests", 200);
+        var row = Assert.Single(export!["items"]!.AsArray());
+        Assert.Equal(code, (string)row!["variantIds"]![0]!);
+    }
+
+    [Fact]
     public async Task ConcurrentResearchHasOneReservationAndAnIsolatedKey()
     {
         var db = await Published();

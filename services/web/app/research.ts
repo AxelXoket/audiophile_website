@@ -1,7 +1,7 @@
 import { condition, secureLink } from "./catalog.ts";
 import { createParser } from "eventsource-parser";
 import type { components } from "./accounts.generated";
-import { AccountError, check, destination, exact, identifier, integer, member, object, unique, validDate } from "./account.ts";
+import { AccountError, check, destination, exact, identifier, integer, member, object, researchId, unique, validDate } from "./account.ts";
 
 type Job = components["schemas"]["JobStatus"];
 export const states = ["Queued", "Running", "Completed", "Failed", "Interrupted", "Cancelled"];
@@ -17,19 +17,41 @@ function adviceOffer(offer: unknown) {
     typeof offer.validUntil === "string" && validDate(offer.validUntil) && saleContext(offer.condition, offer.url));
 }
 
+function proofs(list: unknown) {
+  return Array.isArray(list) && list.length > 0 && list.every(proof =>
+    typeof proof?.source === "string" && proof.source.trim() && secureLink(proof.url) &&
+    typeof proof.observedAt === "string" && validDate(proof.observedAt) &&
+    typeof proof.expiresAt === "string" && validDate(proof.expiresAt) &&
+    (proof.license === undefined || typeof proof.license === "string"));
+}
+
+function validIssueGroups(indices: unknown, count: number) {
+  return Array.isArray(indices) && indices.length <= count && unique(indices) &&
+    indices.every(index => integer(index) && index < count);
+}
+
 function evidenceItem(row: unknown) {
   const fields = ["variantId", "offer", "facts", "opinions", "measurements", "issueGroups"];
   if (!object(row) || !exact(row, "fit" in row ? [...fields, "fit"] : fields)) return false;
   const { variantId, offer, facts, opinions, measurements, issueGroups } = row;
-  if (typeof variantId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(variantId)) return false;
+  if (!researchId(variantId)) return false;
   if (!adviceOffer(offer)) return false;
-  return Array.isArray(facts) && facts.length <= 5 && facts.every(object) &&
+  return Array.isArray(facts) && facts.length <= 5 && facts.every(f =>
+      typeof f?.kind === "string" && typeof f.unit === "string" &&
+      (f.label === null || typeof f.label === "string") && (f.number === null || Number.isFinite(f.number)) &&
+      proofs(f.proofs)) &&
     exact(opinions, ["truncated", "groups"]) && typeof opinions.truncated === "boolean" &&
-    Array.isArray(opinions.groups) && opinions.groups.length <= 120 && opinions.groups.every(object) &&
+    Array.isArray(opinions.groups) && opinions.groups.length <= 120 && opinions.groups.every(g =>
+      typeof g?.field === "string" && typeof g.topic === "string" && typeof g.setting === "string" &&
+      integer(g.positive) && integer(g.negative) && integer(g.mixed) && proofs(g.references)) &&
     exact(measurements, ["truncated", "series"]) && typeof measurements.truncated === "boolean" &&
-    Array.isArray(measurements.series) && measurements.series.length <= 9 && measurements.series.every(object) &&
-    Array.isArray(issueGroups) && issueGroups.length <= 120 && unique(issueGroups) &&
-    issueGroups.every(index => integer(index) && index < 120) &&
+    Array.isArray(measurements.series) && measurements.series.length <= 9 && measurements.series.every(set =>
+      typeof set?.kind === "string" && typeof set.unit === "string" &&
+      [set.setup?.rig, set.setup?.method, set.setup?.methodVersion, set.setup?.channel].every(s => typeof s === "string") &&
+      (set.uncertainty === null || Number.isFinite(set.uncertainty) && set.uncertainty >= 0) &&
+      Array.isArray(set.samples) && set.samples.every((v: {hz:number; value:number}) => Number.isFinite(v?.hz) && Number.isFinite(v.value)) &&
+      Array.isArray(set.incompatibleWith) && set.incompatibleWith.every(researchId) && proofs(set.proofs)) &&
+    validIssueGroups(issueGroups, opinions.groups.length) &&
     (offer !== null || facts.length > 0 || opinions.groups.length > 0 || measurements.series.length > 0);
 }
 
@@ -168,4 +190,21 @@ export async function watchJob(id: string, signal: AbortSignal, onStatus: (item:
     if (attempt < 5) await pause(1000 * 2 ** attempt, signal);
   }
   throw new AccountError(503);
+}
+
+// Catalog permissions can change before a proof expires. Limit each read to two checks.
+export function evidenceLifetime(job: Job, now: number) {
+  let end = now + 30_000;
+  const stack: unknown[] = [job.report,job.reassessment];
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current || typeof current !== "object") continue;
+    for (const [key,value] of Object.entries(current)) {
+      if (key === "validUntil" || key === "expiresAt") {
+        if (typeof value !== "string" || !validDate(value)) return 0;
+        end = Math.min(end,Date.parse(value));
+      } else if (value && typeof value === "object") stack.push(value);
+    }
+  }
+  return Math.max(0,end-now);
 }

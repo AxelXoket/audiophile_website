@@ -1,8 +1,8 @@
 import type { components, operations } from "./accounts.generated";
-import { AccountError, ReservationDeclined, check, createAccount, destination, exact, identifier, integer, member,
+import { AccountError, ReservationDeclined, check, createAccount, destination, exact, identifier, integer, member, researchId,
   preference, preferenceOptions, unique, uuid, validDate, watch, watchTopics } from "./account.ts";
 import { broadcast } from "./access.ts";
-import { saleContext, states, validateJob, watchJob } from "./research.ts";
+import { evidenceLifetime, saleContext, states, validateJob, watchJob } from "./research.ts";
 
 type Schema = components["schemas"];
 type Session = ReturnType<ReturnType<typeof createAccount>["session"]>;
@@ -95,7 +95,7 @@ function validateQuestion(body: Request) {
     typeof question === "string" && question.trim() && question.length <= 2000 &&
     (lang === undefined || lang === "en" || lang === "tr") &&
     (variantIds == null || (Array.isArray(variantIds) && variantIds.length <= 5 && unique(variantIds) &&
-      variantIds.every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id)))) &&
+      variantIds.every(researchId))) &&
     (preferences == null || (Array.isArray(preferences) && preferences.length <= 12 &&
       preferences.every(preference) && unique(preferences.map(p => p.field)) &&
       (!body.provider || preferences.every(p => p.importance === "ignore")))) &&
@@ -187,6 +187,23 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
     pending = attempt;
     if (memory && session.scopeTag) memory.saved = { tag: session.scopeTag, attempt };
     return submit();
+  }
+
+  async function readJob(id: string) {
+    const expected = pathId(id);
+    const start = Date.now();
+    const response = await request("research/" + expected);
+    const job = validateJob(await data<Job>(response), expected);
+    if (!job.report && !job.reassessment) return {job,remaining:evidenceLifetime(job,start)};
+    // HTTP dates have second precision. Reject formats that Date.parse silently repairs.
+    const stamp = response.headers.get("Date");
+    const server = Date.parse(stamp ?? "");
+    const trusted = Number.isFinite(server) && new Date(server).toUTCString() === stamp;
+    const remaining = trusted ? evidenceLifetime(job,Math.max(start,server + 1000)) : 0;
+    if (remaining > 0) return {job,remaining};
+    const summary = {...job,report:null};
+    delete summary.reassessment;
+    return {job:summary,remaining:0};
   }
 
   function stop(id: string) {
@@ -285,9 +302,10 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
         check(Array.isArray(a.providers) && a.providers.every(knownProvider) && unique(a.providers));
       return page;
     },
+    scopeTag: session.scopeTag,
+    readJob,
     async job(id: string) {
-      const expected = pathId(id);
-      return validateJob(await data<Job>(await request("research/" + expected)), expected);
+      return (await readJob(id)).job;
     },
     quote,
     start(operation: Receipt["operation"], body: Request) {

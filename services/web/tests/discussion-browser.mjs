@@ -11,10 +11,14 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
   plugins:[{name:"test-mount",transform(code,id) {
     if (!id.replaceAll("\\","/").endsWith("/app/Comments.tsx")) return;
     return code + '\nimport { createRoot } from "react-dom/client";\nimport { createElement } from "react";' +
-      '\ncreateRoot(document.body).render(createElement(Comments,{ product:"fixture" }));\n';
+      '\nimport theme from "./atelier.module.css";' +
+      '\ncreateRoot(document.body).render(createElement("div",{className:theme.site},createElement(Comments,{product:"fixture"})));\n';
   }}]
 });
-const chunks = [result].flat().flatMap(v => v.output).filter(v => v.type === "chunk");
+const files = [result].flat().flatMap(v => v.output);
+const chunks = files.filter(v => v.type === "chunk");
+const styles = files.filter(v => v.type==="asset" && v.fileName.endsWith(".css"));
+assert.ok(styles.length);
 assert.equal(chunks.length,1);
 const browser = await chromium.launch({ executablePath:process.env.WEB_TEST_BROWSER,headless:true,
   args:["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking",
@@ -26,7 +30,10 @@ try {
   await profile.route("**/*",route => { requests.push(true);return route.abort(); });
   for (const status of [503,401]) {
     const page = await profile.newPage();
-    page.on("pageerror",error => console.error(error.name,error.message));
+    const errors=[];
+    page.on("pageerror",error => errors.push(error.message));
+    for (const style of styles) await page.addStyleTag({content:String(style.source)});
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,status===401?"dark":"light");
     page.setDefaultTimeout(4000);
     await page.clock.install();
     await page.evaluate(() => {
@@ -34,9 +41,12 @@ try {
       let reads = 0;
       const headers = { "cache-control":"private, no-store", "X-Session-Scope":"D".repeat(64) };
       const pending = Promise.withResolvers();
+      const initial = Promise.withResolvers();
+      window.allowSession = () => initial.resolve();
       window.logout = false;
       window.finishOldPoll = code => pending.resolve(new Response(null,{status:code,headers}));
       window.fetch = async (url, init) => {
+        await initial.promise;
         if (window.logout) return url.endsWith("/me") ? new Response(null,{status:401,headers}) :
           Response.json({items:[],next:null},{headers});
         if (url.endsWith("/me")) return Response.json({plan:"Free",csrfToken:"test"},{headers});
@@ -53,6 +63,13 @@ try {
       };
     });
     await page.addScriptTag({content:chunks[0].code});
+    const signal = page.locator("[role=status] canvas");
+    await signal.waitFor();
+    const colors=await signal.evaluate(node=>["--wave","--wave-hi"].map(name=>getComputedStyle(node).getPropertyValue(name).trim()));
+    assert.ok(colors.every(color=>color.length>0) && colors[0]!==colors[1]);
+    console.log("discussion palette",status,colors);
+    await page.evaluate(()=>window.allowSession());
+    await signal.waitFor({state:"detached"});
     const input = page.getByLabel("Comment",{exact:true});
     await input.fill("Draft");
     await page.clock.runFor(15001);
@@ -74,6 +91,7 @@ try {
       assert.equal(await input.count(),0);
       assert.doesNotMatch(await page.content(),/Draft|Product impression|Posting as Reader/);
     }
+    assert.deepEqual(errors,[]);
     console.log("PASS late poll",status,"draft visible",await input.count());
     await page.close();
   }

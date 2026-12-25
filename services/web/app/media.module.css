@@ -20,11 +20,20 @@
   color: #cdbca9;
 }
 
+.mount .frame:is([data-artwork=empty],[data-artwork=unavailable],[data-artwork=pending]) {
+  background: var(--art-surface, #f1f0ef);
+  color: var(--art-ink, #716457);
+}
+
+.frame[data-artwork=empty] + .caption {
+  background: var(--art-surface, #f1f0ef);
+  color: var(--art-ink, #716457);
+}
 .frame svg {
   width: clamp(30px, 21%, 66px);
 }
 
-.frame :is(img,canvas) {
+.frame > :is(img,canvas) {
   position: absolute;
   inset: 0;
   display: block;
@@ -37,26 +46,19 @@
   padding: 5%;
 }
 
-.frame[aria-busy=true] :is(img,canvas) {
+.frame[aria-busy=true] > :is(img,canvas) {
   visibility: hidden;
 }
 
-.frame[aria-busy=true]::before {
-  content: "";
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  animation: wait 1.2s linear infinite;
+.wait {
+  width: min(80%, 340px);
+  height: min(60%, 98px);
 }
 
-@keyframes wait {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .frame[aria-busy=true]::before { animation: none; }
+.wait [data-signal] {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .caption {
@@ -67,7 +69,8 @@
   overflow: auto;
   overflow-wrap: anywhere;
   padding: 6px 8px;
-  height: 4.3em;
+  --caption-size: 4.3em;
+  height: var(--caption-size);
   font-size: 11px;
   line-height: 1.5;
   color: var(--sub);
@@ -75,9 +78,9 @@
 }
 
 @container (width < 205px) {
-  .caption { height: 6em; }
+  .caption { --caption-size: 6em; }
 }
 
 @container (width < 140px) {
-  .caption { height: 8.8em; padding-inline: 4px; }
+  .caption { --caption-size: 8.8em; padding-inline: 4px; }
 }

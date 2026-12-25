@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { catalog, parsePage } from "../app/catalog.ts";
+import { catalog, matchedReadings, parsePage } from "../app/catalog.ts";
+import { connectorLabel, isConnection } from "../app/connections.ts";
 import { authenticate } from "../app/access.ts";
 import { watchJob } from "../app/research.ts";
 
@@ -79,8 +80,8 @@ test("a partial total cannot be shown as a delivered price", async () => {
 
 test("only complete totals match the quoted amounts", async () => {
   const quote = { variantId: variant.id, deliveryConfirmed: true,
-    price: 77.1, tax: 1.1, shipping: 1.1, destination: { market: "DE", shipTo: "TR", currency: "EUR" } };
-  const prices = total => fixture({ data: [{ quote, total, expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1 }] }).prices(context, variant.id, signal);
+    stock: null, price: 77.1, tax: 1.1, shipping: 1.1, destination: { market: "DE", shipTo: "TR", currency: "EUR" } };
+  const prices = total => fixture({ data: [{ quote, total, alertEligible: false, expiresAt: "2026-12-19T10:02:00Z", grantVersion: 1 }] }).prices(context, variant.id, signal);
   const valid = prices(79.3);
   await assert.doesNotReject(valid);
   assert.equal((await valid).data[0].total, 79.3);
@@ -201,8 +202,8 @@ for (const condition of ["new", "used", "refurbished", "damaged", "unknown"]) {
     const detail = await fixture({data}).product(context,variant.id,signal);
     assert.deepEqual(detail.data.lowestOffer,lowestOffer);
     const quote = { variantId:variant.id, destination:{market:"DE",shipTo:"TR",currency:"EUR"},
-      price:75,tax:0,shipping:0,deliveryConfirmed:true,condition,url };
-    const offer = { source:"shop", grantVersion:1,expiresAt:"2026-12-19T10:02:00Z",quote,total:75 };
+      price:75,tax:0,shipping:0,stock:1,deliveryConfirmed:true,condition,url };
+    const offer = { source:"shop", grantVersion:1,expiresAt:"2026-12-19T10:02:00Z",quote,total:75,alertEligible:true };
     const page = await fixture({data:[offer]}).prices(context,variant.id,signal);
     assert.deepEqual(page.data[0].quote,quote);
   });
@@ -228,4 +229,147 @@ test("video approval binds playback to one market, variant and display window", 
     { lang:"english" }, { url:"https://other.invalid" }, { checkedAt:"2026-12-19T10:00:01Z" },
     { expiresAt:"2026-12-19T10:01:59Z" }, { expiresAt:"2026-12-26T09:59:01Z" },
     { publishedAt:"2026-12-19T09:59:01Z" }]) await assert.rejects(read(invalid), { status:502 });
+});
+
+function connection(kind = "device-plug", label = "3.5mm+4.4mm") {
+  return { value: {kind, unit: "category", label, revision: "r.1", curve:null, number:null},
+    proofs: ["a", "b"].map(source => ({
+      source, license:"demo", url:"https://" + source + ".invalid/model", sourceVersion:1, fieldVersion:2,
+      digest:source.repeat(64), observedAt:"2026-12-19T09:00:00Z", expiresAt:"2026-12-19T10:05:00Z"
+    })), incompatibleWith: [] };
+}
+const readLinks = (...fields) => fixture({data:[{...product, fields}]}).browse(context, signal);
+
+test("independent cable ends and wireless links can coexist", async () => {
+  const fields = [connection(),connection("headphone-plug","dual-a2dc"),connection("wireless","bluetooth")];
+  assert.deepEqual((await readLinks(...fields)).data[0].fields,fields);
+  for (const field of fields) assert.deepEqual((await readLinks(field)).data[0].fields,[field]);
+});
+
+test("connection categories reject unknown, repeated and misdirected plugs", async () => {
+  for (const label of ["",null,"4.4mm+3.5mm","3.5mm+3.5mm","3.5mm+","dual-a2dc","bluetooth","3.5mm\n"])
+    await assert.rejects(readLinks(connection("device-plug",label)), {status:502});
+  await assert.rejects(readLinks(connection("wireless","4.4mm")), {status:502});
+  await assert.rejects(readLinks(connection("headphone-plug","bluetooth")), {status:502});
+});
+
+test("connection evidence stays independent, current and on one hardware revision", async () => {
+  for (const update of [
+    f => f.proofs.pop(), f => f.proofs[1].digest = f.proofs[0].digest,
+    f => f.proofs[1].url = f.proofs[0].url + "/same",
+    f => f.proofs[1].source = "a", f => f.proofs[1].url = "javascript:alert(1)",
+    f => f.proofs[1].fieldVersion = 0, f => f.proofs[0].sourceVersion = -1,
+    f => f.proofs[1].observedAt = "2026-12-19T10:00:01Z",
+    f => f.proofs[0].expiresAt = "2026-12-19T10:01:59Z",
+    f => f.value.revision = "", f => f.value.unit = "g", f => f.value.number = 1
+  ]) {
+    const row = connection();
+    update(row);
+    await assert.rejects(readLinks(row), {status:502});
+  }
+  await assert.rejects(readLinks(connection(),connection()), {status:502});
+  const other = connection("wireless","bluetooth");
+  other.value.revision="r.2";
+  await assert.rejects(readLinks(connection(),other), {status:502});
+});
+
+test("connections cannot mix with other hardware revisions", async () => {
+  const impedance = connection();
+  impedance.value = {kind:"impedance",revision:"r.1",unit:"ohm",number:32,label:null,curve:null};
+  const compatibility = {variantId:variant.id,revision:"r.1",truncated:false,results:[
+    {feature:"anc",supported:false,setup:{platform:"android",osVersion:"14",device:"phone",firmware:"1",
+      region:"DE",app:"none",appVersion:"none",transport:"analog",setting:"not-applicable"},proofs:connection().proofs}
+  ]};
+  const read = data => fixture({data:{...product, ...data}}).product(context,variant.id,signal);
+  const fields = [impedance, connection()];
+  for (const invalid of [[null,connection()],{},[{...connection(),proofs:[null]}]])
+    await assert.rejects(read({fields:invalid}), {status:502});
+  assert.deepEqual((await read({fields,compatibility})).data.fields, fields);
+  await assert.rejects(read({fields,compatibility:{...compatibility, revision:"r.3"}}), {status:502});
+  impedance.value.revision = "r.2";
+  await assert.rejects(read({fields}), {status:502});
+  await assert.rejects(read({fields:[...fields].reverse()}), {status:502});
+  delete impedance.value.revision;
+  await assert.rejects(read({fields}), {status:502});
+});
+
+test("a copied document needs a separate, independent confirmation", async () => {
+  const field = connection();
+  const copy = {...field.proofs[0],source:"c",url:"https://c.invalid/product"};
+  field.proofs.unshift(copy);
+  assert.deepEqual((await readLinks(field)).data[0].fields,[field]);
+  field.proofs.pop();
+  await assert.rejects(readLinks(field), {status:502});
+});
+
+test("connector codes must fit their physical end",async () => {
+  for (const [kind, codes] of Object.entries({"headphone-plug": ["mini-xlr", "mini-xlr-3", "dual-mini-xlr-4", "lemo", "dual-3.5mm-lock", "2pin-0.78mm", "2pin-0.78mm-recessed", "ath-im-2pin", "sennheiser-ie-pro", "sennheiser-ie40-pro", "sony-ex-screw", "dual-sennheiser-2pin", "odu", "dual-2.5mm-lock"], "device-plug": ["walkman-5pole"]})) {
+    for (const code of codes) {
+      const field = connection(kind,code);
+      assert.deepEqual((await readLinks(field)).data[0].fields,[field]);
+      assert.ok(connectorLabel(kind,code,true));
+      await assert.rejects(readLinks(connection(kind === "device-plug" ? "headphone-plug" : "device-plug",code)), {status:502});
+    }
+  }
+});
+
+test("connector lookup rejects coerced property keys",() => {
+  for (const kind of [["wireless"],["device-plug"],["headphone-plug"]]) {
+    assert.equal(isConnection(kind),false);
+    assert.equal(connectorLabel(kind,"bluetooth",false),null);
+  }
+});
+
+test("a non-string field kind rejects the complete malformed result",async () => {
+  for (const kind of [["wireless"],["weight"],null,{}])
+    await assert.rejects(readLinks(connection(kind,"bluetooth")), {status:502});
+});
+
+test("match every measurement to the corresponding hardware revision",async () => {
+  const read = async revision => {
+    const field = connection();
+    field.value = {kind:"isolation",revision,unit:"dB",number:null,label:null,curve:{
+      method:"sweep",methodVersion:"3",rig:"rig",calibration:"A",software:"R",fit:"flat",channel:"left",
+      baseline:"raw",uncertainty:null,points:[{hz:100,value:1},{hz:200,value:2}]}};
+    return (await fixture({data:[field]}).measurements(context,variant.id,signal)).data;
+  };
+  const rows = ["r.1","r.2"].map(revision => {
+    const field = connection();
+    field.value.revision = revision;
+    return {...product,fields:[field]};
+  });
+  const one = await read("r.1"), two = await read("r.2");
+  assert.equal(matchedReadings(rows[0],one),one);
+  assert.equal(matchedReadings(rows[1],two),two);
+  assert.equal(matchedReadings(rows[0],null),null);
+  assert.deepEqual(matchedReadings(rows[1],[]),[]);
+  for (const [index, data] of [[0,two],[1,one],[0,[...one,...two]],[1,[...two,...one]]])
+    assert.throws(() => matchedReadings(rows[index],data),{status:409});
+});
+
+test("measurement checks continue after the last connection disappears",() => {
+  const field=connection();
+  field.value={kind:"impedance",revision:"r.1",number:32,unit:"ohm",curve:null,label:null};
+  const readings=["r.1","r.2"].map(revision=>({value:{revision}}));
+  const row={...product,fields:[field]};
+  assert.deepEqual(matchedReadings(row,[readings[0]]),[readings[0]]);
+  assert.throws(()=>matchedReadings(row,[readings[1]]),{status:409});
+  assert.throws(()=>matchedReadings(product,readings),{status:409});
+});
+
+test("compatibility anchors measurements without connection fields",() => {
+  const row={...product,fields:[],compatibility:{revision:"r.1"}};
+  const same=[{value:{revision:"r.1"}}];
+  assert.equal(matchedReadings(row,same),same);
+  assert.equal(matchedReadings(row,null),null);
+  assert.throws(()=>matchedReadings(row,[{value:{revision:"r.2"}}]),{status:409});
+  assert.throws(()=>matchedReadings({...row,fields:same,compatibility:{revision:"r.2"}},same),{status:409});
+});
+
+test("other product evidence checks the same physical revision",() => {
+  const same=[{value:{revision:"r.1"}}];
+  const older={revision:"r.0"};
+  for (const proof of [{reviewVideo:older},{editorial:[older]},{reviews:[older]}]) {
+    assert.throws(()=>matchedReadings({...product,...proof},same),{status:409});
+  }
 });

@@ -51,8 +51,29 @@ public sealed record FieldValue(string Revision, string Kind, string Unit, decim
         "driver" => Tag() && Label is "planar" or "dynamic" or "armature" or "electrostatic" or "hybrid",
         "frequency-response" or "isolation" => Series("dB"),
         "distortion" => Series("%"),
+        "device-plug" or "headphone-plug" or "wireless" => Connection(),
         _ => false
     });
+
+    private bool Connection()
+    {
+        if (!Tag() || Label is not { Length: > 0 and <= 96 } ||
+            Revision.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))) return false;
+        var parts = Label.Split('+');
+        if (parts.Length > 6) return false;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i > 0 && string.CompareOrdinal(parts[i - 1], parts[i]) >= 0) return false;
+            if (!(Kind switch
+            {
+                "device-plug" => parts[i] is "2.5mm" or "3.5mm" or "4.4mm" or "6.35mm" or "lightning" or "usb-a" or "usb-c" or "walkman-5pole" or "xlr-4",
+                "headphone-plug" => parts[i] is "2.5mm" or "2.5mm-lock" or "2pin-0.78mm" or "2pin-0.78mm-recessed" or "3.5mm" or "3.5mm-trrs" or "a2dc" or "ath-im-2pin" or "dual-2.5mm" or "dual-2.5mm-lock" or "dual-3.5mm" or "dual-3.5mm-lock" or "dual-3.5mm-trs" or "dual-3.5mm-ts" or "dual-a2dc" or "dual-mini-xlr-4" or "dual-sennheiser-2pin" or "fixed" or "lemo" or "mini-xlr" or "mini-xlr-3" or "mmcx" or "odu" or "sennheiser-ie-pro" or "sennheiser-ie40-pro" or "sony-ex-screw" or "usb-c",
+                "wireless" => parts[i] is "bluetooth" or "infrared" or "radio",
+                _ => false
+            })) return false;
+        }
+        return true;
+    }
 
     private bool Scalar(string unit, decimal max) => Label == null && Curve == null &&
         Unit == unit && Number > 0 && Number <= max;

@@ -72,3 +72,26 @@ export async function authenticate(send: typeof fetch, action: Operation, signal
   }
   throw new AccountError(503);
 }
+
+export type RegistrationField = "username" | "email" | "password" | "confirmation";
+
+export function registrationError(fields: Record<RegistrationField, string>): RegistrationField | null {
+  const { username, email, password, confirmation } = fields;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,31}$/.test(username.trim())) return "username";
+  if (email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "email";
+  const length = [...password].length;
+  if (length < 15 || length > 256 || !password.trim() || new Set(password).size < 2) return "password";
+  return confirmation === password ? null : "confirmation";
+}
+
+export type Checkpoint = "email" | "factor" | "google-factor" | "google-check";
+
+// This is a display hint only. The server still validates its own short-lived HttpOnly ticket.
+export function restoreCheckpoint(value: unknown, now = Date.now()): Checkpoint | undefined {
+  if (!value || typeof value !== "object" || !("step" in value) || !("time" in value)) return;
+  const { step, time } = value;
+  if (step !== "email" && step !== "factor" && step !== "google-factor" && step !== "google-check") return;
+  if (typeof time !== "number" || !Number.isSafeInteger(time) || time > now ||
+      now - time >= (step === "email" ? 10 : 5) * 60_000) return;
+  return step;
+}

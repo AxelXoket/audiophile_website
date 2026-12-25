@@ -1,6 +1,48 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
+
+const peaks = 91;
+const still = .65;
+const unit = 460;
+const height = 142;
+
+function traceY(x:number, phase:number) {
+  const env = Math.sin(x*Math.PI)**1.85;
+  const primary = Math.sin(30*x-5.8*phase)+.43*Math.sin(50*x+3.1*phase);
+  const partials = .24*Math.sin(89*x-7.3*phase)+.08*Math.sin(140*x+9*phase);
+  return .5+.161*env*(primary+partials);
+}
+
+function amplitude(i:number, x:number, t:number, h:number) {
+  const shape = Math.abs(Math.sin(17*x - t*4) + .48*Math.sin(33*x + t*6.4) + .27*Math.sin(69*x - t*9) + .13*Math.sin(i*3.7+t*18));
+  return 1 + (h*.027 + shape*h*.21) * Math.sin(Math.PI*x)**1.52;
+}
+
+function weightAt(x:number) {
+  return .7 + .55 * Math.sin(Math.PI*x);
+}
+
+// Prepare the reduced-motion frame once. It stays visible until the canvas has painted.
+function path(lag:number) {
+  return Array.from({length:unit+1},(_,i) =>
+    (i ? "L" : "M")+i+" "+(height*traceY(i/unit,still-lag)).toFixed(2)).join("");
+}
+
+const resting = <>
+  <path d={`M0 ${height/2}H${unit}`} opacity=".32" strokeWidth=".7"/>
+  <path d={path(.13)} opacity=".25" strokeWidth=".95"/>
+  <path d={path(0)} strokeWidth="1.65"/>
+  <g strokeLinecap="round" opacity=".78">
+    {Array.from({length:peaks},(_,i) => {
+      const x = (i+1)/(peaks+1);
+      const h = amplitude(i,x,still,height);
+      return <path key={i} d={`M${(x*unit).toFixed(2)} ${(height/2-h).toFixed(2)}V${(height/2+h).toFixed(2)}`}
+        strokeWidth={weightAt(x).toFixed(2)}/>;
+    })}
+  </g>
+</>;
 
 export function Signal() {
+  const gradient = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const node = canvas.current!;
@@ -8,16 +50,20 @@ export function Signal() {
     if (!ctx) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0, last = 0, elapsed = 0;
-    const levels = new Float32Array(91);
+    const levels = new Float32Array(peaks);
     function render(now: number) {
       const profile = getComputedStyle(node);
       const dt = last ? Math.min(42,now-last) : 16;
       last = now;
       elapsed += dt;
-      const t = motion.matches ? .65 : elapsed / 1000;
+      const t = motion.matches ? still : elapsed / 1000;
       const scale = Math.min(4, Math.max(2, devicePixelRatio || 1));
       const width = node.clientWidth;
       const height = node.clientHeight;
+      if (!width || !height) {
+        delete node.dataset.painted;
+        return;
+      }
       if (node.width !== Math.round(width * scale) || node.height !== Math.round(height * scale)) {
         node.width = Math.round(width * scale);
         node.height = Math.round(height * scale);
@@ -44,10 +90,7 @@ export function Signal() {
         c.lineWidth = weight;
         c.beginPath();
         for (let j=0;j<=width;j++) {
-          const x=j/width, env=Math.sin(x*Math.PI)**1.85;
-          const primary=Math.sin(30*x-5.8*phase)+.43*Math.sin(50*x+3.1*phase);
-          const partials=.24*Math.sin(89*x-7.3*phase)+.08*Math.sin(140*x+9*phase);
-          const y=height*(.5+.161*env*(primary+partials));
+          const y=height*traceY(j/width,phase);
           if (j === 0) c.moveTo(j,y);
           else c.lineTo(j,y);
         }
@@ -58,10 +101,9 @@ export function Signal() {
       c.lineCap = "round";
       for (let i = 0; i < levels.length; i++) {
         const x = (i + 1) / (levels.length + 1);
-        const shape = Math.abs(Math.sin(17*x - t*4) + .48*Math.sin(33*x + t*6.4) + .27*Math.sin(69*x - t*9) + .13*Math.sin(i*3.7+t*18));
-        const amplitude = 1 + (height*.027 + shape*height*.21) * Math.sin(Math.PI*x)**1.52;
+        const target = amplitude(i,x,t,height);
         const old = levels[i];
-        const next = motion.matches ? amplitude : old + (amplitude-old) * (1-Math.exp(-dt/(amplitude > old ? 22 : 129)));
+        const next = motion.matches ? target : old + (target-old) * (1-Math.exp(-dt/(target > old ? 22 : 129)));
         levels[i] = next;
         const line = (h: number) => {
           c.beginPath();
@@ -69,10 +111,11 @@ export function Signal() {
           c.lineTo(width*x, height/2 + h);
           c.stroke();
         };
-        c.lineWidth = .7 + .55 * Math.sin(Math.PI*x);
+        c.lineWidth = weightAt(x);
         c.globalAlpha = .78;
         line(next);
       }
+      if (!node.hasAttribute("data-painted")) node.dataset.painted = "";
       if (!motion.matches && !document.hidden) frame = requestAnimationFrame(render);
     }
     const sync = () => {
@@ -92,5 +135,15 @@ export function Signal() {
       motion.removeEventListener("change", sync);
     };
   }, []);
-  return <canvas aria-hidden="true" ref={canvas} />;
+  return <span data-signal="" aria-hidden="true">
+    <canvas aria-hidden="true" ref={canvas}/>
+    <svg viewBox={`0 0 ${unit} ${height}`} preserveAspectRatio="none" fill="none" stroke={`url(#${gradient})`}>
+      <defs><linearGradient id={gradient} x2={unit} gradientUnits="userSpaceOnUse">
+        <stop stopColor="var(--wave)"/>
+        <stop offset=".5" stopColor="var(--wave-hi)"/>
+        <stop offset="1" stopColor="var(--wave)"/>
+      </linearGradient></defs>
+      {resting}
+    </svg>
+  </span>;
 }

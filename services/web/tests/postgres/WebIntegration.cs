@@ -27,6 +27,7 @@ public sealed partial class CatalogTests
         Assert.True(Path.IsPathFullyQualified(node) && File.Exists(node));
         var db = await Published();
         await ConfigureReview(db);
+        await AddConnections(db);
         await using var data = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
         var photos = DemoServer.LoadPhotos();
         Assert.True(photos.ContainsKey("airpods-pro-3"), "Prepare the reviewed JPEG fixture before running the web test.");
@@ -59,6 +60,9 @@ public sealed partial class CatalogTests
         reservation.Stop();
         using var paid = await host.Client();
         var paidSession = await SignIn(host, paid, "103");
+        var capturing = Environment.GetEnvironmentVariable("WEB_GATEWAY_MATRIX") == "1";
+        using var preview = capturing ? await host.Client() : null;
+        var screens = preview == null ? null : (await SignIn(host, preview, "106")).Cookie;
         await using var admin = await fixture.Connect(db);
         await DatabaseFixture.Execute(admin, ActivateResearch + EnableProviders);
         var job = await CreatedJob(paid, paidSession.Token);
@@ -85,14 +89,28 @@ public sealed partial class CatalogTests
         string discussionCookie;
         await Request(second, HttpMethod.Put, "collection/s12-pro", 204, b.Token);
 
+        using var disposable = await host.Client();
+        var remove = await SignIn(host, disposable, "108");
+
         // Exercise the browser redirect without visiting an external identity service.
         using var google = await host.Client();
         {
             var options = await google.GetFromJsonAsync<JsonNode>("/auth/session", Cancel);
-            using var form = new FormUrlEncodedContent(new Dictionary<string,string> {
+            var fields = new Dictionary<string,string> {
                 ["__RequestVerificationToken"] = (string)options!["csrfToken"]!, ["web"] = "true",
                 ["remember"] = "true"
-            });
+            };
+            if (capturing)
+            {
+                // The extra preview account makes this the sixth login from one address.
+                using var challenge = await google.GetAsync("/auth/google", Cancel);
+                Assert.Equal(HttpStatusCode.Forbidden, challenge.StatusCode);
+                var problem = await challenge.Content.ReadFromJsonAsync<JsonNode>(Cancel);
+                Assert.Equal("captcha_required", (string?)problem!["code"]);
+                Assert.Equal("google", (string?)problem["action"]);
+                fields["captcha"] = "google-matrix";
+            }
+            using var form = new FormUrlEncodedContent(fields);
             using var callback = await host.Login(google, "107", form: form);
             Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
             Assert.Equal("/account#signed-in", callback.Headers.Location?.OriginalString);
@@ -101,8 +119,6 @@ public sealed partial class CatalogTests
                 cookie => cookie.StartsWith("__Host-session=", StringComparison.Ordinal));
         }
 
-        using var disposable = await host.Client();
-        var remove = await SignIn(host, disposable, "108");
         useBrowserLogin();
         var directory = Directory.CreateTempSubdirectory("catalog-web-");
         var pem = Path.Combine(directory.FullName, "test-ca.pem");
@@ -157,26 +173,18 @@ public sealed partial class CatalogTests
                             }, Cancel));
                             await run.StandardInput.WriteLineAsync("ready");
                         }
-                        else if (line == "PRESELECT")
-                        {
-                            Assert.Equal(4L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
-                            await run.StandardInput.WriteLineAsync("ready");
-                        }
-                        else if (line == "SELECTED")
-                        {
-                            Assert.Equal(1L, await DatabaseFixture.Scalar(admin, """
-                                SELECT count(*) FROM research.job j JOIN billing.reservation r ON r.job_id=j.id
-                                WHERE j.state='Queued' AND j.provider='gemini' AND j.intent->>'provider'='gemini'
-                                    AND j.operation='research' AND r.status='Reserved' AND r.dispatched_at IS NULL
-                                """));
-                            await run.StandardInput.WriteLineAsync("selected");
-                        }
                         else if (line == "PHOTO")
                         {
                             await using var rights = await fixture.Connect(db, "test_rights");
                             await Catalog.Publication.PostgresPublisher.ChangeGrantAsync(rights, photo.GrantKey,
                                 new(photo.GrantVersion, Catalog.Contracts.ProductPhoto.Required, Now.AddHours(1)), Cancel);
                             await run.StandardInput.WriteLineAsync(photo.Sha256);
+                        }
+                        else if (line == "WITHDRAW_CABLE")
+                        {
+                            await using var rights = await fixture.Connect(db, "test_rights");
+                            await Permit(rights, "desk", "device-plug", 2, Catalog.Contracts.Usage.None);
+                            await run.StandardInput.WriteLineAsync("withdrawn");
                         }
                         else if (line == "WITHDRAW_PHOTO")
                         {
@@ -199,9 +207,9 @@ public sealed partial class CatalogTests
                 var stdout = ReadOutput();
                 var stderr = run.StandardError.ReadToEndAsync(Cancel);
                 await run.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {
-                    a = a.Cookie, b = b.Cookie, discussionSession = discussionCookie.Split(';')[0], c = paidSession.Cookie, d = remove.Cookie, job, pass = Pass, factor = Code(uri, local.Clock.Now)
+                    a = a.Cookie, b = b.Cookie, discussionSession = discussionCookie.Split(';')[0], c = paidSession.Cookie, d = remove.Cookie, screens, job, pass = Pass, factor = Code(uri, local.Clock.Now)
                 }));
-                await run.WaitForExitAsync(Cancel).WaitAsync(TimeSpan.FromSeconds(90), Cancel);
+                await run.WaitForExitAsync(Cancel).WaitAsync(TimeSpan.FromSeconds(capturing ? 900 : 90), Cancel);
                 var output = await stdout;
                 var errors = await stderr;
                 foreach (string line in output.Split('\n').Where(line => line.StartsWith("PASS ", StringComparison.Ordinal)))
@@ -209,7 +217,9 @@ public sealed partial class CatalogTests
                 foreach (var row in observed.Keys.Order(StringComparer.Ordinal))
                     TestContext.Current.TestOutputHelper!.WriteLine("route " + row);
                 Assert.True(run.ExitCode == 0, $"Browser check failed. {errors}");
+                Assert.Contains("PASS sourced connectors and independent withdrawal", output);
                 Assert.Contains("PASS isolated sessions", output);
+                if (capturing) Assert.Contains("PASS HTTPS screen matrix, themes, zoom and access levels", output);
             }
             finally
             {
@@ -222,7 +232,7 @@ public sealed partial class CatalogTests
             directory.Delete();
         }
 
-        Assert.Equal(5L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
+        Assert.Equal(1L, await DatabaseFixture.Scalar(admin, "SELECT count(*) FROM billing.reservation"));
         await Request(disposable, HttpMethod.Get, "me", 401);
         await Request(first, HttpMethod.Get, "me", 401);
         await Request(google, HttpMethod.Get, "me", 401);

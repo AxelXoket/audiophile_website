@@ -54,8 +54,17 @@ async function recover(row, observed) {
   const queue = [new Response(null, {status:410, headers}), Response.json(row, {headers})];
   await watchJob(id, new AbortController().signal, e => observed.push(e.state), async () => queue.shift(), 0, async () => {});
 }
+const proofs=[{source:"fixture",url:"https://example.org/proof",observedAt:"2026-12-01T00:00:00Z",expiresAt:"2026-12-02T00:00:00Z"}];
+const opinions={truncated:false,groups:[{field:"comfort",topic:"fit",setting:"home",
+  positive:0,negative:1,mixed:0,references:proofs}]};
+const evidence=assessed({...item,opinions,issueGroups:[0],
+  facts:[{kind:"weight",unit:"g",label:null,number:250,proofs}],
+  measurements:{truncated:false,series:[{kind:"response",unit:"dB",uncertainty:null,
+    setup:{rig:"fixture",method:"sample",methodVersion:"1",channel:"left"},
+    samples:[{hz:200,value:2}],incompatibleWith:[],proofs}]}});
+
 test("a delivered offer and twelve report gaps remain readable after recovery", async () => {
-  for (const row of [assessed(item),report(12)]) {
+  for (const row of [assessed(item),evidence,report(12)]) {
     assert.equal(validateJob(row,id),row);
     const observed = [];
     await recover(row,observed);
@@ -70,6 +79,8 @@ for (const [name, row] of Object.entries({
   missingFacts:assessed({...item,facts:undefined}), missingGroups:assessed({...item,opinions:{truncated:false}}),
   missingSeries:assessed({...item,measurements:{truncated:false}}),
   missingIssues:assessed({...item,issueGroups:undefined}), duplicateIssue:assessed({...item,issueGroups:[1,1]}),
+  offByOneIssue:assessed({...item,opinions,issueGroups:[1]}),
+  danglingIssue:assessed({...item,issueGroups:[0]}),
   excessiveIndex:assessed({...item,issueGroups:[120]}), excessGaps:report(13)
 })) {
   test("reject invalid evidence on direct and recovered reads: " + name, async () => {

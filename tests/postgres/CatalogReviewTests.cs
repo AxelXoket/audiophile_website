@@ -319,4 +319,148 @@ public sealed partial class CatalogTests
             Assert.Equal(1L,await Scalar(admin,history));
         }
     }
+
+    [Fact]
+    public async Task DailyConnectionsRequireMatchingIndependentProof()
+    {
+        var db = await Published();
+        await using var feeds = new RefreshDb(fixture, db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var admin = await fixture.Connect(db);
+        await using var checks = NpgsqlDataSource.Create(fixture.Connection(db, "test_checks"));
+        foreach (string name in new[] { "maker", "shop" })
+        {
+            await feeds.Register(name, name == "maker", rights: FeedRights | Usage.Summarize);
+            await feeds.Import(name, FeedFixture.List(FeedTime, name == "maker" ? null : 500));
+            foreach (var field in ConnectionSamples)
+                await Execute(rights, $"""
+                    SELECT rights.set_field('{name}','{field.Kind}',1,1,{(int)(FeedRights | Usage.Summarize)},
+                        '{name}','{name}.example','test',now()+interval '1 day')
+                    """);
+        }
+        var product = Assert.Single((await feeds.Read()).Variants, v=>v.Id==FeedFixture.Id);
+        await Execute(rights, $"SELECT rights.bind_hardware('{JsonSerializer.Serialize(product)}',1,'v1')");
+        var first = new FieldEvent(product, 1, Weight, "maker", 1, 1, 1,
+            "https://maker.example/spec", new string('a',64), (await DatabaseTime(admin)).AddMinutes(-5));
+        var second = first with { Source="shop", Url="https://shop.example/test", Digest=new string('b',64) };
+
+        await using var inbox = await checks.OpenConnectionAsync(Cancel);
+        var pending = $"SELECT count(*) FROM projection.pending_checks WHERE id='{product.Id}' AND hardware_version=1";
+        Assert.Equal(3L,await Scalar(inbox,pending));
+        Assert.Equal(0L,await Scalar(admin,"SELECT count(*) FROM projection.catalog_check"));
+        Task<string> Verify(FieldEvent a, FieldEvent b) => VerifyCheckAsync(checks,[a,b],Cancel);
+        async Task<VerifiedField[]> Current() =>
+            [.. (await new PostgresCatalog(feeds.Reader).ReadAsync(new([product.Id],null,Fields:true),Cancel)).Fields];
+        foreach (var field in ConnectionSamples)
+        {
+            var value = field.Kind == "headphone-plug" ? field with { Label = "mini-xlr-3" } : field;
+            var a = first with { Value = value };
+            var b = second with { Value = value };
+            Assert.Equal("invalid",await Verify(a,a));
+            Assert.Equal("invalid",await Verify(b,a));
+            Assert.Equal("invalid",await Verify(a,b with { Digest = a.Digest }));
+            Assert.Equal("invalid",await Verify(a,b with { ObservedAt = a.ObservedAt.AddDays(-3) }));
+            Assert.Equal("invalid",await Verify(a,b with { Sequence = 2 }));
+            Assert.Equal("invalid",await Verify(a,b with { Variant = product with { Model = "Other" } }));
+            Assert.Equal(0L,await Scalar(admin,$"SELECT count(*) FROM projection.catalog_check WHERE topic='{value.Kind}'"));
+            Assert.Equal(0L,await Scalar(admin,$"SELECT count(*) FROM projection.evidence WHERE field='{value.Kind}'"));
+            using var worker = new WorkerProcess("verify",fixture.Connection(db,"test_checks"),
+                input:JsonSerializer.Serialize(new[]{ a, b }));
+            Assert.Equal("published",await worker.Output());
+            await worker.Completed();
+            Assert.Equal("published",await Verify(a,b));
+            Assert.Equal("conflict",await Verify(a,b with { Digest = new string('d',64) }));
+            var seen = Assert.Single(await Current(), f => f.Value.Kind == value.Kind);
+            Assert.Equal(value,seen.Value);
+            Assert.Equal(2,seen.Proofs.Length);
+        }
+        Assert.Equal(6L,await Scalar(admin,"SELECT count(*) FROM projection.check_proof"));
+        Assert.Equal(0L,await Scalar(inbox,pending));
+        await Execute(rights, "SELECT rights.set_field('shop','wireless',1,2,0,'shop','shop.example','revoked',now()+interval '1 day')");
+        Assert.Equal(2,(await Current()).Length);
+        var radio = ConnectionSamples[2];
+        var original = first with { Value=radio };
+        var former = second with { Value=radio };
+        Assert.Equal("withdrawn",await Verify(original,former));
+        await Execute(rights,$"SELECT rights.set_field('shop','wireless',1,3,{(int)FeedRights},'shop','shop.example','renewed',now()+interval '1 day')");
+        var renewedA = original with { Sequence=2, Digest=new string('c',64) };
+        var renewedB = former with { Sequence=2, FieldVersion=3, Digest=new string('d',64) };
+        Assert.Equal("withdrawn",await Verify(renewedA,renewedB));
+        var receipt = (long)(await Events(rights,product.Id)).First(e =>
+            (string?)e["kind"]=="check" && (string?)e["topic"]=="wireless" && (string?)e["state"]=="withdrawn")["number"]!;
+        var retry = $"SELECT rights.reopen_connection('{product.Id}',1,'wireless',{receipt})";
+        Assert.Equal(0L,await Scalar(inbox,pending));
+        Assert.True(await ReadDenied(inbox,retry[7..]));
+        Assert.Equal(false,await Scalar(rights,$"SELECT rights.reopen_connection('{product.Id}',1,'wireless',0)"));
+        var stale = await feeds.Read();
+        Assert.Equal(true,await Scalar(rights,retry));
+        Assert.Equal(1L,await Scalar(inbox,pending));
+        string Rebuild(bool full) => full
+            ? "SELECT projection.rebuild_catalog(rights,publication+refresh_version,NULL,true) FROM projection.checkpoint"
+            : "SELECT projection.rebuild_fields(rights,publication+refresh_version) FROM projection.checkpoint";
+        var heads = $"SELECT count(*) FROM projection.evidence_head WHERE id='{product.Id}' AND field='wireless'";
+        var history = $"SELECT count(*) FROM projection.evidence WHERE id='{product.Id}' AND field='wireless'";
+        foreach (var full in new[] { false, true })
+        {
+            var sql = Rebuild(full).Replace("rights,publication+refresh_version",$"{stale.RightsVersion},{stale.PublicationVersion}");
+            var rejected = await Assert.ThrowsAsync<PostgresException>(() => Scalar(admin,sql));
+            Assert.Equal("P1002",rejected.SqlState);
+        }
+        var counts = new List<long>();
+        foreach (var full in new[] { false, true })
+        {
+            await using var sample = await admin.BeginTransactionAsync(Cancel);
+            await Scalar(admin,Rebuild(full));
+            counts.Add((long)(await Scalar(admin,heads))!);
+            await sample.RollbackAsync(Cancel);
+        }
+        Assert.Equal(new long[] { 0, 0 },counts);
+        async Task CheckIndexes(long waiting, long expectedHeads, long documents)
+        {
+            foreach (var full in new[] { false, true })
+            {
+                await Scalar(admin,Rebuild(full));
+                Assert.Equal(waiting,await Scalar(inbox,pending));
+                Assert.Equal(expectedHeads,await Scalar(admin,heads));
+                Assert.Equal(documents,await Scalar(admin,history));
+                Assert.Equal(waiting == 1 ? 2 : 3,(await Current()).Length);
+            }
+        }
+        await CheckIndexes(1,0,1);
+        Assert.Equal(false,await Scalar(rights,retry));
+        Assert.Equal("invalid",await Verify(original,former));
+        Assert.Equal("invalid",await Verify(original,renewedB));
+        Assert.Equal("invalid",await Verify(renewedA,former));
+        Assert.Equal(1L,await Scalar(inbox,pending));
+        Assert.Equal(2,(await Current()).Length);
+        using (var retryWorker = new WorkerProcess("verify",fixture.Connection(db,"test_checks"),
+            input:JsonSerializer.Serialize(new[]{ renewedA, renewedB })))
+        {
+            Assert.Equal("published",await retryWorker.Output());
+            await retryWorker.Completed();
+        }
+        await CheckIndexes(0,2,3);
+        Assert.Equal("published",await Verify(renewedA,renewedB));
+        Assert.Equal("conflict",await Verify(original,former));
+        var decision = Assert.Single(await CurrentClaims(rights,product.Id), c => (string?)c["topic"] == "wireless");
+        var proofs = decision["evidence"]!.AsArray();
+        Assert.Equal(2,proofs.Count);
+        Assert.All(proofs,proof => {
+            Assert.Equal(2L,(long)proof!["Sequence"]!);
+            Assert.True((long)proof["CheckPublication"]! > 0);
+        });
+        Assert.Equal(0L,await Scalar(inbox,pending));
+        Assert.Equal(2L,await Scalar(admin,"SELECT count(*) FROM projection.check_history WHERE topic='wireless' AND decision='published'"));
+        Assert.Equal("withdrawn",await Scalar(rights,$"SELECT rights.close_check('{product.Id}',1,'wireless')"));
+        Assert.Equal(false,await Scalar(rights,retry));
+        Assert.Equal(2,(await Current()).Length);
+        await Execute(rights,$"SELECT rights.bind_hardware('{JsonSerializer.Serialize(product)}',2,'v2')");
+        Assert.Empty(await Current());
+        Assert.Equal("invalid",await Verify(first with { Value=radio,HardwareVersion=2 },second with { Value=radio,HardwareVersion=2 }));
+        var current = pending.Replace("hardware_version=1","hardware_version=2");
+        Assert.Equal(3L,await Scalar(inbox,current));
+        await Execute(rights,"SELECT rights.set_field('shop','wireless',1,4,0,'shop','shop.example','closed',now()+interval '1 day')");
+        Assert.Equal(2L,await Scalar(inbox,current));
+        Assert.Equal(0L,await Scalar(inbox,current+" AND topic='wireless'"));
+    }
 }

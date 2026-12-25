@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.22.0
+  version: 1.24.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -270,6 +270,16 @@ paths:
                 web: { type: boolean, description: Return to the account document when the web gateway is enabled. }
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
+                registerLanguage:
+                  type: string
+                  enum: [tr, en]
+                  description: Register only. Requires web=true and the web gateway. Return to the selected login page without a session.
+              if:
+                required: [registerLanguage]
+              then:
+                required: [web]
+                properties:
+                  web: { const: true }
           application/json:
             schema:
               type: object
@@ -277,7 +287,8 @@ paths:
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
       responses:
-        '302': { description: Continue to Google or return to the web account form for human verification. }
+        '302': { description: Continue to Google or return to the matching web form for human verification. }
+        '422': { description: Invalid registration language or missing web gateway. }
         '403': { $ref: '#/components/responses/Challenge' }
         '429': { $ref: '#/components/responses/Limited' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -307,7 +318,7 @@ paths:
         - { in: query, name: code, schema: { type: string } }
         - { in: query, name: error, schema: { type: string } }
       responses:
-        '302': { description: "Return to /api/v1/me or /account#signed-in after sign-in. A web factor challenge returns to /account?factor=required before a session is issued." }
+        '302': { description: "Return to /api/v1/me or /account#signed-in after sign-in. Web registration returns to the selected login page with #registered and no session. A web factor challenge returns to /account?factor=required before a session is issued." }
         '202': { $ref: '#/components/responses/SecondFactor' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { description: Google sign-in is disabled. The callback has no handler and returns an empty body. }
@@ -963,7 +974,7 @@ components:
           type: [array, 'null']
           maxItems: 5
           uniqueItems: true
-          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+          items: { type: string, pattern: '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$' }
         destination:
           type: [object, 'null']
           required: [market, shipTo, currency]
@@ -1278,7 +1289,7 @@ components:
             additionalProperties: false
             required: [variantId, offer, facts, opinions, measurements, issueGroups]
             properties:
-              variantId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+              variantId: { type: string, pattern: '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$' }
               fit: { $ref: '#/components/schemas/ListeningFit' }
               offer: { $ref: '#/components/schemas/AdviceOffer' }
               facts:

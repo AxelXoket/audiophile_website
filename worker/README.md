@@ -83,6 +83,10 @@ Use PostgreSQL 18.7 and take a separate backup. The setup role needs permission 
 | [049](../database/049_current_prices.sql) | [Keep only current prices](../services/publication/README.md#current-prices) |
 | [050](../database/050_model_suffixes.sql) | Preserve product suffixes and prioritize exact model codes |
 | [051](../database/051_on_ear.sql) | Retain existing feed bindings and add on-ear routes before importing on-ear products |
+| [052](../database/052_research_codes.sql) | Accept dotted model identifiers for research |
+| [053](../database/053_connections.sql) | Read each connection field with its own proof |
+| [054](../database/054_connections.sql) | [Submit connection evidence](../services/publication/README.md#catalog-checks) after daily intake |
+| [055](../database/055_connection_queue.sql) | Find missing licensed pairs in the checks inbox |
 
 Give each process its own login role and `CATALOG_DATABASE`. Keep credentials out of source files. Use `SSL Mode=VerifyFull` for remote connections. Use separate accounts for collection, publication, and reads. Service accounts must have no permission to administer the database, modify schemas, or grant source rights.
 

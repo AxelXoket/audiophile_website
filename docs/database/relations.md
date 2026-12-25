@@ -2,7 +2,7 @@
 
 [Design and regeneration](../../ddd.md)
 
-97 relations · 750 columns · Table count 67 · View count 30
+98 relations · 757 columns · Table count 67 · View count 31
 
 Required means the catalog marks a column NOT NULL. A view can return non-null values without this flag.
 
@@ -1179,14 +1179,16 @@ Table · Row security off
 | `topic` | `text` | yes |  |
 | `opened` | `date` | yes | `((statement_timestamp() AT TIME ZONE 'UTC'::text))::date` |
 | `decision` | `text` | yes |  |
+| `attempt` | `bigint` | yes | `1` |
 
+* `catalog_check_attempt_not_null` `NOT NULL attempt`
 * `catalog_check_decision_check` `CHECK ((decision = ANY (ARRAY['open'::text, 'review'::text, 'published'::text, 'dismissed'::text, 'withdrawn'::text])))`
 * `catalog_check_decision_not_null` `NOT NULL decision`
 * `catalog_check_hardware_version_not_null` `NOT NULL hardware_version`
 * `catalog_check_id_not_null` `NOT NULL id`
 * `catalog_check_opened_not_null` `NOT NULL opened`
 * `catalog_check_pkey` `PRIMARY KEY (id, hardware_version, topic)`
-* `catalog_check_topic_check` `CHECK ((topic = ANY (ARRAY['weight'::text, 'driver'::text, 'enclosure'::text, 'impedance'::text, 'sensitivity'::text, 'firmware'::text, 'price'::text, 'revision'::text, 'safety'::text, 'issue'::text])))`
+* `catalog_check_topic_check` `CHECK ((topic = ANY (ARRAY['weight'::text, 'driver'::text, 'enclosure'::text, 'impedance'::text, 'sensitivity'::text, 'firmware'::text, 'price'::text, 'revision'::text, 'safety'::text, 'issue'::text, 'device-plug'::text, 'headphone-plug'::text, 'wireless'::text])))`
 * `catalog_check_topic_not_null` `NOT NULL topic`
 * `CREATE UNIQUE INDEX catalog_check_pkey ON projection.catalog_check USING btree (id, hardware_version, topic)`
 * `CREATE INDEX check_inbox ON projection.catalog_check USING btree (opened, id, topic) WHERE (decision = ANY (ARRAY['open'::text, 'review'::text]))`
@@ -1202,14 +1204,16 @@ Table · Row security off
 | `topic` | `text` | yes |  |
 | `decision` | `text` | yes |  |
 | `decided_at` | `timestamp with time zone` | yes | `clock_timestamp()` |
+| `attempt` | `bigint` | yes | `1` |
 
+* `check_history_attempt_not_null` `NOT NULL attempt`
 * `check_history_decided_at_not_null` `NOT NULL decided_at`
 * `check_history_decision_not_null` `NOT NULL decision`
 * `check_history_hardware_version_not_null` `NOT NULL hardware_version`
 * `check_history_id_not_null` `NOT NULL id`
-* `check_history_pkey` `PRIMARY KEY (id, hardware_version, topic, decision)`
+* `check_history_pkey` `PRIMARY KEY (id, hardware_version, topic, decision, attempt)`
 * `check_history_topic_not_null` `NOT NULL topic`
-* `CREATE UNIQUE INDEX check_history_pkey ON projection.check_history USING btree (id, hardware_version, topic, decision)`
+* `CREATE UNIQUE INDEX check_history_pkey ON projection.check_history USING btree (id, hardware_version, topic, decision, attempt)`
 
 ### projection.check_proof
 
@@ -1656,10 +1660,13 @@ Table · Row security off
 | `field` | `text` | yes |  |
 | `source` | `text` | yes |  |
 | `sequence` | `bigint` | yes |  |
+| `retired_through` | `bigint` | yes | `0` |
 
+* `field_cursor_check` `CHECK (((retired_through >= 0) AND (retired_through <= sequence)))`
 * `field_cursor_field_not_null` `NOT NULL field`
 * `field_cursor_id_not_null` `NOT NULL id`
 * `field_cursor_pkey` `PRIMARY KEY (id, field, source)`
+* `field_cursor_retired_through_not_null` `NOT NULL retired_through`
 * `field_cursor_sequence_not_null` `NOT NULL sequence`
 * `field_cursor_source_not_null` `NOT NULL source`
 * `CREATE UNIQUE INDEX field_cursor_pkey ON projection.field_cursor USING btree (id, field, source)`
@@ -2255,10 +2262,11 @@ Table · Row security off
 | `license` | `text` | yes |  |
 | `expires_at` | `timestamp with time zone` | yes |  |
 
+* `connection_grant_metadata` `CHECK (((allowed = 0) OR rights.displayable_connection(field, source_version, version, license))) NOT VALID`
 * `field_grant_allowed_check` `CHECK (((allowed >= 0) AND (allowed <= 2047)))`
 * `field_grant_allowed_not_null` `NOT NULL allowed`
 * `field_grant_expires_at_not_null` `NOT NULL expires_at`
-* `field_grant_field_check` `CHECK ((field = ANY (ARRAY['weight'::text, 'impedance'::text, 'sensitivity'::text, 'driver'::text, 'enclosure'::text, 'frequency-response'::text, 'isolation'::text, 'distortion'::text, 'community'::text, 'expert'::text, 'compat-audio-sharing'::text, 'compat-anc'::text, 'compat-transparency'::text, 'compat-head-tracking'::text, 'compat-spatial-audio'::text, 'compat-multipoint'::text, 'compat-aac'::text, 'compat-ldac'::text, 'compat-aptx'::text, 'compat-equalizer'::text, 'compat-microphone'::text, 'description'::text, 'keywords'::text, 'review-excerpt'::text])))`
+* `field_grant_field_check` `CHECK ((field = ANY (ARRAY['weight'::text, 'impedance'::text, 'sensitivity'::text, 'driver'::text, 'enclosure'::text, 'frequency-response'::text, 'isolation'::text, 'distortion'::text, 'community'::text, 'expert'::text, 'compat-audio-sharing'::text, 'compat-anc'::text, 'compat-transparency'::text, 'compat-head-tracking'::text, 'compat-spatial-audio'::text, 'compat-multipoint'::text, 'compat-aac'::text, 'compat-ldac'::text, 'compat-aptx'::text, 'compat-equalizer'::text, 'compat-microphone'::text, 'description'::text, 'keywords'::text, 'review-excerpt'::text, 'device-plug'::text, 'headphone-plug'::text, 'wireless'::text])))`
 * `field_grant_field_not_null` `NOT NULL field`
 * `field_grant_host_check` `CHECK ((host ~ '^[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]$'::text))`
 * `field_grant_host_not_null` `NOT NULL host`
@@ -2354,6 +2362,7 @@ Table · Row security off
 * `source_source_not_null` `NOT NULL source`
 * `source_version_check` `CHECK ((version > 0))`
 * `source_version_not_null` `NOT NULL version`
+* `visible_source_name` `CHECK (((allowed = 0) OR rights.has_text(source))) NOT VALID`
 * `CREATE INDEX expiring_sources ON rights.source USING btree (expires_at)`
 * `CREATE UNIQUE INDEX source_pkey ON rights.source USING btree (source)`
 
@@ -2377,3 +2386,14 @@ Table · Row security off
 * `text_revision_ticket_not_null` `NOT NULL ticket`
 * `text_revision_withdrawn_not_null` `NOT NULL withdrawn`
 * `CREATE UNIQUE INDEX text_revision_pkey ON rights.text_revision USING btree (id, lang, field)`
+
+### rights.visible_source
+
+View · Row security off
+
+| Column | Type | Required | Default or expression |
+| --- | --- | --- | --- |
+| `source` | `text` | no |  |
+| `version` | `bigint` | no |  |
+| `allowed` | `integer` | no |  |
+| `expires_at` | `timestamp with time zone` | no |  |

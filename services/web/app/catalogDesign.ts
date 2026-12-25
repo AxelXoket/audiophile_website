@@ -1,11 +1,12 @@
+import { connectorLabel, isConnection } from "./connections.ts";
 import type { components } from "./catalog.generated";
-import { publicQuery, type Page } from "./catalog.ts";
+import { productId, publicQuery, type Page } from "./catalog.ts";
 
 type Schemas = components["schemas"];
 // The generated gallery item intersects Photo with an empty OpenAPI refinement.
 export type Product = Omit<Schemas["Product"], "gallery"> & { gallery?: Schemas["Photo"][] };
 export type Field = components["schemas"]["PublishedField"];
-export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal">;
+export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal" | "fields">;
 
 export const options = {
   driver: {
@@ -28,6 +29,8 @@ export function label(group: keyof typeof options, key: string, tr: boolean) {
 }
 
 const fields = {
+  "device-plug": ["Cihaz fişi", "Device plug"], "headphone-plug": ["Kulaklık ucu", "Headphone end"],
+  wireless: ["Kablosuz", "Wireless"],
   driver: ["Sürücü teknolojisi", "Driver technology"], enclosure: ["Kabin", "Enclosure"],
   sensitivity: ["Hassasiyet", "Sensitivity"], impedance: ["Empedans", "Impedance"],
   weight: ["Ağırlık", "Weight"], "frequency-response": ["Frekans yanıtı", "Frequency response"],
@@ -38,6 +41,10 @@ export function describe(field: Field, tr: boolean) {
   const { kind, label: code, number, unit } = field.value;
   const title = fields[kind]?.[tr ? 0 : 1];
   if (!title) return null;
+  if (isConnection(kind)) {
+    const value = connectorLabel(kind, code, tr);
+    return value && unit === "category" ? { title, value } : null;
+  }
   if (kind === "driver" || kind === "enclosure") {
     if (!code || !Object.hasOwn(options[kind], code) || unit !== "category") return null;
     return { title, value: label(kind, code, tr) };
@@ -66,5 +73,5 @@ export function browseUrl(page: Page, changes: Partial<Page>) {
 
 export function detailUrl(page: Page, id: string) {
   const { market, shipTo, currency, lang } = page;
-  return "/" + lang + "/products/" + encodeURIComponent(id) + "?" + publicQuery({ market, shipTo, currency, lang });
+  return "/" + lang + "/products/" + encodeURIComponent(productId(id)) + "?" + publicQuery({ market, shipTo, currency, lang });
 }

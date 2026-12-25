@@ -1,4 +1,5 @@
 import media from "./media.module.css";
+import { Signal } from "./Signal";
 import type { components } from "./catalog.generated";
 import { useEffect, useRef, useState } from "react";
 import { frame, frameSize, type ImageRecord } from "./frame";
@@ -93,6 +94,7 @@ function Exposure({ photo, model, tr = false, dark, compare = false }: PhotoProp
   if (unavailable) return <NoPhoto tr={tr} unavailable/>;
   return <figure className={media.mount}>
     <div className={media.frame} data-artwork={ready ? "ready" : "pending"} aria-busy={!ready}>
+      {!ready && <span className={media.wait}><Signal/></span>}
       {framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
         <img ref={original} loading={compare ? "lazy" : "eager"} decoding="async" onLoad={() => setLoaded("original")}
           onError={() => { setLoaded(undefined); setFailed(photo); }} src={photo.url} alt={model}

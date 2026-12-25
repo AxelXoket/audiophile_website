@@ -35,7 +35,8 @@ AccountServer.Configure(builder, origin, connection.ConnectionString, Setting("G
         Setting("TURNSTILE_SITE_KEY"), Setting("TURNSTILE_SECRET"), ranges,
         Setting("ACCOUNT_EDGE") is { } ip ? System.Net.IPAddress.Parse(ip) : null));
 await using var app = AccountServer.Build(builder);
-WebGateway.Map(app, Setting("WEB_RENDERER"), Setting("WEB_CATALOG"));
+WebGateway.Map(app, Setting("WEB_RENDERER"), Setting("WEB_CATALOG"),
+    useEdgeCountry: Setting("WEB_COUNTRY_HEADER") == WebGateway.CountryHeader);
 if (!await AccountDatabase.StartAsync(app))
 {
     Console.Error.WriteLine("Account database unavailable.");

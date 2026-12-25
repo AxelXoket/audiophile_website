@@ -7,6 +7,7 @@ using Catalog.PublicApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -16,6 +17,16 @@ public class WebGatewayTests
 {
     [Theory]
     [InlineData("document")]
+    [InlineData("/tr/login")]
+    [InlineData("/en/login")]
+    [InlineData("/tr/register")]
+    [InlineData("/en/register")]
+    [InlineData("/tr/register?verify=google")]
+    [InlineData("/en/register?verify=google")]
+    [InlineData("/tr/register?verify=google&verify=google")]
+    [InlineData("/en/register?verify=invalid")]
+    [InlineData("/tr/login?verify=google")]
+    [InlineData("/en/login?email=private")]
     [InlineData("style")]
     [InlineData("typeface")]
     [InlineData("cover")]
@@ -45,11 +56,19 @@ public class WebGatewayTests
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
         await using var server = builder.Build();
+        bool entry = scenario.StartsWith('/');
+        bool invalidEntry = entry && scenario.Contains('?') && scenario is not
+            ("/tr/register?verify=google" or "/en/register?verify=google");
         int calls = 0;
         bool leaked = false;
         server.Run(async context => {
             Interlocked.Increment(ref calls);
             leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For");
+            if (entry)
+            {
+                Assert.Equal(scenario.Split('?')[0], context.Request.Path.Value);
+                Assert.False(context.Request.QueryString.HasValue);
+            }
             if (scenario.StartsWith("typeface", StringComparison.Ordinal) || scenario.StartsWith("cover", StringComparison.Ordinal))
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") || context.Request.QueryString.HasValue;
             if (scenario.StartsWith("style", StringComparison.Ordinal))
@@ -57,7 +76,7 @@ public class WebGatewayTests
                     context.Request.Path != "/assets/main-1_a.css" || context.Request.QueryString.HasValue;
             context.Response.Headers.SetCookie = "example=wrong";
             var result = scenario switch {
-                "document" => Results.Content("<html></html>", "text/html"),
+                _ when entry || scenario == "document" => Results.Content("<html></html>", "text/html"),
                 "typeface" => Results.Bytes([1, 2, 3], "font/ttf"),
                 "cover" => Results.Bytes([4, 5, 6], "image/png"),
                 "cover-wrong" or "typeface-wrong" => Results.Content("wrong asset", "text/html"),
@@ -75,7 +94,7 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "private-query" or "style" or "style-media" or "style-redirect";
+        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "private-query" or "style" or "style-media" or "style-redirect";
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
             routes: app => WebGateway.Map(app, render ? url : closed, render ? closed : url));
@@ -85,6 +104,7 @@ public class WebGatewayTests
         client.DefaultRequestHeaders.Add("Authorization", "Bearer private");
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.1");
         var path = scenario switch {
+            _ when entry => scenario,
             "document" => "/account",
             "style" or "style-media" or "style-redirect" => "/assets/main-1_a.css",
             "style-map" => "/assets/main-1_a.css.map",
@@ -105,18 +125,18 @@ public class WebGatewayTests
             "invalid-selection" => await client.PostAsJsonAsync("comparisons", new { ids = new[] {"a", "a"} }, ct),
             _ => await client.GetAsync(path, ct)
         };
-        var expected = scenario switch {
+        var expected = invalidEntry ? 400 : scenario switch {
             "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
             "missing" or "unknown-font" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
             "cover-wrong" or "typeface-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(invalidEntry || scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.False(response.Headers.Contains("Link"));
-        if (scenario == "document")
+        if (entry && !invalidEntry || scenario == "document")
         {
             var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
             Assert.Contains("font-src 'self'", policy.Split("; "));
@@ -141,6 +161,81 @@ public class WebGatewayTests
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
         }
         await server.StopAsync(ct);
+    }
+
+    [Theory]
+    [InlineData(null, true, "en")]
+    [InlineData("192.0.2.1", true, "en")]
+    [InlineData("127.0.0.1", false, "en")]
+    [InlineData("127.0.0.1", true, "tr")]
+    public async Task RootLanguageUsesOnlyTheConfiguredPeer(string? peer, bool enabled, string expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var renderer = builder.Build();
+        renderer.Run(async context =>
+        {
+            var headers = context.Request.Headers;
+            string[] privateFields = ["X-Client-IP", "X-Client-Country", "X-Original-For", "X-Forwarded-For",
+                "CF-IPCountry", "Accept-Language", "Cookie"];
+            var invalid = privateFields.Any(headers.ContainsKey) || context.Request.QueryString.HasValue ||
+                headers["X-Document-Nonce"].ToString().Length != 32;
+            var value = invalid ? "unexpected forwarding" : context.Request.Path.Value + "|" + headers["X-Document-Language"].ToString();
+            await Results.Content(value, "text/html").ExecuteAsync(context);
+        });
+        await renderer.StartAsync(ct);
+        var edge = peer == null ? null : IPAddress.Parse(peer);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            configure: services => services.AddSingleton(new AccessOptions(new byte[32], Edge: edge)),
+            googleEnabled: false,
+            routes: app => WebGateway.Map(app, renderer.Urls.Single(), "http://127.0.0.1:1", enabled));
+        using var first = await host.Client();
+        using var second = await host.Client();
+
+        async Task Visit(HttpClient browser, string path, string? country, string language,
+            string? address = "192.0.2.80", bool rewritten = false)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            void Add(string name, string value) => Assert.True(request.Headers.TryAddWithoutValidation(name, value));
+            Add("X-Document-Language", language == "tr" ? "en" : "tr");
+            Add("Accept-Language", language == "tr" ? "en-US" : "tr-TR");
+            Add("CF-IPCountry", "TR");
+            Add("X-Forwarded-For", "127.0.0.1");
+            Add("Cookie", "selection=tr");
+            if (rewritten) Add("X-Original-For", "127.0.0.1");
+            if (address != null) foreach (var ip in address.Split(',')) Add("X-Client-IP", ip);
+            if (country != null) foreach (var code in country.Split(',')) Add("X-Client-Country", code);
+
+            using var response = await browser.SendAsync(request, ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+            Assert.True(response.Headers.CacheControl?.Private);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            Assert.False(response.Headers.Contains("X-Document-Language"));
+            Assert.Equal(path.Split('?')[0] + "|" + language, await response.Content.ReadAsStringAsync(ct));
+        }
+
+        await Visit(first, "/", "TR", expected);
+        await Visit(first, "/", "DE", "en");
+        await Visit(first, "/", "tr", expected, "2001:db8::1");
+        await Task.WhenAll(Visit(first, "/", "TR", expected), Visit(second, "/", "US", "en"));
+        await Visit(second, "/", "TR", expected);
+        await Visit(first, "/", null, "en");
+        if (expected == "tr")
+        {
+            foreach (var code in new[] { "XX", "T1", "TUR", "TR,TR", "TR,US", "US,TR" })
+                await Visit(first, "/", code, "en");
+            foreach (var ip in new string?[] { null, "invalid", "192.0.2.1,192.0.2.2" })
+                await Visit(first, "/", "TR", "en", ip);
+            await Visit(first, "/", "TR", "en", rewritten: true);
+            foreach (var path in new[] { "/tr", "/en", "/tr/login", "/en/login", "/tr/register?verify=google",
+                "/en/register?verify=google", "/account", "/account?verify=google", "/account?factor=required" })
+                await Visit(first, path, path.StartsWith("/tr", StringComparison.Ordinal) ? "DE" : "TR", "");
+        }
+        await renderer.StopAsync(ct);
     }
 
     private sealed class Clock : TimeProvider

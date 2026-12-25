@@ -4,7 +4,7 @@ This is the implementation brief for the catalog. [Brand](BRAND.md) defines colo
 
 ## Layout and navigation
 
-Keep one primary navigation destination, Catalog. Search, filters, saved items and account access are tools. Comparison belongs to a selection tray. Keep the wordmark usable without motion. The landing page is a separate commission. Do not reuse the product grid as its design.
+Keep one primary navigation destination, Catalog. Search, filters, saved items and account access are tools. Comparison belongs to a selection tray. Keep the wordmark usable without motion. The landing page uses its own search and discovery layout. Do not reuse the product grid as its design.
 
 | Range | Composition | Acceptance |
 | --- | --- | --- |
@@ -14,7 +14,9 @@ Keep one primary navigation destination, Catalog. Search, filters, saved items a
 | 760 px and below | Compact 64 px header | Let filters collapse and preserve state |
 | 600 px and below | Compact two-column cards | Check 320 and 390 px, long titles and zoom |
 
-Read the card in this order. See the object, identify the manufacturer, read the full model, check fit and connection, then choose an action. Show the bookmark in a 44 px target and keep compare distinct. A press on either must not open the product. Give focus the same information as hover. Use the actual model sort key in its label.
+Read the card in this order. See the object, identify the manufacturer, read the full model, check fit and connection, then choose an action. Show the bookmark in a 44 px target and keep compare distinct. A press on either must not open the product. Give focus the same information as hover.
+
+On a fine pointer, a single rim light sweeps clockwise while the card is hovered. Blend the two tones in one continuous arc. Suppress all card lighting while a dialog is open. On close, follow the current pointer position. Focus alone uses the keyboard outline. A tap does not latch a glow. Keep the highlight still for reduced motion. The empty image, caption and surrounding stage use the same theme surface, including in quick view. Use the actual model sort key in its label.
 
 ## Four journeys
 

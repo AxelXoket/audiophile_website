@@ -71,7 +71,7 @@ public sealed partial class CatalogTests
                 Content = JsonContent.Create(new
                 {
                     success = response != "invalid", hostname = response == "host" ? "bad.invalid" : "127.0.0.1",
-                    action = response switch { "action" or "action-factor" => "login", "google" or "google-factor" => "google", _ => "register" },
+                    action = response switch { "action" or "action-factor" => "login", "google" or "google-factor" or "google-register" or "google-matrix" => "google", _ => "register" },
                     challenge_ts = Clock.Now.AddSeconds(response == "old" ? -300 : 0)
                 })
             };
@@ -475,6 +475,96 @@ public sealed partial class CatalogTests
         Assert.Equal(7, await Scalar(admin, "SELECT cardinality(recovery) FROM accounts.member"));
         await Request(loser, HttpMethod.Get, "me", 200);
     }
+    [Theory]
+    [InlineData("tr")]
+    [InlineData("en")]
+    public async Task GoogleRegistrationReturnsWithoutIssuingASession(string language)
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure,
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2"));
+        using var browser = await host.Client();
+        await using var admin = await fixture.Connect(db);
+        var csrf = (string)(await browser.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
+        FormUrlEncodedContent Form(string lang, string web = "true") => new(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = csrf, ["web"] = web, ["registerLanguage"] = lang, ["remember"] = "true"
+        });
+        using var invalid = await browser.PostAsync("/auth/google", Form("../account"), Cancel);
+        Assert.Equal(422, (int)invalid.StatusCode);
+        using var missing = await browser.PostAsync("/auth/google", Form(language, "false"), Cancel);
+        Assert.Equal(422, (int)missing.StatusCode);
+        foreach (var bad in new[] { "registerLanguage", "captcha" })
+        {
+            using var malformed = new FormUrlEncodedContent(new List<KeyValuePair<string, string>>
+            {
+                new("__RequestVerificationToken", csrf), new("web", "true"), new("registerLanguage", language),
+                new(bad, bad == "captcha" ? new string('a', 2049) : language)
+            });
+            using var response = await browser.PostAsync("/auth/google", malformed, Cancel);
+            Assert.Equal(422, (int)response.StatusCode);
+        }
+        var before = (long)(await Scalar(admin, "SELECT count(*) FROM accounts.member"))!;
+        for (var i = 0; i < 2; i++)
+        {
+            using var form = Form(language);
+            var path = await host.GoogleRedirect(browser, "181", form: form);
+            using var result = await browser.GetAsync(path, Cancel);
+            Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+            Assert.Equal("/" + language + "/login#registered", result.Headers.Location?.OriginalString);
+            Assert.DoesNotContain(result.Headers.GetValues("Set-Cookie"), value =>
+                value.StartsWith("__Host-session=") || value.StartsWith("__Host-factor="));
+            await Request(browser, HttpMethod.Get, "me", 401);
+            using var replay = await browser.GetAsync(path, Cancel);
+            Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+            Assert.Equal(before + 1, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+            Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
+            Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.challenge"));
+        }
+        using var signIn = await host.Login(browser, "181");
+        Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
+        await Request(browser, HttpMethod.Get, "me", 200);
+        Assert.Equal(before + 1, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+    }
+
+    [Fact]
+    public async Task RegisteringAgainDoesNotReplaceAnExistingSessionOrFactor()
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 2, provider.Configure,
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2"));
+        using var first = await host.Client();
+        await SignIn(host, first, "181");
+        await RefreshToken(first);
+        using var setup = await Post(first, "authenticator/setup", new { }, 200);
+        var input = await setup.Content.ReadFromJsonAsync<JsonNode>(Cancel);
+        var uri = (string)input!["uri"]!;
+        using var confirm = await Post(first, "authenticator/confirm", new {
+            code = Code(uri, provider.Clock.Now), enrollment = (string)input["enrollment"]!
+        }, 200);
+        using var pending = await host.Client();
+        await RefreshToken(pending);
+        using var challenge = await host.Login(pending, "181");
+        Assert.Equal(HttpStatusCode.Accepted, challenge.StatusCode);
+        using var other = await host.Client();
+        var csrf = (string)(await other.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
+        using var form = new FormUrlEncodedContent(new Dictionary<string,string> {
+            ["__RequestVerificationToken"] = csrf, ["web"] = "true", ["registerLanguage"] = "tr"
+        });
+        using var registration = await host.Login(other, "181", form: form);
+        Assert.Equal("/tr/login#registered", registration.Headers.Location?.OriginalString);
+        await Request(other, HttpMethod.Get, "me", 401);
+        await Request(first, HttpMethod.Get, "me", 200);
+        await using var admin = await fixture.Connect(db);
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.challenge"));
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
+        provider.Clock.Now = provider.Clock.Now.AddSeconds(30);
+        await Post(pending, "/auth/factor", new { code = Code(uri, provider.Clock.Now) }, 204);
+        await Request(pending, HttpMethod.Get, "me", 200);
+    }
+
     [Fact]
     public async Task BrowserCanStartGoogleWithRememberAndChallenge()
     {

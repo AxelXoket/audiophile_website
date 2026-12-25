@@ -21,6 +21,52 @@ test("document links include the stylesheet from the route manifest", async () =
   assert.ok(links.some(link => link.includes('rel="stylesheet"') && link.includes('href="/assets/probe.css"')));
 });
 
+// The renderer receives a private document hint, never the visitor's country.
+for (const [name, path, hint, expected] of [
+  ["fallback", "/", null, "en"],
+  ["trusted TR", "/", "tr", "tr"],
+  ["other country", "/", "en", "en"],
+  ["invalid hint", "/", "tr,tr", "en"],
+  ["explicit Turkish", "/tr", "en", "tr"],
+  ["explicit English", "/en", "tr", "en"],
+  ["login", "/tr/login", "en", "tr"],
+  ["registration", "/en/register?verify=google", "tr", "en"],
+  ["account return", "/account?verify=google", "tr", "en"],
+  ["factor return", "/account?factor=required", "tr", "en"]
+]) {
+  test("First document language: " + name, async () => {
+    const render = createRequestHandler(build, "production");
+    const headers = new Headers({ "X-Document-Nonce": "a".repeat(32),
+      "X-Client-Country": "TR", "Accept-Language": "tr-TR", "CF-IPCountry": "TR" });
+    if (hint) headers.set("X-Document-Language", hint);
+    const response = await render(new Request(origin + path, { headers }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.match(response.headers.get("cache-control"), /\bprivate\b/);
+    assert.match(response.headers.get("cache-control"), /\bno-store\b/);
+    const html = (await response.text()).split("</main>")[0];
+    assert.equal(html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1], expected);
+    assert.equal(html.match(/<h1\b/g)?.length, 1);
+    if (!["/", "/en", "/tr"].includes(path)) return;
+    const title = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<[^>]+>/g, "").trim();
+    const tr = expected === "tr";
+    assert.equal(title, tr ? "Sesini bul." : "Find your sound.");
+    const forms = html.match(/<form\b[^>]*role="search"[^>]*>[\s\S]*?<\/form>/g) ?? [];
+    assert.equal(forms.length, 1);
+    const [search] = forms;
+    assert.ok(search.includes('action="/' + expected + '/catalog"'));
+    assert.ok(search.includes(tr ? 'aria-label="Model ara"' : 'aria-label="Search models"'));
+    for (const [key, value] of [["market", "TR"], ["shipTo", "TR"], ["currency", "TRY"]]) {
+      const fields = search.match(/<input\b[^>]*>/g).filter(x => x.includes('name="' + key + '"'));
+      assert.equal(fields.length, 1);
+      assert.ok(fields[0].includes('value="' + value + '"'));
+    }
+    for (const area of ["login", "register"]) assert.ok(html.includes('href="/' + expected + '/' + area + '"'));
+    assert.ok(html.includes(tr ? 'href="/en"' : 'href="/tr"'));
+  });
+}
+
 async function load(segment, respond) {
   const previous = process.env.BFF_ORIGIN;
   process.env.BFF_ORIGIN = origin;
@@ -123,6 +169,64 @@ test("a stale first document restarts only its cursor", async () => {
     });
     assert.equal(error.init.status, 409);
     assert.equal(error.data.restart, "/en/catalog?market=DE&shipTo=FR&currency=EUR&q=test");
+  } finally {
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.BFF_ORIGIN;
+    else process.env.BFF_ORIGIN = previous;
+  }
+});
+
+for (const lang of ["tr","en"]) {
+  for (const area of ["login","register","research","assistant","premium"]) {
+    test("Serve a localized public shell without credentials for "+lang+"/"+area, async () => {
+      const render = createRequestHandler(build, "production");
+      const nonce = "a".repeat(32);
+      const response = await render(new Request(origin+"/"+lang+"/"+area, {
+        headers:{ "X-Document-Nonce":nonce }
+      }));
+      assert.equal(response.status,200);
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      const document = await response.text();
+      const end = document.indexOf("</main>");
+      const head = document.indexOf("</head>");
+      assert.ok(head > 0 && document.indexOf("<main>") > head && end > document.indexOf("<main>"));
+      const shell = document.slice(0,end);
+      const scripts = [...shell.matchAll(/<script\b[^>]*>[^<]*<\/script>/g)];
+      assert.equal(scripts.length,1);
+      const [startup] = scripts;
+      assert.ok(startup.index + startup[0].length <= head);
+      assert.ok(startup[0].startsWith('<script nonce="'+nonce+'">'));
+      const html = shell.replace(startup[0],"");
+      assert.ok(!/<script\b/i.test(html));
+      assert.ok(html.includes('<html lang="'+lang+'"'));
+      assert.equal(html.match(/<h1\b/g)?.length,1);
+      assert.ok(/<canvas aria-hidden="true"/.test(html));
+      assert.ok(!/name="password"|name="__RequestVerificationToken"/.test(html));
+      if (area === "research" || area === "assistant") {
+        assert.ok(html.includes('data-preview="'+area+'"'));
+        assert.ok(/<div [^>]*inert=""[^>]*aria-disabled="true"/.test(html));
+        assert.ok(/<fieldset disabled=""/.test(html));
+        assert.ok(html.includes(lang==="tr" ? "henüz kullanılamıyor" : "not available yet"));
+        assert.ok(!/<form\b/.test(html));
+      }
+    });
+  }
+}
+
+test("Separate invalid comparison selection from a service outage", async () => {
+  const original = globalThis.fetch;
+  const previous = process.env.BFF_ORIGIN;
+  process.env.BFF_ORIGIN = origin;
+  const render = createRequestHandler(build,"production");
+  try {
+    globalThis.fetch = async () => Response.json({}, {status:503});
+    for (const [ids,status,copy] of [["&id=a",400,"Choose two to five"],["&id=a&id=b",503,"Comparison unavailable"]]) {
+      const result = await render(new Request(origin+"/en/compare?market=DE&shipTo=FR&currency=EUR"+ids,
+        { headers:{"X-Document-Nonce":"B".repeat(32)} }));
+      assert.equal(result.status,status);
+      const body = await result.text();
+      assert.ok(body.includes(copy));
+    }
   } finally {
     globalThis.fetch = original;
     if (previous === undefined) delete process.env.BFF_ORIGIN;

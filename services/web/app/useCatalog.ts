@@ -21,7 +21,15 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
     return watchDisplay(signal => read(location.origin, new URL(location.href), { lang, id }, signal),
       (page, error) => {
         // Remove licensed content before the browser freezes a history entry.
+        const proof = document.activeElement?.closest("a[data-field-proof]");
+        const article = proof?.closest("article");
         flushSync(() => setState({ page, hidden: !page && !error }));
+        // Only restore a lost proof focus inside the same surviving product.
+        if (page && article?.isConnected && !proof?.isConnected && document.activeElement === document.body &&
+            !document.hidden && !document.querySelector("dialog[open]")) {
+          const heading = article.querySelector<HTMLElement>("h1,h2");
+          (heading?.closest("a") ?? heading)?.focus({preventScroll:true});
+        }
         if (error instanceof CatalogError && error.status === 409) {
           const url = new URL(location.href);
           if (url.searchParams.has("after")) {

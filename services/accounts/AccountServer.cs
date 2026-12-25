@@ -111,10 +111,13 @@ public static class AccountServer
         }
 
         context.HandleResponse();
-        var result = await AccessEndpoints.Begin(context.HttpContext,
-            SHA256.HashData(Encoding.UTF8.GetBytes(Issuer + "/" + subject)), null,
-            context.Properties.Items.ContainsKey("remember"), started,
-            context.Properties.Items.ContainsKey("web"));
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes(Issuer + "/" + subject));
+        var result = context.Properties.Items.TryGetValue("registerLanguage", out var language)
+            ? await AccessEndpoints.RegisterGoogle(context.HttpContext, key, started,
+                context.Properties.Items.ContainsKey("web") ? language ?? "" : "")
+            : await AccessEndpoints.Begin(context.HttpContext, key, null,
+                context.Properties.Items.ContainsKey("remember"), started,
+                context.Properties.Items.ContainsKey("web"));
         await result.ExecuteAsync(context.HttpContext);
     }
 

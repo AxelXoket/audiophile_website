@@ -49,8 +49,18 @@ internal static class AccessEndpoints
             if (http.Request.HasFormContentType)
             {
                 var form = await http.Request.ReadFormAsync(http.RequestAborted);
-                return await Google(http, access, google, form["remember"] == "true", form["captcha"],
-                    form["web"] == "true" && http.Items.ContainsKey(typeof(WebGateway)));
+                if (form["captcha"].Count > 1 || form["captcha"].ToString().Length > 2048 ||
+                    form["web"].Count > 1 || form["remember"].Count > 1)
+                    return Results.Problem(statusCode: 422);
+                var web = form["web"] == "true" && http.Items.ContainsKey(typeof(WebGateway));
+                string? language = null;
+                if (form.TryGetValue("registerLanguage", out var languages))
+                {
+                    if (!web || languages.Count != 1 || languages[0] is not ("en" or "tr"))
+                        return Results.Problem(statusCode: 422);
+                    language = languages[0];
+                }
+                return await Google(http, access, google, form["remember"] == "true", form["captcha"], web, language);
             }
             if (!http.Request.HasJsonContentType()) return Results.Problem(statusCode: 415);
             var input = await http.Request.ReadFromJsonAsync<GoogleLogin>(http.RequestAborted);
@@ -72,12 +82,13 @@ internal static class AccessEndpoints
     }
 
     private static async Task<IResult> Google(HttpContext http, AccessSecurity access, bool enabled,
-        bool remember, string? captcha, bool web = false)
+        bool remember, string? captcha, bool web = false, string? registerLanguage = null)
     {
         if (!enabled) return Results.Problem(statusCode: 503);
         if (await access.Check(http, "google", captcha) is { } denied)
             return web && denied is IStatusCodeHttpResult { StatusCode: 403 }
-                ? Results.Redirect("/account?verify=google") : denied;
+                ? Results.Redirect(registerLanguage == null ? "/account?verify=google" :
+                    "/" + registerLanguage + "/register?verify=google") : denied;
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         await using var marker = data.CreateCommand("SELECT accounts.login_position()");
         if (await marker.ExecuteScalarAsync(http.RequestAborted) is not long started)
@@ -85,8 +96,39 @@ internal static class AccessEndpoints
         var properties = new AuthenticationProperties { RedirectUri = "/api/v1/me" };
         if (web) properties.Items["web"] = "1";
         properties.Items["started"] = started.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (remember) properties.Items["remember"] = "1";
+        if (registerLanguage != null) properties.Items["registerLanguage"] = registerLanguage;
+        else if (remember) properties.Items["remember"] = "1";
         return Results.Challenge(properties, ["Google"]);
+    }
+
+    // The existing role can create an identity only through start_session. No credential
+    // leaves this transaction. A pre-existing factor challenge is rolled back as well.
+    internal static async Task<IResult> RegisterGoogle(HttpContext http, byte[] subject, long started, string language)
+    {
+        if (language is not ("tr" or "en"))
+            return Results.Problem(statusCode: 401);
+        var ct = http.RequestAborted;
+        var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
+        await using var connection = await data.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var digest = AccountSession.Digest(AccessSecurity.RandomToken());
+        await using var create = new NpgsqlCommand(
+            "SELECT accounts.start_session($1,NULL,$2,false,NULL,$3) WHERE row_security_active('accounts.collection')",
+            connection, transaction);
+        create.Parameters.AddWithValue(subject);
+        create.Parameters.AddWithValue(digest);
+        create.Parameters.AddWithValue(started);
+        var result = await create.ExecuteScalarAsync(ct);
+        if (result is "factor") await transaction.RollbackAsync(ct);
+        else if (result is "signed")
+        {
+            await using var close = new NpgsqlCommand("SELECT accounts.sign_out($1)", connection, transaction);
+            close.Parameters.AddWithValue(digest);
+            if (await close.ExecuteScalarAsync(ct) is not true) return Results.Problem(statusCode: 503);
+            await transaction.CommitAsync(ct);
+        }
+        else return Results.Problem(statusCode: result is "invalid" ? 401 : 503);
+        return Results.Redirect("/" + language + "/login#registered");
     }
 
     private static void Pending(HttpContext http, string name, string value, int minutes) =>

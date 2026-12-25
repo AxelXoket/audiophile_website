@@ -1,4 +1,5 @@
 import { frameGeometry } from "./frame.ts";
+import { connectorLabel, isConnection } from "./connections.ts";
 import { exact, validDate } from "./account.ts";
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./catalog.generated";
@@ -38,11 +39,25 @@ export function displayTime(primary: Envelope, ...parts: (Envelope | null)[]) {
   let time = millisecondsLeft(primary.displayUntil, primary.asOf);
   for (const part of parts) {
     if (!part) continue;
-    check(part.rightsVersion === primary.rightsVersion &&
+    check(part.synthetic === primary.synthetic && part.rightsVersion === primary.rightsVersion &&
       part.publicationVersion === primary.publicationVersion, 409);
     time = Math.min(time, millisecondsLeft(part.displayUntil, part.asOf));
   }
   return time;
+}
+
+export function matchedReadings(product: Pick<components["schemas"]["Product"],"fields" | "compatibility" | "editorial" | "reviews" | "reviewVideo">,
+  readings: components["schemas"]["PublishedField"][] | null) {
+  if (!readings?.length) return readings;
+  const anchor = readings[0].value.revision;
+  if (!anchor || readings.some(field => field.value.revision !== anchor) ||
+      product.fields?.some(field => field.value.revision !== anchor) ||
+      (product.compatibility != null && product.compatibility.revision !== anchor) ||
+      (product.reviewVideo != null && product.reviewVideo.revision !== anchor) ||
+      product.editorial?.some(text => text.revision !== anchor) ||
+      product.reviews?.some(review => review.revision !== anchor))
+    throw new CatalogError(409);
+  return readings;
 }
 
 function check(ok: unknown, status = 502): asserts ok {
@@ -127,7 +142,7 @@ function photoEntry(photo: NonNullable<components["schemas"]["Product"]["photo"]
 }
 
 function liveLink(row: {source: string; license: string; url: string; expiresAt: string}, displayUntil: string) {
-  check(secureLink(row.url) && typeof row.source === "string" && row.source.trim() &&
+  check(row && secureLink(row.url) && typeof row.source === "string" && row.source.trim() &&
     typeof row.license === "string" && row.license.trim() && validDate(row.expiresAt) &&
     millisecondsLeft(row.expiresAt, displayUntil) >= 0);
 }
@@ -145,6 +160,8 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
       (!ids || ids[index] === variant.id) && typeof variant.brand === "string" && typeof variant.model === "string" &&
       (row.lowestTotal === null || (Number.isFinite(row.lowestTotal) && row.lowestTotal >= 0)));
     const product: components["schemas"]["Product"] = row;
+    check(Array.isArray(product.fields ?? []) && Array.isArray(product.editorial ?? []) &&
+      Array.isArray(product.reviews ?? []));
     const clip = product.reviewVideo;
     if (clip !== undefined) {
       check(ids?.length === 1 && exact(clip, ["variantId","revision","market","videoId","channel","lang",
@@ -202,9 +219,35 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
       check(review.variantId === variant.id && validDate(review.observedAt) &&
         millisecondsLeft(envelope.asOf, review.observedAt) >= 0);
     }
+    const types = new Set<string>();
+    const connection = product.fields?.find(field => isConnection(field?.value?.kind));
+    if (connection) {
+      const revision = connection.value.revision;
+      check(typeof revision === "string" && /^[a-zA-Z0-9_.-]{1,96}$/.test(revision) &&
+        (clip === undefined || clip.revision === revision) &&
+        (product.compatibility == null || product.compatibility.revision === revision) &&
+        product.fields!.every(field => field?.value?.revision === revision) &&
+        (product.editorial ?? []).every(text => text.revision === revision) &&
+        (product.reviews ?? []).every(review => review.revision === revision));
+    }
     for (const field of product.fields ?? []) {
-      check(Array.isArray(field.proofs) && field.proofs.length && field.value);
+      check(field && Array.isArray(field.proofs) && field.proofs.length && field.value && typeof field.value.kind === "string");
       for (const proof of field.proofs) liveLink(proof, envelope.displayUntil);
+      const value = field.value;
+      if (!isConnection(value.kind)) continue;
+      check(!types.has(value.kind) && value.unit === "category" && value.number === null &&
+        value.curve === null && connectorLabel(value.kind, value.label, false));
+      types.add(value.kind);
+      const origins = new Set<string>();
+      for (const p of field.proofs) {
+        check(!origins.has(p.source) && Number.isSafeInteger(p.sourceVersion) && p.sourceVersion > 0 &&
+          Number.isSafeInteger(p.fieldVersion) && p.fieldVersion > 0 &&
+          typeof p.digest === "string" && /^[a-f0-9]{64}$/.test(p.digest) &&
+          validDate(p.observedAt) && millisecondsLeft(envelope.asOf, p.observedAt) >= 0);
+        origins.add(p.source);
+      }
+      check(field.proofs.some(a => field.proofs.some(b =>
+        a.digest !== b.digest && new URL(a.url).hostname !== new URL(b.url).hostname)));
     }
     if (product.compatibility) {
       check(product.compatibility.variantId === variant.id && Array.isArray(product.compatibility.results));
@@ -312,7 +355,9 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
           ["left", "right", "mean"].includes(curve.channel) &&
           (curve.uncertainty === null || Number.isFinite(curve.uncertainty) && curve.uncertainty >= 0) &&
           Array.isArray(curve.points) && curve.points.length >= 2 && curve.points.length <= 4096 &&
-          Array.isArray(field.proofs) && field.proofs.length && Array.isArray(field.incompatibleWith));
+          Array.isArray(field.proofs) && field.proofs.length && Array.isArray(field.incompatibleWith) &&
+          field.incompatibleWith.every(item => typeof item?.variantId === "string" &&
+            ["method","rig","calibration","software","fit","channel","baseline","missing"].includes(item.reason)));
         let previous = 0;
         for (const point of curve.points) {
           check(Number.isFinite(point?.hz) && point.hz > previous && point.hz <= 200000 &&
@@ -341,7 +386,8 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
           (quote.condition == null || condition(quote.condition)));
         check(Number.isSafeInteger(offer.grantVersion) && offer.grantVersion > 0 &&
           validDate(offer.expiresAt) && millisecondsLeft(offer.expiresAt, page.displayUntil) >= 0);
-        check(amount(quote.price) && (quote.shipping === null || amount(quote.shipping)) &&
+        check((quote.stock === null || Number.isSafeInteger(quote.stock) && quote.stock >= 0) &&
+          typeof offer.alertEligible === "boolean" && amount(quote.price) && (quote.shipping === null || amount(quote.shipping)) &&
           (quote.tax === null || amount(quote.tax)) && typeof quote.deliveryConfirmed === "boolean");
         if (offer.alertEligible) check(!query.sourceCurrency && quote.stock != null && quote.stock > 0 && offer.total !== null);
         if (offer.estimate != null) {

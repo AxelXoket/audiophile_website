@@ -7,8 +7,8 @@ import { catalog, displayTime, type Page } from "./catalog";
 import { watchDisplay } from "./display";
 import s from "./atelier.module.css";
 
-export function Masthead({ tr, back }: { tr: boolean; back: string }) {
-  const [night, setNight] = useState(false);
+export function Masthead({ tr, showCollection = true }: { tr: boolean; showCollection?: boolean }) {
+  const [night, setNight] = useState<boolean>();
   function theme(dark: boolean) {
     setNight(dark);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -18,17 +18,19 @@ export function Masthead({ tr, back }: { tr: boolean; back: string }) {
     return () => { delete document.documentElement.dataset.theme; };
   }, []);
   return <header className={s.head}><div className={s.wrap}>
-    <a className={s.logo} href={tr ? "/tr" : "/en"}><Crest/>The Audiophile Catalog</a>
-    <nav><a href={back} aria-current="location">{tr ? "Katalog" : "Catalog"}</a></nav>
+    <a className={s.logo} lang="en" href={tr ? "/tr" : "/en"}><Crest/>The Audiophile Catalog</a>
     <div className={s.actions}>
-      <a href="/account" className={s.library} aria-label={tr ? "Koleksiyonum" : "My collection"}>
+      {showCollection && <a href={tr ? "/tr/collection" : "/en/collection"} className={s.library} aria-label={tr ? "Koleksiyonum" : "My collection"}>
         <Icon name="save"/><span>{tr ? "Koleksiyonum" : "My collection"}</span>
-      </a>
-      <button type="button" aria-label={tr ? "Koyu tema" : "Dark theme"} aria-pressed={night}
+      </a>}
+      <button type="button" className={s.theme} disabled={night === undefined}
+        aria-label={tr ? "Koyu tema" : "Dark theme"} aria-pressed={night}
         onClick={() => {
           theme(!night);
           try { localStorage.setItem("catalog.theme", night ? "light" : "dark"); } catch { /* Per document. */ }
-        }}><Icon name={night ? "sun" : "moon"} /></button>
+        }}>
+        <Icon name="moon"/><Icon name="sun"/>
+      </button>
     </div>
   </div></header>;
 }
@@ -83,16 +85,35 @@ export function Gallery({ product, tr, dark }: { product: Product; tr: boolean; 
 
 export function References({ field }: { field: Field }) {
   return <small className={s.proofs}>{field.proofs.map(p =>
-    <a key={p.digest} href={p.url} rel="noreferrer">{p.source} · {p.license}</a>)}</small>;
+    <a data-field-proof="" key={p.source} href={p.url} rel="noreferrer">{p.source} · {p.license}</a>)}</small>;
 }
 
-export function Specs({ product, tr }: { product: Product; tr: boolean }) {
+function specifications(product: Pick<Product,"fields">, tr: boolean) {
   const specs = product.fields?.flatMap(field => {
     const row = describe(field, tr);
     return row ? [{field, ...row}] : [];
   }) ?? [];
-  const order = ["driver","enclosure","impedance","sensitivity","weight"];
-  specs.sort((a,b) => order.indexOf(a.field.value.kind) - order.indexOf(b.field.value.kind));
+  const order = ["driver","enclosure","impedance","sensitivity","weight","device-plug","headphone-plug","wireless"];
+  return specs.sort((a,b) => order.indexOf(a.field.value.kind) - order.indexOf(b.field.value.kind));
+}
+
+export function Connections({ item, tr }: { item: Listing; tr: boolean }) {
+  const rows = specifications(item,tr);
+  if (!rows.length) return null;
+  const wired = rows.some(row => row.field.value.kind !== "wireless");
+  const wireless = rows.find(row => row.field.value.kind === "wireless");
+  const summary = [wired && (tr ? "Kablolu" : "Wired"), wireless?.value].filter(Boolean).join(" · ");
+  return <details className={s.connections}>
+    <summary>{summary}</summary>
+    {rows.map(({field,title,value}) =>
+      <div key={field.value.kind}>
+        {title} · <strong>{value}</strong><References field={field}/>
+      </div>)}
+  </details>;
+}
+
+export function Specs({ product, tr }: { product: Product; tr: boolean }) {
+  const specs = specifications(product,tr);
   return <>
     <dl className={s.specs}>
       <div><dt>{tr ? "Yerleşim" : "Fit"}</dt><dd>{label("form",product.variant.form,tr)}</dd></div>
@@ -151,6 +172,38 @@ export function QuickView({ id, query, href, children, versions }: {
   const tr = lang === "tr";
   const [record, setRecord] = useState<Product | null>();
   const [enter, start] = useState(true);
+  const panel = useRef<HTMLDivElement>(null);
+  const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
+  useLayoutEffect(() => {
+    const content = panel.current;
+    const viewer = content?.parentElement;
+    if (!content || !viewer) return;
+    const dialog = viewer.closest("dialog");
+    if (dialog) dialog.scrollTop = 0;
+    // React may remove focused links before effect cleanup, even on a same-version retry.
+    const recoverFocus = () => {
+      if (dialog?.open && document.activeElement === document.body) viewer.focus({preventScroll: true});
+    };
+    recoverFocus();
+    if (phase !== "ready") return;
+    // Photo failures and source updates can remove a focused link without a phase change.
+    let focused: Node | null = null;
+    const remember = (event: FocusEvent) => {
+      focused = event.target instanceof Node ? event.target : null;
+    };
+    const observer = new MutationObserver(() => {
+      if (focused && !focused.isConnected) {
+        focused = null;
+        recoverFocus();
+      }
+    });
+    content.addEventListener("focusin", remember);
+    observer.observe(content, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      content.removeEventListener("focusin", remember);
+    };
+  }, [phase]);
   useEffect(() => {
     let ready = false;
     const client = catalog(location.origin);
@@ -167,14 +220,14 @@ export function QuickView({ id, query, href, children, versions }: {
     const timer = setTimeout(() => start(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 540);
     return () => { clearTimeout(timer); stop(); };
   }, [id, lang, market, shipTo, currency, versions.rightsVersion, versions.publicationVersion]);
-  if (record === null) return <div className={s.empty} role="alert">
+  if (record === null) return <div ref={panel} className={s.empty} role="alert">
     {tr ? "Ürün bilgisi alınamadı." : "Product unavailable."}<a href={href}>{tr ? "Yeniden dene" : "Retry"}</a>
   </div>;
-  if (!record || enter) return <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>;
-  return <div className={s.details}>
+  if (!record || enter) return <div ref={panel} role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>;
+  return <div ref={panel} className={s.details}>
     <div className={s.stage}><Gallery product={record} tr={tr}/></div>
-    <div className={s.copy}>
-      <span className={s.brand}>{record.variant.brand}</span><h2>{record.variant.model}</h2>
+    <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
+      <span className={s.brand} lang="en">{record.variant.brand}</span><h2>{record.variant.model}</h2>
       <Specs product={record} tr={tr}/><Lowest item={record} tr={tr}/>
       <div className={s.controls}>{children}<a className={s.primary} href={href}>
         {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>

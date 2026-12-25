@@ -152,6 +152,10 @@ function distinct(values: unknown, valid: (value: unknown) => boolean): boolean 
   return new Set(values.map(value => object(value) ? JSON.stringify(value, Object.keys(value).sort()) : value)).size === values.length;
 }
 
+export function researchId(id: unknown): id is string {
+  return typeof id === "string" && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/.test(id);
+}
+
 function requestRecord(row: unknown): boolean {
   if (!exact(row, ["id", "createdAt", "operation", "variantIds", "lang", "topics", "maximum",
       "destination", "preferences"]) || !uuid(row.id) || typeof row.createdAt !== "string" ||
@@ -161,7 +165,7 @@ function requestRecord(row: unknown): boolean {
   if (maximum !== null && !(typeof maximum === "number" && maximum > 0 && maximum <= 1e8)) return false;
   if ((maximum !== null || row.destination !== null) && !destination(row.destination)) return false;
   return Array.isArray(variantIds) && variantIds.length <= 5 &&
-    distinct(variantIds, id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id)) &&
+    distinct(variantIds, researchId) &&
     distinct(topics, topic => member(topic, ["bass", "vocals", "treble", "comfort", "isolation",
       "wireless", "weight", "driver", "enclosure", "impedance", "sensitivity", "price", "measurement", "compare"])) &&
     Array.isArray(preferences) && preferences.length <= 12 && distinct(preferences, preference);

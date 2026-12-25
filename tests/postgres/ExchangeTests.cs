@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Catalog.Contracts;
 using Catalog.PublicApi;
@@ -52,6 +53,99 @@ public sealed partial class CatalogTests
         var view = new CatalogView(snapshot, new("en", "DE", "FR", "TRY") { SourceCurrency = "EUR" }, Now);
         Assert.Empty(snapshot.History);
         Assert.Empty(view.Offers(row.Quote.VariantId, history: true));
+    }
+
+    [Fact]
+    public async Task InvalidGrantTimeCannotHideNeighborOffers()
+    {
+        var db = await Published();
+        await using var admin = await fixture.Connect(db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var observer = await fixture.Connect(db, "test_observer");
+        await using var reader = IstanbulReader(db);
+        await CheckOffset(reader);
+        var catalog = new PostgresCatalog(reader);
+        var request = new CatalogRead(["ananda-stealth"], new Destination("DE", "FR", "EUR"));
+        await ChangeGrantAsync(rights, "neighbor", Original, Cancel);
+        await Execute(admin, """
+            INSERT INTO projection.listing(source,grant_version,variant_id,destination,observed_at,history,body)
+            SELECT 'neighbor',grant_version,variant_id,destination,observed_at,history,
+                body || jsonb_build_object('Source','neighbor')
+            FROM projection.listing WHERE source='demo' AND variant_id='ananda-stealth' AND NOT history;
+            """);
+        var photo = DemoServer.LoadPhotos()["airpods-pro-3"];
+        await ChangeGrantAsync(rights, photo.GrantKey, new(1, ProductPhoto.Required, Now.AddDays(3)), Cancel);
+        var due = (int)(await Coverage(observer))["photoGrantsDue"]!;
+        var initial = await catalog.ReadAsync(request, Cancel);
+        Assert.Contains(initial.Listings, l => l.Source == "neighbor");
+        Assert.Contains(initial.Listings, l => l.Source == "demo");
+        foreach (var expiry in new[] { "infinity", "10000-01-01 00:00:00+00", "10001-01-01 00:00:00+00" })
+        {
+            await Execute(admin, $"UPDATE rights.source SET expires_at='{expiry}' WHERE source IN ('neighbor','{photo.GrantKey}')");
+            foreach (var snapshot in new[] { await catalog.ReadAsync(request, Cancel), await catalog.ReadAsync(Cancel) })
+            {
+                Assert.Contains(snapshot.Listings, l => l.Source == "demo");
+                Assert.DoesNotContain(snapshot.Listings, l => l.Source == "neighbor");
+                Assert.DoesNotContain("neighbor", snapshot.Grants.Keys);
+            }
+            Assert.Equal(due + 1, (int)(await Coverage(observer))["photoGrantsDue"]!);
+            Assert.Equal(2L, await Scalar(admin,
+                $"SELECT count(*) FROM rights.source WHERE source IN ('neighbor','{photo.GrantKey}') AND expires_at='{expiry}'"));
+        }
+    }
+
+    [Fact]
+    public async Task UnsafeSourcesNeverSupplyQuotesOrConversion()
+    {
+        var db = await Published();
+        await using var admin = await fixture.Connect(db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var feeds = new RefreshDb(fixture, db);
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<JsonArray> Offers(string currency)
+        {
+            var uri = "products/" + Unit.Id + "/offers" + DestinationQuery.Replace("EUR", currency) + "&sourceCurrency=eur";
+            return (await client.GetFromJsonAsync<JsonNode>(uri, Cancel))!["data"]!.AsArray();
+        }
+        // Simulate rows accepted before publication checks. Keep both revisions for withdrawal.
+        await Execute(rights, """
+            SELECT rights.change_grant('edge',9007199254740991,231,now()+interval '1 day');
+            SELECT rights.change_grant('oversize',9007199254740992,231,now()+interval '1 day');
+            """);
+        await Execute(admin, """
+            INSERT INTO projection.listing(source,grant_version,variant_id,destination,observed_at,history,body)
+            SELECT s.source,s.version,variant_id,destination,observed_at,history,
+                body || jsonb_build_object('Source',s.source,'GrantVersion',s.version)
+            FROM projection.listing l CROSS JOIN rights.source s
+            WHERE l.source='demo' AND l.variant_id='s12-pro' AND s.source IN ('edge','oversize');
+            INSERT INTO rights.rate_pair(base_code,target_code,source,grant_version,digits,reference_url)
+            SELECT 'EUR',CASE source WHEN 'edge' THEN 'TRY' ELSE 'USD' END,source,version,2,'https://rates.example/day'
+            FROM rights.source WHERE source IN ('edge','oversize');
+            INSERT INTO projection.rate(base_code,target_code,published_at,valid_until,multiplier,digest)
+            SELECT base_code,target_code,now()-interval '1 day',now()+interval '1 day',2,repeat('b',64) FROM rights.rate_pair;
+            """);
+        var full = await feeds.Read();
+        Assert.Contains(full.Listings, l => l.Source == "edge");
+        Assert.DoesNotContain(full.Listings, l => l.Source == "oversize");
+        Assert.False(full.Grants.ContainsKey("oversize"));
+        var converted = await Offers("TRY");
+        Assert.Contains(converted, r => (string?)r!["source"] == "demo");
+        var edge = converted.Single(r => (string?)r!["source"] == "edge")!;
+        Assert.Equal(9007199254740991L, (long)edge["grantVersion"]!);
+        Assert.Equal(9007199254740991L, (long)edge["estimate"]!["rate"]!["grantVersion"]!);
+        Assert.DoesNotContain(converted, r => (string?)r!["source"] == "oversize");
+        var native = await Offers("USD");
+        Assert.Equal(converted.Count, native.Count);
+        Assert.All(native, r => Assert.Null(r!["estimate"]!["rate"]));
+        Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM rights.rate_pair"));
+        await Execute(rights, "SELECT rights.allow_rates('edge',9007199254740991,'EUR','JPY',0,'https://rates.example/day')");
+        Assert.Equal(9007199254740991L, await Scalar(admin,
+            "SELECT grant_version FROM rights.active_rates WHERE source='edge' AND target_code='JPY'"));
+        await Denied("P1005", () => Execute(rights,
+            "SELECT rights.allow_rates('oversize',9007199254740992,'EUR','GBP',2,'https://rates.example/day')"));
+        await app.StopAsync(Cancel);
     }
 
     [Fact]

@@ -300,4 +300,340 @@ public sealed partial class CatalogTests
         await ChangeGrantAsync(rights, "b", new(2, FieldAccess, Now.AddDays(1)), Cancel);
         Assert.Empty(await Fields(reader));
     }
+
+    private static readonly FieldValue[] ConnectionSamples =
+    [
+        new("v1", "device-plug", "category", Label: "3.5mm+4.4mm"),
+        new("v1", "headphone-plug", "category", Label: "dual-a2dc"),
+        new("v1", "wireless", "category", Label: "bluetooth")
+    ];
+
+    private async Task AddConnections(string db)
+    {
+        var variant = Seed.Variants.Single(v => v.Id == "ananda-stealth");
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        // Two channels use the same document. Only the third provides independent confirmation.
+        foreach (var source in new[] { "cable", "copy", "desk" })
+        {
+            await ChangeGrantAsync(rights, source, new(1, TextAccess, Now.AddDays(1)), Cancel);
+            foreach (var value in ConnectionSamples)
+            {
+                if (source == "copy" && value.Kind != "device-plug") continue;
+                await Permit(rights, source, value.Kind, flags: TextAccess);
+                var entry = Claim(source, value) with { Variant = variant };
+                Assert.Equal("recorded", await RecordFieldAsync(writer, entry, Cancel));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CableProofFollowsThePublishedRevision()
+    {
+        const string id = "ananda-stealth";
+        var db = await Published();
+        await ConfigureReview(db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task Check(string[] list, string[] detail)
+        {
+            async Task<JsonNode> Data(string path, string query = "") => (await client.GetFromJsonAsync<JsonNode>(
+                path + DestinationQuery + query, Cancel))!["data"]!;
+            void Verify(JsonNode item, string[] expected)
+            {
+                Assert.Equal(id, (string?)item["variant"]!["id"]);
+                var fields = item["fields"]!.AsArray();
+                Assert.Equal(expected, fields.Select(f => (string)f!["value"]!["kind"]!).ToArray());
+                foreach (var f in fields)
+                {
+                    var value = f!["value"]!;
+                    Assert.Equal("v1", (string?)value["revision"]);
+                    Assert.Equal(ConnectionSamples.Single(x => x.Kind == (string?)value["kind"]).Label, (string?)value["label"]);
+                    string[] urls = (string?)value["kind"] == "device-plug"
+                        ? ["https://cable.invalid/product", "https://copy.invalid/product", "https://desk.invalid/product"]
+                        : ["https://cable.invalid/product", "https://desk.invalid/product"];
+                    Assert.Equal(urls,
+                        f["proofs"]!.AsArray().Select(p => (string)p!["url"]!).ToArray());
+                }
+            }
+            Verify((await Data("products")).AsArray().Single(p => (string?)p!["variant"]!["id"] == id)!, list);
+            Verify((await Data("search", "&q=ananda")).AsArray().Single()!, list);
+            Verify(await Data("products/" + id), detail);
+            using var response = await client.PostAsJsonAsync("comparisons" + DestinationQuery, new { ids = new[] { id, Unit.Id } }, Cancel);
+            var items = (await response.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!.AsArray();
+            Verify(items[0]!, detail);
+            Assert.Empty(items[1]!["fields"]!.AsArray());
+        }
+        await Check([], []);
+        await AddConnections(db);
+        string[] all = ["device-plug", "headphone-plug", "wireless"];
+        await Check(all, all);
+        Assert.False((ConnectionSamples[0] with { Revision = "v 1" }).Valid());
+        Assert.True((ConnectionSamples[0] with { Revision = "r1.a-b_2" }).Valid());
+        var variant = Seed.Variants.Single(v => v.Id == id);
+        foreach (var label in new[] { "", "3.5mm+3.5mm", "4.4mm+3.5mm", "3.5mm+", "bluetooth", "usb-c ", "3.5mm\n" })
+        {
+            var bad = Claim("desk", ConnectionSamples[0] with { Label = label }, 2) with { Variant = variant };
+            Assert.Equal("invalid", await RecordFieldAsync(writer, bad, Cancel));
+            await using var cmd = new NpgsqlCommand("SELECT projection.record_field($1::jsonb)", writer);
+            cmd.Parameters.AddWithValue(JsonSerializer.Serialize(bad));
+            Assert.Equal("invalid", await cmd.ExecuteScalarAsync(Cancel));
+        }
+        await Check(all, all);
+        await Permit(rights, "desk", "wireless", 2, FieldAccess);
+        string[] wired = ["device-plug", "headphone-plug"];
+        await Check(wired, wired);
+        var radio = Claim("desk", ConnectionSamples[2], 2) with { Variant = variant, FieldVersion = 2 };
+        Assert.Equal("recorded", await RecordFieldAsync(writer, radio, Cancel));
+        await Check(wired, all);
+        await Permit(rights, "desk", "headphone-plug", 2, TextAccess, expiry: "-1 second");
+        await Check(["device-plug"], ["device-plug", "wireless"]);
+        await Execute(rights, $"SELECT rights.bind_hardware('{JsonSerializer.Serialize(variant)}',2,'v2')");
+        await Check([], []);
+        Assert.Equal("invalid", await RecordFieldAsync(writer, radio with { Sequence = 3 }, Cancel));
+    }
+
+    [Fact]
+    public async Task ReviewQueuesUseOnlyTheReviewRole()
+    {
+        var db = await WithOpinions();
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var reader = await fixture.Connect(db, "test_reader");
+        await Execute(rights, $"SELECT rights.bind_hardware('{JsonSerializer.Serialize(Earbuds)}',1,'r1')");
+        await Permit(rights, "a", DeviceField);
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("a", Weight), Cancel));
+        Assert.NotNull(await Opinion(writer, "board", 'a'));
+        Assert.NotNull(await RecordCompatibilityAsync(writer, CheckDevice("a"), Cancel));
+
+        await Execute(rights, "SET ROLE catalog_rights");
+        Assert.Equal("catalog_rights", await Scalar(rights, "SELECT current_user::text"));
+        foreach (var table in new[] { "source", "field_grant" })
+        {
+            await Denied("42501", () => Scalar(rights, $"SELECT * FROM rights.{table}"));
+            foreach (var role in new[] { "catalog_rights", "catalog_reader" })
+                Assert.Equal(false, await Scalar(rights,
+                    $"SELECT has_any_column_privilege('{role}', 'rights.{table}', 'SELECT')"));
+        }
+        var queues = new[] { "pending_field", "pending_opinion", "compatibility_checks" };
+        var results = new List<string>();
+        foreach (var queue in queues)
+        {
+            var sql = $"SELECT count(*) FROM rights.{queue}";
+            await Denied("42501", () => Scalar(reader, sql));
+            try { results.Add($"{queue}={await Scalar(rights, sql)}"); }
+            catch (PostgresException error) { results.Add($"{queue}={error.SqlState}:{error.MessageText}"); }
+        }
+        Assert.True(results.SequenceEqual(queues.Select(queue => $"{queue}=1")), string.Join(", ", results));
+        Assert.Equal(false, await Scalar(rights,
+            "SELECT has_function_privilege(current_user,'rights.displayable_connection(text,bigint,bigint,text)','EXECUTE')"));
+        foreach (var helper in new[] { "has_text(text)", "displayable_connection(text,bigint,bigint,text)" })
+            Assert.Equal(false, await Scalar(rights,
+                $"SELECT has_function_privilege('catalog_reader','rights.{helper}','EXECUTE')"));
+    }
+
+    [Fact]
+    public async Task LegacyBlankSourceCanBeWithdrawnButCannotSupplyFields()
+    {
+        var db = "sources_" + Guid.NewGuid().ToString("N");
+        await using var bootstrap = await fixture.Connect("postgres");
+        await Execute(bootstrap, $"CREATE DATABASE {db} TEMPLATE template0");
+        await using var admin = await fixture.Connect(db);
+        var assembly = typeof(LocalPostgres).Assembly;
+        var migrations = assembly.GetManifestResourceNames()
+            .Where(name => name.EndsWith(".sql")).Order(StringComparer.Ordinal).ToList();
+        var cut = migrations.FindIndex(name => name.EndsWith("056_connection_rebuild.sql"));
+        Assert.True(cut > 0 && migrations[cut - 1].EndsWith("055_connection_queue.sql"));
+        async Task Migrate(string name)
+        {
+            using var input = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            var script = await input.ReadToEndAsync(Cancel);
+            await Execute(admin, string.Join('\n', script.Split('\n')
+                .Where(line => !line.StartsWith("CREATE ROLE ", StringComparison.Ordinal))));
+        }
+        foreach (var name in migrations.Take(cut)) await Migrate(name);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await ChangeGrantAsync(rights, "demo", Original, Cancel);
+        Assert.True(await PublishAsync(writer, Seed, Cancel));
+        foreach (var name in new[] { "   ", "valid" })
+        {
+            await Execute(rights, $"""
+                SELECT rights.change_grant('{name}',1,229,now()+interval '1 day');
+                SELECT rights.set_field('{name}','wireless',1,1,192,'example','demo.example','catalog',now()+interval '1 day');
+                """);
+        }
+        await using var feeds = new RefreshDb(fixture, db);
+        await StartFeeds(feeds, FeedTime);
+        await Execute(admin, """
+            INSERT INTO projection.listing(source,grant_version,variant_id,destination,observed_at,history,body)
+            SELECT '   ',grant_version,variant_id,destination,observed_at,history,
+                jsonb_set(body,'{Source}','"   "') || jsonb_build_object('Quote',jsonb_set(body->'Quote','{Price}','1'))
+            FROM projection.listing WHERE source='demo' AND variant_id='s12-pro';
+            INSERT INTO ingestion.feed(source,grant_version,endpoint,root_key,evidence_ref,
+                manufacturer,brand,market,ship_to,currency,checked_at,content_key)
+            SELECT '   ',1,'https://old.invalid/feed','old','test',false,brand,market,ship_to,currency,checked_at,content_key
+            FROM ingestion.feed WHERE source='shop';
+            INSERT INTO projection.claim(source,id,variant,mpn,quote,product_url)
+            SELECT '   ',id,variant,mpn,jsonb_set(quote,'{Price}','1'),product_url
+            FROM projection.claim WHERE source='shop';
+            """);
+        const string cheap = """
+            SELECT count(*) FROM projection.priced_quotes('{"Market":"DE","ShipTo":"FR","Currency":"EUR"}',1,NULL)
+            WHERE source='   '
+            """;
+        Assert.Equal(2L, await Scalar(admin, cheap));
+        await Execute(rights, """
+            SELECT rights.change_grant('large',9007199254740992,192,now()+interval '1 day');
+            SELECT rights.set_field('large','weight',9007199254740992,1,192,'example','demo.example','text',now()+interval '1 day');
+            SELECT rights.set_field('valid','weight',1,9007199254740991,192,'example','demo.example','text',now()+interval '1 day');
+            SELECT rights.set_field('valid','impedance',1,9007199254740992,192,'example','demo.example','text',now()+interval '1 day');
+            SELECT rights.set_field('valid','driver',1,1,192,'example','demo.example',U&'\FEFF',now()+interval '1 day');
+            """);
+        const string metadata = "SELECT count(*) FROM rights.active_field WHERE source IN ('valid','large') AND field<>'wireless'";
+        Assert.Equal(4L, await Scalar(admin, metadata));
+        const string active = "SELECT count(*) FROM rights.active_field WHERE field='wireless'";
+        Assert.Equal(2L,await Scalar(admin,active));
+        foreach (var name in migrations.Skip(cut)) await Migrate(name);
+        Assert.Equal(1L,await Scalar(admin,active));
+        Assert.Equal("valid",await Scalar(admin,"SELECT source FROM rights.active_field WHERE field='wireless'"));
+        await using var catalog = await fixture.Connect(db, "test_reader");
+        var slice = JsonNode.Parse((string)(await Scalar(catalog, """
+            SELECT read_model.slice(NULL,'{"Market":"DE","ShipTo":"FR","Currency":"EUR"}',false)::text
+            """))!)!;
+        // A missing grant also hides a quote in the HTTP layer. Check the reader boundary directly.
+        var listings = slice["Listings"]!.AsArray();
+        Assert.DoesNotContain(listings, item => string.IsNullOrWhiteSpace((string?)item!["Source"]));
+        Assert.Contains(listings, item => (string?)item!["Source"] == "demo"
+            && (string?)item["Quote"]!["VariantId"] == Unit.Id);
+        Assert.Contains(listings, item => (string?)item!["Source"] == "shop"
+            && (string?)item["Quote"]!["VariantId"] == FeedFixture.Id);
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: feeds.Reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<JsonArray> Rows(string path) =>
+            (await client.GetFromJsonAsync<JsonNode>(path, Cancel))!["data"]!.AsArray();
+        var cards = await Rows("products" + DestinationQuery);
+        JsonNode Card(string id) => cards.Single(row => (string?)row!["variant"]!["id"] == id)!;
+        Assert.Equal("demo", (string?)Card(Unit.Id)["lowestOffer"]!["source"]);
+        Assert.Equal("demo", (string?)Card("ananda-stealth")["lowestOffer"]!["source"]);
+        var feed = Card(FeedFixture.Id);
+        Assert.Equal("shop", (string?)feed["lowestOffer"]!["source"]);
+        Assert.Equal(new[] { "maker", "shop" }, feed["identitySources"]!.AsArray().Select(s => (string?)s!["source"]));
+        foreach (var id in new[] { Unit.Id, FeedFixture.Id })
+        {
+            var offer = Assert.Single(await Rows("products/" + id + "/offers" + DestinationQuery));
+            Assert.Equal(id, (string?)offer!["quote"]!["variantId"]);
+            Assert.Equal(id == Unit.Id ? "demo" : "shop", (string?)offer["source"]);
+            Assert.Empty(await Rows("products/" + id + "/price-history" + DestinationQuery));
+        }
+        var sorted = await Rows("products" + DestinationQuery + "&sort=price-asc&limit=3");
+        Assert.Equal(new[] { Unit.Id, "ananda-stealth", FeedFixture.Id },
+            sorted.Select(item => (string?)item!["variant"]!["id"]));
+        Assert.Equal(new decimal[] { 135, 515, 515 }, sorted.Select(item => (decimal)item!["lowestTotal"]!));
+        Assert.Empty(await Rows("products" + DestinationQuery + "&maxTotal=100"));
+        Assert.Equal(0L, await Scalar(admin, cheap));
+        Assert.Equal(1L, await Scalar(admin, metadata));
+        Assert.Equal("weight", await Scalar(admin,
+            "SELECT field FROM rights.active_field WHERE source='valid' AND field<>'wireless'"));
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM projection.listing WHERE source='   '"));
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM projection.claim WHERE source='   '"));
+        await using var collector = await fixture.Connect(db, "test_ingestion");
+        var token = Guid.NewGuid();
+        await Execute(admin, $"UPDATE ingestion.feed SET lease='{token}',lease_end=now()+interval '1 minute' WHERE source IN ('   ','shop')");
+        var target = await Scalar(admin, "SELECT endpoint FROM ingestion.feed WHERE source='shop'");
+        Assert.Equal(true, await Scalar(collector, $"SELECT ingestion.dispatch_allowed('shop','{token}','{target}')"));
+        Assert.Equal(false, await Scalar(collector,
+            $"SELECT ingestion.dispatch_allowed('   ','{token}','https://old.invalid/feed')"));
+        Assert.Equal(true, await Scalar(collector, $"SELECT ingestion.feed_plan('   ','{token}','https://old.invalid/feed') IS NULL"));
+        Assert.Equal("stale", await Scalar(collector,
+            $"SELECT ingestion.complete('   ','{token}',1,'busy',0,NULL,NULL)"));
+        var full = await feeds.Read();
+        Assert.Contains(full.Listings, l => l.Source == "demo");
+        Assert.Contains(full.Listings, l => l.Source == "shop");
+        Assert.DoesNotContain(full.Listings, l => l.Source == "   ");
+        Assert.False(full.Grants.ContainsKey("   "));
+        await using var account = await fixture.Connect(db, "test_account");
+        var selected = $"SELECT count(*) FROM read_model.variant_ids WHERE id='{FeedFixture.Id}'";
+        Assert.Equal(1L, await Scalar(account, selected));
+        Assert.Equal(1L, await Scalar(writer, "SELECT count(*) FROM projection.feed_health"));
+        await Execute(rights, "SELECT rights.change_grant('shop',2,0,now()+interval '1 day')");
+        // The maker and the old unlabeled store still agree. Only the maker is eligible.
+        Assert.Equal(0L, await Scalar(account, selected));
+        Assert.DoesNotContain((await feeds.Read()).Variants, v => v.Id == FeedFixture.Id);
+        Assert.DoesNotContain(await Rows("products" + DestinationQuery), r => (string?)r!["variant"]!["id"] == FeedFixture.Id);
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM projection.claim WHERE source='   '"));
+        await app.StopAsync(Cancel);
+        await Execute(rights,"SELECT rights.change_grant('   ',2,0,now()+interval '1 day')");
+        Assert.Equal(0,await Scalar(admin,"SELECT allowed FROM rights.source WHERE source='   '"));
+        Assert.Equal(1L,await Scalar(admin,active));
+    }
+
+    [Fact]
+    public async Task ConnectionLicensesProtectOtherCards()
+    {
+        var db = await Published();
+        await ConfigureReview(db);
+        await AddConnections(db);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var admin = await fixture.Connect(db);
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task Visible()
+        {
+            var page = await client.GetFromJsonAsync<JsonNode>("products" + DestinationQuery, Cancel);
+            var entries = page!["data"]!.AsArray();
+            Assert.Contains(entries, item => (string?)item!["variant"]!["id"] == Unit.Id);
+            var row = entries.Single(item => (string?)item!["variant"]!["id"] == "ananda-stealth");
+            Assert.Equal(3, row!["fields"]!.AsArray().Count);
+        }
+        await Visible();
+        async Task Reject(string value, long number, long parent = 1)
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT rights.set_field('desk','headphone-plug',$1,$2,$3,'desk','desk.invalid',$4,now()+interval '1 day')
+                """, rights);
+            foreach (var item in new object[] { parent, number, (int)TextAccess, value })
+                cmd.Parameters.AddWithValue(item);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync(Cancel));
+            Assert.Equal("23514", error.SqlState);
+        }
+        foreach (var blank in new[] { " ", "\t\u00a0\u2003\ufeff" })
+        {
+            await using var invalid = new NpgsqlCommand("SELECT rights.change_grant($1,1,$2,now()+interval '1 day')",rights);
+            invalid.Parameters.AddWithValue(blank);
+            invalid.Parameters.AddWithValue((int)TextAccess);
+            var rejected = await Assert.ThrowsAsync<PostgresException>(() => invalid.ExecuteNonQueryAsync(Cancel));
+            Assert.Equal("23514",rejected.SqlState);
+        }
+        await Visible();
+        await Reject(" ", 2);
+        await Reject("\t\n\u00a0\u2003\ufeff", 2);
+        await Reject("reference", 9007199254740992);
+        await Visible();
+        await Permit(rights, "desk", "wireless", 9007199254740991, TextAccess);
+        await ChangeGrantAsync(rights, "desk", new(9007199254740992, TextAccess, Now.AddDays(1)), Cancel);
+        await Reject("source", 3, 9007199254740992);
+        foreach (var code in new[] { "mini-xlr", "mini-xlr-3", "dual-mini-xlr-4", "lemo", "dual-3.5mm-lock", "2pin-0.78mm", "2pin-0.78mm-recessed", "ath-im-2pin", "sennheiser-ie-pro", "sennheiser-ie40-pro", "sony-ex-screw", "dual-sennheiser-2pin", "odu", "dual-2.5mm-lock" })
+        {
+            var value = ConnectionSamples[1] with { Label = code };
+            Assert.True(value.Valid(),code);
+            Assert.False((value with { Kind = "device-plug" }).Valid(),code);
+            Assert.Equal(true,await Scalar(admin,$"SELECT projection.valid_value('{JsonSerializer.Serialize(value)}')"));
+            var wrong = value with { Kind = "device-plug" };
+            Assert.Equal(false,await Scalar(admin,$"SELECT projection.valid_value('{JsonSerializer.Serialize(wrong)}')"));
+        }
+        var walkman = ConnectionSamples[0] with { Label = "walkman-5pole" };
+        Assert.True(walkman.Valid());
+        Assert.Equal(true,await Scalar(admin,$"SELECT projection.valid_value('{JsonSerializer.Serialize(walkman)}')"));
+
+        await Permit(rights, "cable", "wireless", 9007199254740992, Usage.None);
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM rights.active_field WHERE source='cable' AND field='wireless'"));
+    }
 }

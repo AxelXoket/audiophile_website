@@ -1,15 +1,19 @@
+import { Pending } from "./Pending";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { data, useLoaderData } from "react-router";
 import type { Route } from "./+types/browse";
 import { createAccount, type Panel } from "./account";
 import { useCatalog } from "./useCatalog";
+import { entryUrl } from "./journey";
 import { capacity, distinguishTab, selection } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, type Page } from "./catalog";
 import { browseUrl, detailUrl, label, options } from "./catalogDesign";
-import { Lowest, Masthead, Modal, QuickView } from "./CatalogViews";
+import { isConnection } from "./connections.ts";
+import { Connections, Lowest, Masthead, Modal, QuickView } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import s from "./atelier.module.css";
+import m from "./motion.module.css";
 
 async function readBrowse(origin: string, url: URL, params: { lang?: string }, signal: AbortSignal) {
   const query = parsePage(params.lang ?? "", url.searchParams);
@@ -20,12 +24,13 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   ]);
   signal.throwIfAborted();
   const remaining = displayTime(page, filters);
-  const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal }) =>
-    ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal }));
+  const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, fields }) =>
+    ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal,
+      fields: fields?.filter(f => isConnection(f.value.kind)) }));
   const { market, shipTo, currency } = query;
   return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
     versions: { rightsVersion: page.rightsVersion, publicationVersion: page.publicationVersion },
-    selection: { ...query, after: undefined }, synthetic: page.synthetic,
+    selection: { ...query, after: undefined }, paged: query.after !== undefined, synthetic: page.synthetic,
     next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
 }
 
@@ -88,10 +93,13 @@ function useLibrary() {
   const collection = panel.kind === "member" ? panel.collection : null;
   const ids = new Set(collection?.map(item => item.variantId));
   const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
-  async function toggle(id: string) {
+  async function toggle(id: string, page: Page) {
     const api = controller.current;
     if (busy || !api || offline) return;
-    if (!collection) { location.assign("/account"); return; }
+    if (!collection) {
+      location.assign(entryUrl("login", { area:"account", page, ids:[] }));
+      return;
+    }
     wait(true);
     fail(false);
     try {
@@ -177,7 +185,8 @@ export default function Browse({ params }: Route.ComponentProps) {
     else if (chosen.length === capacity) { inspect(""); setReplacement(id); }
     else choose([...chosen,id]);
   }
-  if (!page && hidden) return null;
+  const waiting = hidden && <div className={s.site}><Pending tr={tr}/></div>;
+  if (!page && hidden) return waiting;
   if (!page) return <div className={s.site}><div className={s.empty} role="alert">
     {tr ? "Katalog alınamadı." : "Catalog unavailable."}<a href={"/" + params.lang}>{tr ? "Yeniden başla" : "Start over"}</a>
   </div></div>;
@@ -190,18 +199,30 @@ export default function Browse({ params }: Route.ComponentProps) {
   const change = (step: number) => inspect(items[(index + step + items.length) % items.length].variant.id);
   const selected = ["brand","driver","enclosure","form","maxWeight","maxTotal","inStock","q"] as const;
   const active = selected.filter(key => query[key] !== undefined);
-  const fits = [["over-ear"], ["on-ear"], ["in-ear","wireless-in-ear"]];
+  const first = browseUrl(query,{});
+  const allFits = browseUrl(query,{form:undefined});
+  const fits = [["over-ear"], ["on-ear"], ["in-ear","wireless-in-ear"]].map(form => ({
+    href:browseUrl(query,{form}), name:label("form",form[0],tr),
+    current:query.form?.every(value => form.includes(value))
+  }));
+  const singleReset = active.length === 1 && browseUrl(query,{ [active[0]]:undefined }) === clean;
+  const emptyReset = !items.length && first !== clean;
+  const showReset = items.length > 0 && first !== clean && !singleReset;
+  const chips = active.filter(key => {
+    if (key === "q" && emptyReset && singleReset) return false;
+    return key !== "form" || !fits.some(fit => fit.href === first);
+  });
   function save(id: string, name: string) {
     const saved = library.ids.has(id);
     return <button type="button" className={s.save} disabled={library.busy}
       aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove bookmark" :
         tr ? "Koleksiyona ekle" : "Save to collection" : tr ? "Kaydetmek için giriş yap" : "Sign in to save")}
-      aria-pressed={saved} onClick={() => void library.toggle(id)}>
+      aria-pressed={saved} onClick={() => void library.toggle(id, query)}>
       <Icon name="save" fill={saved}/>
     </button>;
   }
-  return <div className={s.site} hidden={hidden}>
-    <Masthead tr={tr} back={clean}/>
+  return <>{waiting}<div className={s.site} hidden={hidden}>
+    <Masthead tr={tr}/>
     <div className={s.banner}><div className={s.wrap}>
       <div className={s.intro}>
         <h1>{tr ? "Kulaklıklar" : "Headphones"}</h1>
@@ -217,17 +238,17 @@ export default function Browse({ params }: Route.ComponentProps) {
         </form>
       </div>
     </div></div>
-    <div className={s.wrap}>
+    <div className={filters || index >= 0 || hidden ? s.wrap : s.wrap + " " + m.ready}>
       <div className={s.bar}>
         <button className={s.filters} disabled={!page.facets} onClick={() => setFilters(true)}><Icon name="filter" size={18}/>{tr ? "Filtreler" : "Filters"}</button>
         <div className={s.group}>
-          <a aria-current={!query.form ? "true" : undefined} href={browseUrl(query,{form:undefined})}>{tr ? "Tümü" : "All"}</a>
-          {fits.map(form => <a key={form[0]} href={browseUrl(query,{form})}
-            aria-current={query.form?.every(v => form.includes(v)) ? "true" : undefined}>
-            {label("form",form[0],tr)}
-          </a>)}
+          {!query.form ? <span aria-current="true">{tr ? "Tümü" : "All"}</span> :
+            (!emptyReset || allFits !== clean) && <a href={allFits}>{tr ? "Tümü" : "All"}</a>}
+          {fits.map(({href,name,current}) => href === first ?
+            <span key={href} aria-current="true">{name}</span> :
+            <a key={href} href={href} aria-current={current ? "true" : undefined}>{name}</a>)}
         </div>
-        <span className={s.result}>{items.length}{page.next ? "+" : ""} {tr ? "model" : "models"}</span>
+        <span className={s.result}>{items.length}{page.next ? "+" : ""} {tr || (items.length === 1 && !page.next) ? "model" : "models"}</span>
         <label className={s.sort}><span>{query.sort === "price-asc" ? tr ? "Artan fiyat" : "Lowest price" : "Model A-Z"}</span>
           <Icon name="down" size={14}/><select aria-label={tr ? "Sırala" : "Sort"} value={query.sort ?? "name"}
             onChange={event => location.assign(browseUrl(query,{ sort:event.target.value as Page["sort"] }))}>
@@ -242,34 +263,43 @@ export default function Browse({ params }: Route.ComponentProps) {
               try { sessionStorage.setItem("catalog.layout",value ? "list" : "grid"); } catch { /* Memory only. */ }
             }}><Icon name={value ? "list" : "grid"} size={17} fill={!value}/></button>)}</div>
       </div>
-      {!!active.length && <div className={s.chips}>{active.map(key => {
-        const name = key === "inStock" ? tr ? "Stokta" : "In stock" :
-            (key === "maxTotal" ? "≤ " + query.currency + " " : key === "maxWeight" ? "≤ g " : "") +
-            String(query[key]).split(",").map(value => key === "form" || key === "driver" || key === "enclosure" ? label(key,value,tr) : value).join(", ");
-        return <a key={key} href={browseUrl(query,{ [key]:undefined })}
-          aria-label={(tr ? "Filtreyi kaldır " : "Remove filter ") + name}>
-          {name}<Icon name="close" size={14}/></a>;
-      })}
-        <a href={clean}>{tr ? "Temizle" : "Clear"}</a></div>}
+      {(chips.length > 0 || showReset || page.paged) && <div className={s.chips}>
+        {page.paged && <a href={first}>{tr ? "İlk sayfa" : "First page"}</a>}
+        {chips.map(key => {
+          const name = key === "q" ? query.q : key === "inStock" ? tr ? "Stokta" : "In stock" :
+              (key === "maxTotal" ? "≤ " + query.currency + " " : key === "maxWeight" ? "≤ g " : "") +
+              String(query[key]).split(",").map(value => key === "form" || key === "driver" || key === "enclosure" ? label(key,value,tr) : value).join(", ");
+          if (key === "form" || (emptyReset && singleReset)) return <span key={key}>{name}</span>;
+          return <a key={key} href={browseUrl(query,{ [key]:undefined })}
+            aria-label={(tr ? "Filtreyi kaldır " : "Remove filter ") + name}>
+            {name}<Icon name="close" size={14}/></a>;
+        })}
+        {showReset && <a href={clean}>{tr ? "Temizle" : "Clear"}</a>}
+      </div>}
       {page.synthetic && <p className={s.notice}>{tr ? "Örnek katalog · Teklifler temsilidir." : "Demo catalog · Sample offers."}</p>}
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
       {(library.offline || library.failed) && <p role="alert">{tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}{" "}
         <button type="button" onClick={library.retry}>{tr ? "Yeniden dene" : "Retry"}</button></p>}
       {!items.length && <div className={s.empty}><h2>{tr ? "Eşleşme bulunamadı" : "No results"}</h2>
-        <a href={clean}>{tr ? "Tüm modeller" : "All models"}</a></div>}
+        {emptyReset && <a href={clean}>{tr ? "Tüm modeller" : "All models"}</a>}
+      </div>}
       <ul className={s.grid} data-list={list}>{items.map(item => {
         const {id,brand,model,form} = item.variant;
         const picked = chosen.includes(id);
         return <li key={id}><article className={s.tile}>
           <a className={s.title} href={detailUrl(query,id)}>
-            <span className={s.brand}>{brand}</span><h2 className={s.model}>{model}</h2>
+            <span className={s.brand} lang="en">{brand}</span><h2 className={s.model}>{model}</h2>
             <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
           </a>
           <div className={s.photo}>
             {item.photo && !hidden ? <Photograph photo={item.photo} model={model} tr={tr} compare/> : <NoPhoto tr={tr}/>}
             <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => inspect(id)}/>
           </div>
-          <div className={s.facts}><Lowest item={item} tr={tr}/><ModelSources sources={item.identitySources} tr={tr}/></div>
+          <div className={s.facts}>
+            <Lowest item={item} tr={tr}/>
+            <Connections item={item} tr={tr}/>
+            <ModelSources sources={item.identitySources} tr={tr}/>
+          </div>
           <div className={s.meta}>
             <button onClick={() => inspect(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button>
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
@@ -280,10 +310,10 @@ export default function Browse({ params }: Route.ComponentProps) {
           {save(id,model)}
         </article></li>;
       })}</ul>
-      {page.next && <a className={s.next} href={page.next}>{tr ? "Sonraki" : "Next"}<Icon name="arrow"/></a>}
-      <footer className={s.footer}><a href={browseUrl(query,{lang:tr ? "en" : "tr"})} lang={tr ? "en" : "tr"}>{tr ? "English" : "Türkçe"}</a>
-        <a href={"/"+params.lang}>{destination.market} / {destination.shipTo} · {destination.currency}</a>
-        <button onClick={() => scrollTo(0,0)}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
+      {page.next && <a className={s.next + " " + m.nextLink} href={page.next}>{tr ? "Sonraki" : "Next"}<Icon name="arrow"/></a>}
+      <footer className={s.footer}><a className={m.inkLink} href={browseUrl(query,{lang:tr ? "en" : "tr"})} lang={tr ? "en" : "tr"}>{tr ? "English" : "Türkçe"}</a>
+        <span>{destination.market} / {destination.shipTo} · {destination.currency}</span>
+        <button className={m.topLink} onClick={() => scrollTo(0,0)}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
       </footer>
     </div>
     {chosen.length > 0 && <form className={s.dock} method="get" action={"/"+query.lang+"/compare"}>
@@ -301,7 +331,7 @@ export default function Browse({ params }: Route.ComponentProps) {
     </form>}
     {filters && page.facets && <Filters query={query} {...page.facets} close={() => setFilters(false)}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => inspect("")} move={items.length > 1 ? change : undefined}>
-      <div className={s.viewer}>
+      <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={previewKey} versions={page.versions} id={current} query={query} href={detailUrl(query,current)}>
           {save(current,items[index].variant.model)}
           <button aria-pressed={chosen.includes(current)} onClick={() => toggle(current)}>
@@ -315,5 +345,5 @@ export default function Browse({ params }: Route.ComponentProps) {
         </div>}
       </div>
     </Modal>}
-  </div>;
+  </div></>;
 }

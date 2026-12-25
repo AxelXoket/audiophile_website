@@ -1,0 +1,209 @@
+.cosmos.cosmos{isolation:isolate}
+.cosmos .layout{
+  --gap:clamp(24px,5vw,92px);
+  --portrait:min(46.5vw,65svh,650px);
+  max-width:1176px;
+  grid-template-columns:minmax(0,1.15fr) minmax(380px,.9fr);
+  gap:var(--gap);
+  min-height:calc(100svh - 142px);
+  padding-block:clamp(14px,2.5vh,34px) clamp(28px,5vh,68px);
+}
+.cosmos .glass{
+  padding-block:clamp(32px,3vw,48px);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--ground) 59%,transparent),var(--ground) 30%);
+  border-radius:20px;
+  box-shadow:0 14px 60px var(--shade);
+}
+.glass h1{letter-spacing:-.05em;margin-block:18px 30px}
+.cosmos .glass form:has(input[type=password]){row-gap:15px}
+.cosmos .glass form button{min-height:52px}
+.cosmos .glass form input:not([type=checkbox]){min-height:51px}
+.glass input[type=checkbox]{accent-color:var(--brass)}
+.cosmos .glass :is(button,input:not([type="checkbox"])){border-radius:10px}
+.feature{
+  position:relative;
+  min-width:0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  align-content:center;
+}
+.space{
+  --amplitude:.046;
+  position:absolute;
+  z-index:-1;
+  --reach:min(var(--portrait)*.43,var(--portrait)*.438 - 6px);
+  top:calc(var(--portrait)*.50 - var(--reach));
+  height:calc(2 * var(--reach));
+  left:-18%;
+  right:calc(-1 * var(--gap) - 134px);
+  pointer-events:none;
+  overflow:hidden;
+  mask-image:linear-gradient(90deg,transparent,#000 15% 81%,transparent),
+    linear-gradient(transparent,#000 17% 83%,transparent);
+  mask-composite:intersect;
+}
+.stream{position:absolute;inset:0}
+.stream canvas{
+  position:absolute;
+  width:200%;
+  height:100%;
+  inset:0 auto auto 0;
+  animation:flow 78s linear infinite;
+}
+.stream canvas:first-child{scale:1 1.38;opacity:.56}
+.stream canvas:nth-child(2){animation-duration:53s;transform-origin:left center;scale:1 .82;opacity:.84}
+.stream canvas:nth-child(3){animation-duration:29s;scale:1 1.22;opacity:.7}
+@keyframes flow{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+@keyframes float{from{transform:translateY(-5px)}to{transform:translateY(5px)}}
+@keyframes arrive{from{scale:.986;filter:url("#remove-matte") drop-shadow(0 12px 22px #0d0a082e) brightness(1.1)}}
+.defs{position:absolute;pointer-events:none}
+.art{
+  display:grid;
+  width:100%;
+  height:var(--portrait);
+  position:relative;
+  z-index:1;
+  grid-template:100% / 100%;
+  place-items:center;
+  pointer-events:none;
+}
+.art>*{grid-area:1/1}
+.art img{
+  width:var(--portrait);
+  max-width:none;
+  justify-self:center;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  object-fit:contain;
+  rotate:6deg;
+  filter:url("#remove-matte") drop-shadow(0 12px 22px #0d0a082e);
+  visibility:hidden;
+}
+.art [data-layer=current]{visibility:visible;animation:arrive .85s var(--motion)}
+.art:has([data-layer=current]){animation:float 5s ease-in-out infinite alternate}
+.feature[data-sky=still] :is(canvas,.art,img){animation-play-state:paused}
+.art>[role=status]{max-width:calc(100% - 24px);text-align:center;overflow-wrap:anywhere}
+.feature[data-image=error] .art>[role=status]{color:var(--ink);background:var(--ground);border-radius:8px;padding:6px;font-size:14px}
+.feature figcaption{
+  position:relative;
+  z-index:1;
+  display:grid;
+  place-items:center;
+  text-align:center;
+  gap:10px;
+  padding:4px;
+}
+
+.credit{display:grid;gap:5px}
+.credit a{display:grid;gap:5px;color:var(--ink);text-decoration:none}
+.credit a:hover strong{text-decoration:underline;text-underline-offset:4px}
+.credit span{font:600 13px/1.35 var(--display);letter-spacing:.2em;text-transform:uppercase;color:var(--brass)}
+.credit strong{font:500 clamp(19px,2.05vw,34px)/1.15 var(--display);letter-spacing:-.028em}
+.credit svg{display:inline;margin-inline-start:9px;vertical-align:super;color:var(--brass)}
+.feature .credit small{color:var(--sub)}
+.transport,.track{display:flex;align-items:center;gap:18px}
+.track{gap:7px}
+.track span{height:3px;width:15px;background:var(--line);border-radius:9px}
+.track span[data-current=true]{background:var(--brass)}
+.feature .transport button{
+  width:44px;
+  height:44px;
+  border-radius:50%;
+  color:var(--ink);
+  background:var(--ground);
+  border:1px solid var(--line);
+}
+.transport button[aria-disabled=true]{cursor:default}
+.feature .transport button[aria-disabled=false]:hover{background:var(--soft);border-color:var(--brass)}
+.options{min-height:calc(52px + 16px + 1lh);display:grid;align-items:center}
+.reserve{min-width:0}
+@media(prefers-reduced-motion:reduce){
+  .feature :is(img,canvas,.art){animation:none;transition:none}
+}
+
+@media(min-width:721px) and (max-width:950px){
+  .cosmos .layout{--gap:16px;--portrait:min(37.5vw,59svh)}
+  .credit strong{font-size:18px}
+  .space{left:-10%;right:-115px}
+}
+@media(max-width:720px){
+  .cosmos .layout,div:has(> .reserve){
+    --portrait:clamp(142px,42vw,198px);
+    --overlap:calc(var(--portrait)*.42);
+    max-width:510px;
+    grid-template-columns:minmax(0,1fr);
+    gap:0;
+    min-height:0;
+    padding-top:0;
+  }
+  .reserve + div{padding-block-start:10px}
+  .cosmos .glass{
+    border-radius:17px;
+    margin-top:calc(-1 * var(--overlap));
+    padding-block:calc(var(--overlap) + 10px) 16px;
+    background:linear-gradient(color-mix(in srgb,var(--ground) 38%,transparent),var(--ground) var(--overlap));
+  }
+  .feature,.reserve{min-height:var(--portrait)}
+  .feature{grid-template-columns:minmax(0,48fr) minmax(0,52fr);align-items:center}
+  .stream canvas:first-child{opacity:.82}
+  .stream canvas:nth-child(2){scale:1 .64}
+  .stream canvas:nth-child(2),.stream canvas:last-child{opacity:1}
+  .space{--reach:calc(var(--portrait)*.40);top:calc(50% - var(--reach));left:-5%;right:52%}
+  .feature figcaption{place-items:start;text-align:left;gap:4px}
+  .credit{gap:1px}
+  .credit span{font-size:11px}
+  .credit strong{font-size:clamp(15px,4vw,20px);text-wrap:balance;min-height:2.3em}
+  .credit svg{width:11px;margin-inline-start:3px;vertical-align:baseline}
+  .feature .credit small{font-size:11px}
+  .transport{gap:9px}
+  .track{gap:4px}
+  .track span{width:10px}
+}
+/* Keep the controls in the opening viewport even beside the longer form. */
+@media(min-width:951px){
+  .feature{align-self:start}
+  .cosmos .layout{padding-top:clamp(0px,calc(15svh - 115px),30px)}
+}
+@media(min-width:721px) and (max-height:840px){
+  .cosmos .layout{padding-top:0}
+  .feature{align-self:start}
+  .feature figcaption{gap:4px;padding:0}
+  .feature .credit{gap:2px}
+}
+@media(min-width:951px) and (max-height:840px){
+  .cosmos .layout{--portrait:min(46.5vw,64svh)}
+}
+
+@media(max-width:768px){
+  /* The pending heading occupies the same space as the guest heading. */
+  .cosmos .glass h1,.reserve + div h1{
+    font-size:clamp(28px,7.4vw,34px);
+    margin-block:0 12px;
+    text-align:center;
+    text-wrap:balance;
+  }
+  .cosmos .glass form{margin-block:7px}
+  .cosmos .glass form button{min-height:46px}
+  .cosmos .glass form input:not([type=checkbox]){
+    min-height:46px;
+    margin-top:4px;
+    padding-block:8px;
+  }
+  .cosmos .glass form:has(input[name=password]){row-gap:7px}
+  .cosmos .glass form:has(input[name=confirmation]){row-gap:10px}
+  .cosmos .glass form:has(input[name=confirmation]) > label:has(> input) + small{margin-top:0px}
+  .cosmos .glass :is(input,button,a){scroll-margin-block:14px}
+  /* Button, spacing and the separator line while sign-in options load. */
+  .options{min-height:calc(46px + 7px + 1lh)}
+}
+@media(min-width:721px) and (max-width:768px){
+  /* Anchor both states at the same edge regardless of their content height. */
+  .cosmos .layout,div:has(> .reserve){padding-top:0}
+  .cosmos .glass,.reserve + div{
+    align-self:start;
+    margin-block-start:clamp(0px,50svh - 400px,160px);
+    padding-block:22px;
+  }
+}

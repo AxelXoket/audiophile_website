@@ -1,0 +1,50 @@
+/* Keep the hit area and keyboard outline fixed. Only direction icons travel. */
+:is(.ready, .readyEntry) :is(
+  .plainLink[href], .inkLink[href], .nextLink[href], .backLink[href],
+  .topLink:enabled, .entryAction:enabled
+):not(
+  :is([hidden], [inert], [aria-disabled="true"], [aria-busy="true"]),
+  :is([hidden], [inert], [aria-disabled="true"], [aria-busy="true"]) *
+) {
+  &:active {
+    transform: none;
+  }
+
+  &:is(.nextLink, .backLink, .topLink) > svg { pointer-events: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:focus-visible) {
+      transition: color 200ms var(--motion), text-decoration-color 200ms var(--motion);
+    }
+    &.entryAction:not(:focus-visible) {
+      transition: color 200ms var(--motion), background-color 200ms var(--motion),
+                  border-color 200ms var(--motion), box-shadow 90ms var(--motion);
+    }
+    &:active:not(:focus-visible) { transition-duration: 90ms; }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:not(.entryAction, .inkLink, :focus-visible) {
+      text-decoration-line: underline;
+      text-decoration-color: transparent;
+    }
+    &:hover:not(.entryAction, :focus-visible) {
+      color: var(--brass);
+      text-decoration-color: currentColor;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &:is(.nextLink, .backLink, .topLink):not(:focus-visible) > svg {
+      transition: translate 280ms var(--motion);
+    }
+    &.nextLink:hover:not(:focus-visible) > svg { translate: 2px 0; }
+    &.backLink:hover:not(:focus-visible) > svg { translate: -2px 0; }
+    &.topLink:hover:not(:focus-visible) > svg { translate: 0 -2px; }
+  }
+
+  &:active:not(:focus-visible) {
+    &:not(.entryAction) { color: var(--wave-hi); }
+    &.entryAction { box-shadow: inset 0 0 0 2px currentColor; }
+  }
+}
