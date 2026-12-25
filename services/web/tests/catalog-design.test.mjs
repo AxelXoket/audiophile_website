@@ -1,7 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAccount } from "../app/account.ts";
-import { describe, photos, detailUrl, browseUrl, label } from "../app/catalogDesign.ts";
+import { readFileSync } from "node:fs";
+import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts } from "../app/catalogDesign.ts";
+
+test("A description in five labelled parts splits at the names that the contract lists", () => {
+  const contract = readFileSync(new URL("../../../contracts/public-api.yaml",import.meta.url),"utf8");
+  const [, en, tr] = /x-parts: \{ en: \[([^\]]+)\], tr: \[([^\]]+)\] \}/.exec(contract);
+  const listed = { en:en.split(", "), tr:tr.split(", ") };
+  assert.deepEqual([listed.en.length,listed.tr.length],[5,5]);
+  // A colon inside a part belongs to its words.
+  const words = ["A closed model.","Opinions split: some find it sharp.","Light.","Studio work.","Maker data: 80 ohms. Independent measurement: 91 ohms."];
+  for (const lang of ["en","tr"]) {
+    const body = listed[lang].map((name,i) => name + ": " + words[i]).join(" ");
+    assert.deepEqual(parts(body,lang),listed[lang].map((name,i) => [name,words[i]]),lang);
+    // The same words under the names of the other language are plain text here.
+    assert.equal(parts(body,lang === "en" ? "tr" : "en"),undefined);
+    const part = n => listed[lang][n] + ": " + words[n];
+    for (const other of [words.join(" "),body + "\n",body.replace(part(1) + " ",""),body.replace(part(1) + " " + part(2),part(2) + " " + part(1)),
+      body.replace(listed[lang][4] + ": ",listed[lang][4] + " "),"Note. " + body,
+      // A name that comes twice, or early, leaves more than one way to cut the line.
+      body.replace(words[1],"Firm. " + listed[lang][1] + ": Thin."),body.replace(words[0],"Warm. " + listed[lang][2] + ": Early."),
+      body.replace(words[0],listed[lang][1] + ":")])
+      assert.equal(parts(other,lang),undefined,other);
+  }
+});
 
 test("On-ear and over-ear links select separate fits in both languages", () => {
   for (const [fit, tr, en] of [["over-ear","Kulak çevreleyen","Over-ear"],["on-ear","Kulak üzerine oturan","On-ear"]]) {
@@ -40,6 +63,36 @@ test("Preserve a literal plus and the market while resetting pagination", () => 
   assert.equal(url.searchParams.get("q"),"ATH-CKS30TW+");
   assert.equal(url.searchParams.has("after"),false);
   assert.match(detailUrl({...choice, q:"demo"},"test"),/^\/tr\/products\/test\?.*currency=TRY/);
+});
+
+test("A drawing opens only the exact variant that the linked result page contains", async () => {
+  const drawing = { brand:"beyerdynamic", model:"DT 770 PRO", cards:["gtin-04010118474743","gtin-00000000000017"] };
+  const [card, region] = drawing.cards;
+  const signal = new AbortController().signal;
+  const variant = (id, model = "DT 770 PRO", brand = "beyerdynamic") => ({ variant:{ id, brand, model, form:"over-ear" } });
+  const others = [variant("gtin-04010118483660"), variant("gtin-04010118459047")];
+  const asked = [];
+  const reader = rows => ({ browse:async (...args) => { asked.push(args); return { data:rows }; } });
+  const find = (rows, item = drawing) => findCard(reader(rows), {...choice, after:"cursor", form:["in-ear"]}, item, signal);
+
+  const href = await find([...others, variant(card)]);
+  const url = new URL(href, "https://catalog.example");
+  assert.equal(url.pathname, "/tr/catalog");
+  assert.equal(url.hash, "#" + cardAnchor(card));
+  const opened = Object.fromEntries(url.searchParams);
+  assert.deepEqual(opened, { market:"TR", shipTo:"TR", currency:"TRY", q:"beyerdynamic DT 770 PRO" });
+  assert.deepEqual(asked, [[{ ...opened, lang:"tr" }, signal]]);
+
+  assert.ok((await find([...others, variant(region)])).endsWith("#" + cardAnchor(region)), "a regional barcode leads to its own card");
+  assert.equal(await find(others), null, "32 and 250 ohm are different products");
+  assert.equal(await find([]), null);
+  assert.equal(await find([variant(card, "DT 770 PRO X")]), null, "a wrong barcode must not open another model");
+  assert.equal(await find([variant(card, "DT 770 PRO", "Other")]), null);
+  assert.ok(await find([variant(card, "DT-770 Pro")]), "spacing and case do not change the model");
+  asked.length = 0;
+  assert.equal(await find([variant(card)], { ...drawing, cards:undefined }), null);
+  assert.equal(asked.length, 0, "an unidentified drawing sends no request");
+  await assert.rejects(findCard({ browse:async () => { throw new Error("offline"); } }, choice, drawing, signal), /offline/);
 });
 
 test("Catalog bookmarks isolate collection failures and fetch no other member data", async () => {

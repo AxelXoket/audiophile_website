@@ -40,12 +40,14 @@ public sealed partial class CatalogTests
     }
 
     private static async Task<bool> Approve(NpgsqlConnection rights, Guid? item,char digest,
-        Guid? person=null,Guid? original=null)
+        Guid? person=null,Guid? original=null,string? english=null,string? turkish=null)
     {
         Assert.NotNull(item);
-        await using var cmd=new NpgsqlCommand("SELECT rights.review_opinion($1,$2,$3,$4)",rights);
+        await using var cmd=new NpgsqlCommand("SELECT rights.review_opinion($1,$2,$3,$4,$5,$6)",rights);
         foreach (var value in new object[] {item.Value,Document(digest),person ?? Guid.NewGuid(),original ?? Guid.NewGuid()})
             cmd.Parameters.AddWithValue(value);
+        foreach (var words in new[] {english,turkish})
+            cmd.Parameters.Add(new() { Value=(object?)words ?? DBNull.Value,NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text });
         return await cmd.ExecuteScalarAsync(Cancel) is true;
     }
 
@@ -113,7 +115,10 @@ public sealed partial class CatalogTests
             response.EnsureSuccessStatusCode();
             Assert.True(response.Headers.CacheControl!.NoStore);
             var json=await response.Content.ReadFromJsonAsync<JsonNode>(Cancel);
-            return json!["data"]!["reviews"]!.AsArray();
+            // The counts follow the same rights as the links.
+            var links=json!["data"]!["reviews"]!.AsArray();
+            Assert.Equal(links.Count,json["data"]!["opinions"]?.AsArray().Count ?? 0);
+            return links;
         }
         var id=await Opinion(writer,"panel",'a');
         Assert.NotNull(id);
@@ -201,6 +206,8 @@ public sealed partial class CatalogTests
         Assert.Null(await Opinion(writer,"board",'a',link:"https://board.invalid/posts/1?token=test"));
         Assert.Null(await Opinion(writer,"board",'a',link:"https://board.invalid/users/example/posts/123"));
         Assert.Null(await Opinion(writer,"board",'a',link:"https://board.invalid/reviews/profile"));
+        foreach (var path in new[] {"r/headphones/comments/1abc2d","user/reader/comments/1abc2d"})
+            Assert.Null(await Opinion(writer,"board",'a',link:"https://board.invalid/"+path));
         Assert.Null(await Opinion(writer,"board",'a',days:-1));
         Assert.Null(await Opinion(writer,"board",'a',days:365));
         Assert.Null(await Opinion(writer,"board",'a',revision:2));
@@ -314,6 +321,131 @@ public sealed partial class CatalogTests
         await Execute(admin,$"UPDATE rights.source SET allowed={(int)OpinionUse} WHERE source='panel'");
         Assert.Equal(0,await Scalar(admin,Groups("openrouter")));
         await Denied("42501",()=>Scalar(writer,Groups("local")));
+    }
+
+    [Fact]
+    public async Task RedditPostsNeedTheirOwnHostAndAddressForm()
+    {
+        var db=await WithEvidence();
+        await using var rights=await fixture.Connect(db,"test_rights");
+        await using var writer=await fixture.Connect(db,"test_projection");
+        await using var admin=await fixture.Connect(db);
+        await ChangeGrantAsync(rights,"reddit",new(1,OpinionUse,Now.AddDays(1)),Cancel);
+        await Permit(rights,"reddit","community",flags:OpinionUse,root:"reddit",host:"www.reddit.com");
+        Task<Guid?> Post(string path,char digest='a') => Opinion(writer,"reddit",digest,link:"https://www.reddit.com/"+path);
+        foreach (var path in new[] {"user/reader/comments/1abc2d","u/reader","r/headphones","r/headphones/comments/",
+            "r/headphones/comments/1abc2d/title","r/headphones/comments/1abc2d?share=1","r/head-phones/comments/1abc2d",
+            "r/headphones/comments/1ABC2D","r/u_reader/comments/1abc2d","threads/123","posts/1"}) Assert.Null(await Post(path));
+        Assert.Null(await Opinion(writer,"reddit",'a',link:"https://old.reddit.com/r/headphones/comments/1abc2d"));
+        Assert.NotNull(await Post("r/headphones/comments/1abc2d"));
+        Assert.Equal(1L,await Scalar(admin,"SELECT count(*) FROM projection.opinion"));
+    }
+
+    [Fact]
+    public async Task TwoForumsNameAPostInTheirOwnFormAndReadersGetTheAddressWhole()
+    {
+        var db=await WithEvidence();
+        await using var rights=await fixture.Connect(db,"test_rights");
+        await using var writer=await fixture.Connect(db,"test_projection");
+        await using var admin=await fixture.Connect(db);
+        foreach (var (name,host) in new[] {("listeners","forum.headphones.com"),("bench","www.audiosciencereview.com"),("other","board.invalid"),
+            ("near","sub.forum.headphones.com"),("bare","audiosciencereview.com")})
+        {
+            await ChangeGrantAsync(rights,name,new(1,OpinionUse,Now.AddDays(1)),Cancel);
+            await Permit(rights,name,"community",flags:OpinionUse,root:name,host:host);
+        }
+        Task<Guid?> Post(string name,string link,char digest) => Opinion(writer,name,digest,link:"https://"+link);
+        // The short forms belong to their two hosts. A profile, a thread, a missing slash or a longer query is refused.
+        foreach (var (name,link) in new[] {("listeners","forum.headphones.com/p/0"),("listeners","forum.headphones.com/p/35081/2"),
+            ("listeners","forum.headphones.com/u/reader"),("listeners","forum.headphones.com/p/35081?u=reader"),
+            ("bench","www.audiosciencereview.com/forum/index.php?posts/340550"),("bench","www.audiosciencereview.com/forum/index.php?members/340550/"),
+            ("bench","www.audiosciencereview.com/forum/index.php?threads/340550/"),("bench","www.audiosciencereview.com/forum/index.php?posts/340550/&page=2"),
+            ("other","board.invalid/p/35081"),("other","board.invalid/forum/index.php?posts/340550/"),
+            // Neither forum may use the form of the other, and a host that only resembles one may use neither.
+            ("listeners","forum.headphones.com/forum/index.php?posts/340550/"),("bench","www.audiosciencereview.com/p/35081"),
+            ("near","sub.forum.headphones.com/p/35081"),("bare","audiosciencereview.com/forum/index.php?posts/340550/")}) Assert.Null(await Post(name,link,'a'));
+        // The hosts that were refused above may record an opinion in the general form, so the refusals came from the address.
+        foreach (var (name,link,digest) in new[] {("other","board.invalid/posts/12",'c'),("near","sub.forum.headphones.com/posts/12",'d'),("bare","audiosciencereview.com/posts/12",'e')})
+            Assert.NotNull(await Post(name,link,digest));
+        const string listener="https://forum.headphones.com/p/35081",bench="https://www.audiosciencereview.com/forum/index.php?posts/340550/";
+        Assert.True(await Approve(rights,await Post("listeners",listener[8..],'a'),'a'));
+        Assert.True(await Approve(rights,await Post("bench",bench[8..],'b'),'b'));
+        Assert.Equal(5L,await Scalar(admin,"SELECT count(*) FROM projection.opinion"));
+
+        await using var reader=NpgsqlDataSource.Create(fixture.Connection(db,"test_reader"));
+        await using var app=DemoServer.Create(0,TimeProvider.System,database:reader);
+        await app.StartAsync(Cancel);
+        using var client=LoopbackClient.Create(new Uri(app.Urls.Single()));
+        using var response=await client.GetAsync($"products/{Unit.Id}?lang=en&market=DE&currency=EUR&shipTo=FR",Cancel);
+        response.EnsureSuccessStatusCode();
+        var links=(await response.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!["opinions"]!.AsArray()
+            .SelectMany(group=>group!["references"]!.AsArray()).Select(item=>(string?)item!["url"]).Order(StringComparer.Ordinal);
+        Assert.Equal(new[]{listener,bench}.Order(StringComparer.Ordinal),links);
+    }
+
+    [Fact]
+    public async Task PublicGroupsCountDistinctOpinionsAndCarryApprovedWords()
+    {
+        var db=await WithOpinions();
+        await using var writer=await fixture.Connect(db,"test_projection");
+        await using var rights=await fixture.Connect(db,"test_rights");
+        await using var admin=await fixture.Connect(db);
+        await using var reader=NpgsqlDataSource.Create(fixture.Connection(db,"test_reader"));
+        await using var app=DemoServer.Create(0,TimeProvider.System,database:reader);
+        await app.StartAsync(Cancel);
+        using var client=LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<JsonNode> Read(string path)
+        {
+            using var response=await client.GetAsync(path+"&market=DE&currency=EUR&shipTo=FR",Cancel);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!;
+        }
+        Assert.Null((await Read($"products/{Unit.Id}?lang=en"))["opinions"]);
+
+        const string english="Light clamp, warm pads after an hour.",turkish="Hafif baskı, bir saat sonra pedler ısınıyor.";
+        var comfort=await Opinion(writer,"panel",'a');
+        var bass=await Opinion(writer,"panel",'a',"negative",topic:"bass");
+        // Both languages, no control characters and at most 256 characters.
+        foreach (var (en,tr) in new (string?,string?)[] {(english,null),(null,turkish),(new('x',257),turkish),(" ",turkish),("\u00a0",turkish),(english,"..."),("a\nb",turkish)})
+            await Denied("23514",()=>Approve(rights,comfort,'a',english:en,turkish:tr));
+        Assert.True(await Approve(rights,comfort,'a',english:english,turkish:turkish));
+        // The other topic of the same document takes the same words. Other words are refused.
+        Assert.False(await Approve(rights,bass,'a',english:"Something else",turkish:turkish));
+        Assert.False(await Approve(rights,bass,'a'));
+        Assert.True(await Approve(rights,bass,'a',english:english,turkish:turkish));
+        await Denied("42501",()=>Execute(rights,"UPDATE projection.opinion SET summary_en='Changed later'"));
+        // A copy by the same person does not count. A mixed voice does.
+        var person=Guid.NewGuid();
+        Assert.True(await Approve(rights,await Opinion(writer,"board",'b',days:2),'b',person));
+        Assert.True(await Approve(rights,await Opinion(writer,"forum",'c',days:3),'c',person));
+        Assert.True(await Approve(rights,await Opinion(writer,"journal",'d',"mixed"),'d',english:new string('é',255)+"a",turkish:new string('ş',255)+"a"));
+
+        var product=await Read($"products/{Unit.Id}?lang=en");
+        var groups=product["opinions"]!.AsArray();
+        Assert.Equal(["community/bass/office:0/0/1","community/comfort/office:2/0/0","expert/comfort/office:0/1/0"],
+            groups.Select(g=>$"{g!["category"]}/{g["topic"]}/{g["setting"]}:{g["positive"]}/{g["mixed"]}/{g["negative"]}"));
+        Assert.Equal(new[]{"category","mixed","negative","positive","references","revision","setting","topic","variantId"},
+            groups[0]!.AsObject().Select(p=>p.Key).Order(StringComparer.Ordinal));
+        var documents=groups[1]!["references"]!.AsArray();
+        Assert.Equal(["panel","board"],documents.Select(d=>(string?)d!["source"]));
+        Assert.Equal(english,(string?)documents[0]!["summary"]);
+        Assert.Equal(new[]{"expiresAt","license","observedAt","source","url"},documents[1]!.AsObject().Select(p=>p.Key).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(person.ToString(),product.ToJsonString());
+        Assert.DoesNotContain(turkish,product.ToJsonString());
+        Assert.Equal(turkish,(string?)(await Read($"products/{Unit.Id}?lang=tr"))["opinions"]![0]!["references"]![0]!["summary"]);
+        Assert.Null((await Read("products?lang=en")).AsArray().Single(p=>(string?)p!["variant"]!["id"]==Unit.Id)!["opinions"]);
+
+        // The words leave with the records of their document.
+        foreach (var record in new[] {comfort,bass})
+            Assert.Equal(true,await Scalar(rights,$"SELECT rights.remove_opinion('{record}','{Document('a')}')"));
+        var after=await Read($"products/{Unit.Id}?lang=en");
+        Assert.DoesNotContain(english,after.ToJsonString());
+        Assert.Equal(["community/comfort:1","expert/comfort:0"],
+            after["opinions"]!.AsArray().Select(g=>$"{g!["category"]}/{g["topic"]}:{g["positive"]}"));
+        await Permit(rights,"journal","expert",2,Usage.None);
+        Assert.DoesNotContain(new string('é',9),(await Read($"products/{Unit.Id}?lang=en")).ToJsonString());
+        Assert.Equal(0L,await Scalar(admin,"SELECT count(*) FROM projection.opinion WHERE summary_en='"+english+"'"));
+        await app.StopAsync(Cancel);
     }
 
     [Fact]

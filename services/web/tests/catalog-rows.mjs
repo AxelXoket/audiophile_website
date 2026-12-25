@@ -217,7 +217,9 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
           } else assert.equal(await next.count(),0);
         }
         const height=span(rows,"height"), frame=span(rows,"frame"), cardWidth=span(rows,"width");
-        if(height[1]-height[0]>1) failures.add("card height");
+        // The cards of one page share a height. A page without prices stays shorter instead of holding empty room.
+        const [low,high]=span(rows.slice(0,limit),"height");
+        if(high-low>1) failures.add("card height");
         if(frame[1]-frame[0]>1 || frame[0]<50) failures.add("artwork height");
         if(cardWidth[1]-cardWidth[0]>1) failures.add("card width");
         console.log(JSON.stringify({lang,width,viewportHeight,theme,list,reversed,restricted,height,frame,cardWidth,
@@ -289,7 +291,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
     denied=false;
     await page.clock.fastForward(15100);
     const recovered=await cardHeight();
-    if([last,resumed,recovered].some(h=>Math.abs(h-tall)>1)) failures.add("renewal");
+    if(last>=tall || [resumed,recovered].some(h=>Math.abs(h-last)>1)) failures.add("renewal");
     await page.getByRole("button",{name:"List",exact:true}).click();
     await page.locator("ul[data-list=true]").waitFor();
     const compact=await cardHeight();

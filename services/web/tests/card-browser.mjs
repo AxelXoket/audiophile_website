@@ -1,0 +1,1112 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { address, openSite, parallel } from "./local-site.mjs";
+
+// The opened catalog card scrolls inside its own size. Replies stay under the comment they answer.
+const capture = process.env.WEB_CAPTURE;
+const only = process.env.CARD_ONLY && new RegExp(process.env.CARD_ONLY);
+const headers = { "Cache-Control":"private, no-store", "X-Session-Scope":"F".repeat(64) };
+const seen = "2026-12-20T11:00:00Z", later = "2026-12-22T12:00:00Z";
+const describe = "A closed studio headphone with a firm low range and a light headband.";
+
+const proof = path => ({ variantId:"one", revision:"r1", source:"Fixture", license:"Test", url:"https://example.org/"+path,
+  observedAt:seen, expiresAt:later });
+const voice = path => ({ ...proof(path), variantId:undefined, revision:undefined, summary:path === "threads/12" ? "Light clamp, dull low end." : undefined });
+const story = ({ lang, market },body = describe) => ({
+  editorial:[{ ...proof("text"), observedAt:undefined, lang, kind:"description", body, digest:"a".repeat(64), reviewedAt:seen }],
+  reviews:[{ ...proof("threads/12"), category:"community" }, { ...proof("reviews/34"), category:"expert" }],
+  opinions:[["comfort","glasses",1,1,["threads/12","threads/56"]],["bass","unspecified",0,1,["threads/12"]]].map(([topic,setting,positive,negative,paths]) =>
+    ({ variantId:"one", revision:"r1", category:"community", topic, setting, positive, mixed:0, negative, references:paths.map(voice) })),
+  fields:["impedance","weight"].map((kind,i) => ({ value:{ kind, number:[80,270][i], unit:["ohm","g"][i], revision:"r1", label:null, curve:null },
+    proofs:[{ ...proof(kind), digest:"b".repeat(64), grantVersion:1 }] })),
+  reviewVideo:{ variantId:"one", revision:"r1", market, videoId:"abcdefghijk", channel:"Review desk", lang:"en",
+    publishedAt:"2026-12-01T12:00:00Z", checkedAt:seen, expiresAt:later, method:"listening", disclosure:"independent" }
+});
+
+// A maker link is the last stop of the front, a few pixels above its lower edge.
+const sources = [{ variantId:"one", source:"Reference", manufacturer:true, url:"https://identity.example/0", checkedAt:seen, expiresAt:later }];
+const uuid = n => "019f2868-2100-7001-9000-" + n.toString(16).padStart(12,"0");
+/** The same rules as accounts.comment_action: newest first, 25 per page, one like per member, a deleted comment stays empty while it has replies. */
+function conversation(rows = []) {
+  const list = rows.map(([name,parent = null],i) => ({ n:i+1, id:uuid(i+1), text:"Note "+(i+1)+" by "+name, name, parent:parent && uuid(parent), likes:new Set() }));
+  const calls = [];
+  const state = { list, calls, refuse:undefined, vanish:undefined, lost:false, hold:undefined, wait:undefined, ahead:0, version:1, myName:"Reader Me", down:false,
+    remove(id) {
+      const row = list.find(item => item.id === id);
+      if (list.some(item => item.parent === id)) return Object.assign(row,{ text:null, name:null, likes:new Set() });
+      list.splice(list.indexOf(row),1);
+      const above = list.find(item => item.id === row.parent);
+      if (above?.text === null) state.remove(above.id);
+    } };
+  state.answer = async (request,url) => {
+    const match = url.pathname.match(/^\/api\/v1\/(member-)?comments\/one(?:\/([\w-]+)(\/like|\/report)?)?$/);
+    if (!match) return url.pathname.endsWith("comments/two") ? { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } } : undefined;
+    const [, member, id, action] = match, method = request.method();
+    const parent = url.searchParams.get("parent"), after = url.searchParams.get("after");
+    calls.push({ method, member:!!member, id, action, parent, after, body:method === "POST" ? request.postDataJSON() : undefined });
+    const status = code => ({ status:code, headers, body:"" });
+    if (method === "GET") {
+      if (state.down) return status(503);
+      if (state.out && member) return status(401);
+      if (after && state.vanish) { state.vanish = undefined; state.remove(after); }
+      if (parent && !list.some(row => row.id === parent)) return status(404);
+      if (after && !list.some(row => row.id === after)) return status(409);
+      const found = list.filter(row => row.parent === parent && (!after || row.id < after)).sort((a,b) => a.id < b.id ? 1 : -1);
+      const items = found.slice(0,25).map(row => ({ id:row.id, parent:row.parent, text:row.text, createdAt:"2026-12-20T01:01:01Z",
+        likes:row.likes.size, replies:list.filter(other => other.parent === row.id).length,
+        ...(member ? { name:row.name, mine:row.name === state.myName, liked:row.likes.has("me") } : {}) }));
+      return { headers, json:{ items, next:found.length > 25 ? items.at(-1).id : null, ...(member ? { myName:state.myName, remainingMs:55000 } : {}) } };
+    }
+    if (state.refuse) return status(state.refuse);
+    if (method === "POST") {
+      const body = request.postDataJSON();
+      await state.hold;
+      if (body.parent && !list.some(row => row.id === body.parent && row.text !== null)) return status(404);
+      const n = Math.max(0,...list.map(row => row.n)) + 1;
+      state.myName ??= body.name;
+      list.push({ n, id:uuid(n), text:body.text, name:state.myName, parent:body.parent ?? null, likes:new Set() });
+      return state.lost ? status(503) : { status:201, headers, json:{ id:uuid(n) } };
+    }
+    const row = list.find(item => item.id === id);
+    if (!row || row.text === null) return status(404);
+    if (action === "/like") row.likes[method === "PUT" ? "add" : "delete"]("me"); else if (method === "DELETE") state.remove(id);
+    return status(204);
+  };
+  return state;
+}
+
+const site = await openSite();
+const item = (id,model,more) => ({ variant:{ id, brand:"Studio", model, form:"over-ear" }, formLabel:"Over-ear", lowestTotal:null, ...more });
+async function visit(path,{ role = "free", talk = conversation(), clock = false, ...options } = {}) {
+  const context = await site.context(role,{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },async (request,url) => {
+    // A white picture is the hardest background for an outline.
+    if (url.pathname.startsWith("/media/products/one/")) return { contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>' };
+    const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency"].includes(key)));
+    const send = data => ({ headers, json:{ context, synthetic:true, asOf:"2026-12-20T12:00:00Z", displayUntil:"2026-12-20T12:01:00Z",
+      rightsVersion:1, publicationVersion:talk.version, data } });
+    if (url.pathname === "/api/v1/products/one") {
+      await talk.wait;
+      const answer = send(item("one","Reference 01",story(context,talk.words)));
+      if (talk.early) delete answer.json.data.opinions;
+      answer.json.publicationVersion += talk.ahead;
+      return talk.missing ? { status:404, headers, body:"" } : talk.gone ? { status:503, headers, body:"" } : answer;
+    }
+    if (talk.unlisted && url.pathname === "/api/v1/products") return { status:503, headers, body:"" };
+    // A later publication replaces the list, the filters and the product together.
+    if (talk.version > 1 && url.pathname === "/api/v1/filters") return send({ brands:["Studio"], forms:["over-ear"] });
+    if (talk.version > 1 && /^\/api\/v1\/(products|search)$/.test(url.pathname)) return send([item("one","Reference 01",{photo:talk.photo,identitySources:talk.sources}),item("two","Monitor 02")]);
+    return talk.answer(request,url);
+  });
+  const page = await context.newPage();
+  if (clock) await page.clock.install();
+  await page.goto(address(path));
+  return { page, talk };
+}
+const note = (page,n) => page.locator("#comment-" + uuid(n));
+const press = (place,name) => place.locator(":scope > div > button").filter({hasText:name}).click();
+const text = place => place.locator(":scope > p").first();
+const settle = page => page.waitForTimeout(350);
+async function talkPage(rows,options) {
+  const opened = await visit("/en/products/one",{ talk:conversation(rows), ...options });
+  await opened.page.locator("section[aria-label='Product comments'] article").first().waitFor();
+  return opened;
+}
+/** Let the page live through one refresh without waiting for it. */
+async function refresh(page) { await page.clock.fastForward(15100); await settle(page); }
+const chain = [["Ada"],["Bo",1],["Cy",2],["Di",3],["Ed",4],["Flo",5]];
+
+/** Positions of every catalog card and the height of the document. */
+const sizes = page => page.evaluate(() => ({ height:document.documentElement.scrollHeight, wide:document.documentElement.scrollWidth-innerWidth,
+  cards:[...document.querySelectorAll("li[id^=card-]")].map(li => {
+    const { x, y, width, height } = li.firstElementChild.getBoundingClientRect();
+    return [x,y+scrollY,width,height].map(value => Math.round(value*10)/10);
+  }) }));
+// A white picture is the hardest background for an outline.
+const photo = { kind:"original", url:"/media/products/one/"+"c".repeat(64)+".jpg", width:640, height:480, original:{ width:640, height:480, sha256:"c".repeat(64) },
+  source:"https://camera.example/photo", credit:"Studio", license:"https://camera.example/license" };
+/** Read a strip of the screen as rows of colours. */
+const pixels = async (page,x,y,width,height) => page.evaluate(async png => {
+  const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64,"+png)).blob());
+  const ctx = new OffscreenCanvas(bitmap.width,bitmap.height).getContext("2d");
+  ctx.drawImage(bitmap,0,0);
+  return Array.from({length:bitmap.height},(_,row) => Array.from({length:bitmap.width},(_,i) => [...ctx.getImageData(i,row,1,1).data.slice(0,3)]));
+},(await page.screenshot({ clip:{ x, y, width, height } })).toString("base64"));
+const focusColour = theme => pixel => pixel.every((value,i) => Math.abs(value-(theme === "dark" ? [144,211,250] : [25,99,135])[i]) < 12);
+const first = page => page.locator("li[id=card-one]");
+const more = (page,name = "More Studio Reference 01") => page.getByRole("button",{ name, exact:true });
+const opened = (page,id = "one") => page.locator("#story-"+id+"[data-open]");
+async function openCard(page) {
+  await more(page).click();
+  const inside = opened(page);
+  await inside.getByText(describe).waitFor();
+  await inside.locator("section[aria-label='Product comments'] article").first().waitFor();
+  return inside;
+}
+async function swipe(page,at,by) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type,y) => cdp.send("Input.dispatchTouchEvent",{ type, touchPoints:y === undefined ? [] : [{ x:at.x, y }] });
+  await send("touchStart",at.y);
+  for (let i = 1; i <= 8; i++) { await send("touchMove",at.y-by*i/8); await page.waitForTimeout(16); }
+  await send("touchEnd");
+  await settle(page);
+}
+/** The centre of the part that is on screen, above the buttons of the card. */
+const middle = place => place.evaluate(el => {
+  const r = el.getBoundingClientRect(), top = Math.max(r.top,0), bottom = Math.min(r.bottom-60,innerHeight);
+  return { x:r.x+r.width/2, y:(top+bottom)/2 };
+});
+
+/**
+ * Keep moving at the end of the story until the page follows. The browser gives a whole gesture to the
+ * first area that can still move, so a leftover fraction of a pixel may cost one gesture. Three is the limit.
+ */
+async function follow(page,move) {
+  const held = await page.evaluate(() => scrollY);
+  for (let i = 0; i < 3; i++) {
+    await move();
+    await page.waitForTimeout(700);
+    if (await page.evaluate(() => scrollY) > held) return;
+  }
+  assert.fail("the page stays held at the end of the story");
+}
+
+const scenarios = {
+  async "card keeps every outer size and holds the whole story in order"() {
+    for (const [width,height] of [[1280,800],[768,1024],[390,844],[320,568]]) {
+      const { page } = await visit("/en/catalog",{ viewport:{width,height}, talk:conversation(chain) });
+      await more(page).waitFor();
+      const before = await sizes(page);
+      const button = await more(page).boundingBox();
+      assert.ok(button.width >= 44 && button.height >= 44,"button size at "+width);
+      // The tallest front decides the height. No card keeps empty room above its buttons on top of that.
+      const spare = await page.locator("li[id^=card-] article").evaluateAll(cards => cards.map(card =>
+        card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p)")].map(el => el.getBoundingClientRect().bottom))));
+      assert.ok(Math.min(...spare) <= 20,"room above the buttons at "+width+" "+spare);
+      const inside = await openCard(page);
+      assert.deepEqual(await sizes(page),before,"outer size at "+width);
+      assert.ok(before.wide <= 0);
+      const read = await inside.evaluate((el,body) => {
+        const top = node => node.getBoundingClientRect().top;
+        const find = value => [...el.querySelectorAll("p,h2,h3")].find(node => node.textContent.includes(value));
+        return { start:top(el.lastElementChild), order:[el.querySelector("[data-artwork]"),el.querySelector("dl"),find(body),find("Listener opinions"),find("Video review"),find("Comments")].map(top),
+          room:el.scrollHeight-el.clientHeight, wide:el.scrollWidth-el.clientWidth, focus:el.lastElementChild === document.activeElement,
+          frames:document.querySelectorAll("iframe").length, box:el.getBoundingClientRect().toJSON(), card:el.parentElement.getBoundingClientRect().toJSON() };
+      },describe);
+      assert.deepEqual(read.order,read.order.toSorted((a,b) => a-b),"content order");
+      assert.ok(Math.abs(read.start-read.box.top) <= 1,"the story opens at its first line "+read.start);
+      assert.equal(new Set(read.order).size,6);
+      assert.ok(read.room > 300 && read.wide <= 0,"inner scroll at "+width+" "+JSON.stringify(read));
+      assert.ok(read.focus && read.frames === 0);
+      assert.ok(read.box.top >= read.card.top-1 && read.box.bottom <= read.card.bottom-40,"the buttons stay visible");
+      assert.equal(await first(page).locator("article").first().evaluate(card => [...card.children].filter(el => el.checkVisibility({checkVisibilityCSS:true})).length),2,"the inside and the buttons");
+      if (capture) await page.screenshot({path:join(capture,"card-"+width+".png")});
+      const box = await inside.boundingBox();
+      await note(page,1).scrollIntoViewIfNeeded();
+      await press(note(page,1),"Reply");
+      const field = note(page,1).getByLabel("Reply",{exact:true});
+      const area = await field.boundingBox();
+      assert.ok(area.width >= 0.6*box.width && area.x >= box.x && area.x+area.width <= box.x+box.width,"reply field at "+width);
+      await page.keyboard.type("1/2 inch");
+      assert.equal(await field.inputValue(),"1/2 inch","the search shortcut stays out of a text field");
+      for (let n = 1; n < 6; n++) { await press(note(page,n),"Show replies"); await note(page,n+1).waitFor(); }
+      const line = await note(page,6).evaluate(el => [el.getBoundingClientRect().width,el.closest("[id^=story-]").clientWidth,el.closest("[id^=story-]").scrollWidth]);
+      assert.ok(line[0] >= 0.6*line[1] && line[2] <= line[1],"the deepest reply in a card at "+width+" "+line);
+      if (capture) await page.screenshot({path:join(capture,"card-"+width+"-reply.png")});
+      assert.deepEqual(await sizes(page),before);
+      await page.context().close();
+    }
+  },
+  async "opinions show counts by topic and every document once"() {
+    for (const [path,lines,label] of [["/en/products/one",["Comfort with glasses · 1 positive, 1 negative · community","Bass · 1 negative · community"],"Listener opinions"],
+      ["/tr/products/one",["Konfor gözlükle · 1 olumlu, 1 olumsuz · topluluk","Bas · 1 olumsuz · topluluk"],"Dinleyici görüşleri"]]) {
+      const { page } = await visit(path);
+      const part = page.locator("section[aria-label='"+label+"']");
+      await part.waitFor();
+      assert.deepEqual((await part.locator("li").allTextContents()).map(line => line.replace(/\s+/g," ").trim()),lines);
+      assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34","threads/56"].map(name => "https://example.org/"+name));
+      assert.equal(await part.getByText("Light clamp, dull low end.").count(),1);
+      if (capture) await part.screenshot({path:join(capture,"opinions-"+path.slice(1,3)+".png")});
+      await page.context().close();
+    }
+    // An earlier server sends the links alone.
+    const { page } = await visit("/en/products/one",{ talk:Object.assign(conversation(),{ early:true }) });
+    const part = page.locator("section[aria-label='Listener opinions']");
+    await part.waitFor();
+    assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34"].map(name => "https://example.org/"+name));
+    assert.equal(await part.locator("li").count(),0);
+    await page.context().close();
+  },
+  async "a photo never hides the keyboard outline"() {
+    for (const theme of ["light","dark"]) {
+      const talk = conversation();
+      Object.assign(talk,{ photo, version:2 });
+      const { page } = await visit("/en/catalog",{ talk, theme });
+      await first(page).locator("figcaption").waitFor();
+      await page.keyboard.press("Tab");
+      const strip = (...at) => pixels(page,...at), near = focusColour(theme);
+      const preview = page.getByRole("button",{name:"Quick view Reference 01"});
+      await preview.scrollIntoViewIfNeeded();
+      await preview.focus();
+      const box = await preview.boundingBox(), middle = Math.round(box.x+box.width/2)-20;
+      for (const edge of [box.y,box.y+box.height-6]) {
+        const rows = await strip(middle,Math.round(edge),40,6);
+        assert.equal(rows.filter(row => row.every(near)).length,2,"both lines of the outline at "+edge+" in "+theme);
+      }
+      const save = first(page).getByRole("button",{name:/Save to collection$/});
+      await save.focus();
+      await settle(page);
+      const at = await save.boundingBox(), column = (await strip(Math.round(at.x+at.width/2),Math.round(at.y+at.height),1,10)).map(row => row[0]);
+      const light = ([r,g,b]) => [r,g,b].map(v => v/255).map(v => v <= 0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4).reduce((sum,v,i) => sum+v*[0.2126,0.7152,0.0722][i],0);
+      const contrast = (a,b) => { const [high,low] = [light(a),light(b)].sort((x,y) => y-x); return (high+0.05)/(low+0.05); };
+      const ring = column.findIndex(near), end = column.findLastIndex(near);
+      assert.ok(ring > 0 && end < 9,"outline below the save button "+JSON.stringify(column));
+      assert.ok(contrast(column[ring],column[ring-1]) >= 3 && contrast(column[end],column[end+1]) >= 3,"contrast in "+theme+" "+JSON.stringify(column));
+      await page.context().close();
+    }
+  },
+  async "a wheel scrolls the inside of a card without a button and then the page"() {
+    const { page, talk } = await visit("/en/catalog",{ viewport:{width:1280,height:520}, hasTouch:false, talk:conversation(chain) });
+    const products = [];
+    page.on("request",request => { if (request.url().includes("/api/v1/products/one")) products.push(request.url()); });
+    await more(page).waitFor();
+    const top = () => page.evaluate(() => scrollY), depth = () => page.locator("#story-one").evaluate(el => el.scrollTop);
+    const { x, y } = await first(page).boundingBox();
+    // The pointer rests above the cards. They glide under it and must not catch the wheel.
+    await page.mouse.move(x+60,Math.max(80,y-20));
+    for (const goal of [120,240]) {
+      await page.mouse.wheel(0,120);
+      await page.waitForTimeout(700);
+      assert.equal(await top(),goal,"the page keeps moving over a resting pointer");
+    }
+    assert.ok(await page.evaluate(([x,y]) => !!document.elementFromPoint(x,y)?.closest("#story-one"),[x+60,Math.max(80,y-20)]),"the card is under the pointer");
+    assert.equal(await depth(),0);
+    assert.deepEqual([products.length,talk.calls.length],[0,0],"nothing is read before the first scroll");
+    const point = await middle(first(page));
+    await page.mouse.move(point.x,point.y);
+    await settle(page);
+    await page.mouse.wheel(0,200);
+    const inside = opened(page);
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    assert.equal(await depth(),200);
+    assert.equal(await top(),240,"the page waits while the card moves");
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"body","a wheel leaves the keyboard alone");
+    await page.mouse.wheel(0,150);
+    await settle(page);
+    assert.equal(await depth(),350);
+    // The name of the story sticks to the top. Its button needs no room above it, however the focus arrives.
+    await page.mouse.wheel(0,150);
+    await settle(page);
+    assert.equal(await depth(),500);
+    await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).focus();
+    await settle(page);
+    assert.equal(await depth(),500,"a focused button of the sticky name leaves the card in place");
+    // A reader inside this card returns to its button when a wheel opens the next card.
+    const next = await middle(page.locator("li[id=card-two]"));
+    await page.mouse.move(next.x,next.y);
+    await settle(page);
+    await page.mouse.wheel(0,120);
+    await opened(page,"two").waitFor();
+    assert.ok(await more(page).evaluate(el => el === document.activeElement),"the keyboard returns to the button of the first card");
+    await page.mouse.move(point.x,point.y);
+    await settle(page);
+    await page.mouse.wheel(0,200);
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    await inside.evaluate(el => el.scrollTo(0,el.scrollHeight));
+    await settle(page);
+    const end = await middle(first(page));
+    await page.mouse.move(end.x,end.y);
+    await follow(page,() => page.mouse.wheel(0,40));
+    await inside.evaluate(el => el.scrollTo(0,0));
+    await inside.waitFor({state:"detached"});
+    assert.equal(await page.locator("#story-one section").count(),0,"the front stands alone again");
+  },
+  async "a card that arrives under a pointer lets the page move on"() {
+    const { page } = await visit("/en/catalog",{ viewport:{width:1280,height:520}, hasTouch:false });
+    await more(page).scrollIntoViewIfNeeded();
+    await settle(page);
+    // The pointer moves over the buttons. The next card then glides under it.
+    const box = await more(page).boundingBox();
+    await page.mouse.move(box.x+20,box.y+10);
+    await page.mouse.move(box.x+box.width+10,box.y+box.height/2);
+    for (let i = 0; i < 4; i++) {
+      const held = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0,60);
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => scrollY),held+60,"step "+i);
+    }
+    const at = [box.x+box.width+10,box.y+box.height/2];
+    assert.ok(await page.evaluate(([x,y]) => !!document.elementFromPoint(x,y)?.closest("[id^=story-]"),at),"the next card is under the pointer");
+    assert.equal(await page.locator("[id^=story-][data-open]").count(),0);
+  },
+  async "a finger scrolls the page over a closed card and past the end of an open one"() {
+    const { page } = await visit("/en/catalog",{ viewport:{width:390,height:600}, isMobile:true, talk:conversation(chain) });
+    await more(page).waitFor();
+    const top = () => page.evaluate(() => scrollY);
+    await first(page).scrollIntoViewIfNeeded();
+    const start = await top();
+    await swipe(page,await middle(first(page)),90);
+    const moved = await top();
+    assert.ok(moved > start+40,"page scroll over a closed card");
+    const inside = await openCard(page);
+    const held = await top();
+    await swipe(page,await middle(inside),120);
+    assert.ok(await inside.evaluate(el => el.scrollTop) > 40);
+    assert.equal(await top(),held);
+    // Read to the end with the finger. The next swipe must then belong to the page.
+    await inside.evaluate(el => el.scrollTo(0,el.scrollHeight-el.clientHeight-60));
+    await settle(page);
+    const point = await middle(inside);
+    await swipe(page,point,120);
+    const end = await inside.evaluate(el => [el.scrollTop,el.scrollHeight-el.clientHeight]);
+    assert.ok(end[1]-end[0] <= 1,"end of the story "+end);
+    await follow(page,() => swipe(page,point,90));
+  },
+  async "keyboard opens, scrolls, closes and widens one card at a time"() {
+    const { page } = await visit("/en/catalog",{ talk:conversation(chain) });
+    const button = more(page);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const inside = opened(page);
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    const before = await inside.evaluate(el => el.scrollTop);
+    await page.keyboard.press("PageDown");
+    await settle(page);
+    assert.ok(await inside.evaluate(el => el.scrollTop) > before + 50,"the keyboard scrolls the story");
+    await page.keyboard.press("Escape");
+    assert.equal(await inside.count(),0);
+    assert.ok(await button.evaluate(el => el === document.activeElement && el.getAttribute("aria-expanded") === "false"));
+    await button.click();
+    await inside.waitFor();
+    await more(page,"More Studio Monitor 02").click();
+    await opened(page,"two").waitFor();
+    assert.equal(await inside.count(),0,"one open card");
+    await button.click();
+    await inside.getByText(describe).waitFor();
+    await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(describe).waitFor();
+    await dialog.locator("section[aria-label='Product comments'] article").first().waitFor();
+    assert.equal(await page.locator("#comment-" + uuid(1)).count(),1,"the conversation is drawn once");
+    await page.keyboard.press("Escape");
+    assert.equal(await dialog.count(),0);
+    assert.ok(await button.evaluate(el => el === document.activeElement));
+    await button.click();
+    await inside.waitFor();
+    await page.getByRole("button",{name:"List",exact:true}).click();
+    await page.getByRole("button",{name:"Grid",exact:true}).click();
+    assert.equal(await inside.count(),0,"a layout change closes the card");
+  },
+  async "the keyboard sees the open card and goes on into its story"() {
+    for (const [width,theme] of [[1280,"light"],[390,"dark"],[320,"light"]]) {
+      const talk = conversation(chain);
+      Object.assign(talk,{ photo, version:2, sources });
+      const { page } = await visit("/en/catalog",{ viewport:{width,height:800}, theme, talk });
+      const near = focusColour(theme), inside = opened(page), button = more(page), story = inside.getByRole("region",{name:"Studio Reference 01",exact:true});
+      // The story starts at a fraction of a pixel, so one pixel of difference is the same place.
+      const top = () => inside.evaluate(el => el.scrollTop), same = async depth => Math.abs(await top()-depth) <= 1;
+      // Count the two lines of an outline across one side of a box. The strip reaches six pixels to both sides of the edge.
+      const lines = async (box,side) => {
+        const upright = side === "left" || side === "right", edge = Math.round(side === "left" ? box.x : side === "right" ? box.x+box.width : side === "top" ? box.y : box.y+box.height);
+        const along = Math.round(upright ? box.y+box.height/2 : box.x+box.width/2)-5;
+        const rows = await (upright ? pixels(page,edge-6,along,12,10) : pixels(page,along,edge-6,10,12));
+        return (upright ? rows[0].map((_,i) => rows.map(row => row[i])) : rows).filter(line => line.every(near)).length;
+      };
+      const whole = async (place,name) => {
+        const box = await place.boundingBox();
+        for (const side of ["top","right","bottom","left"]) assert.equal(await lines(box,side),2,side+" line of "+name+" at "+width);
+      };
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await inside.getByText(describe).waitFor();
+      // The whole card stands on the screen, so every side can be read.
+      await first(page).evaluate(el => el.scrollIntoView({block:"center"}));
+      await settle(page);
+      await whole(inside,"the card outline");
+      assert.ok(await story.evaluate(el => el === document.activeElement),"the keyboard waits at the named story");
+      const box = await inside.boundingBox();
+      assert.ok(await page.evaluate(([x,y]) => !!document.elementFromPoint(x,y)?.closest("[id^=story-]"),[box.x+box.width/2,box.y+box.height/2]),"a pointer reaches the story through the outline");
+      const depth = await top();
+      assert.ok(depth > 50);
+      await page.keyboard.press("Tab");
+      const wide = inside.getByRole("button",{name:"Open wide Studio Reference 01"});
+      assert.ok(await wide.evaluate(el => el === document.activeElement),"the story is the next stop at "+width);
+      await settle(page);
+      assert.ok(await same(depth),"the card stays at its story at "+width+", "+await top()+" for "+depth);
+      await whole(wide,"the wide button outline");
+      // Backwards the keyboard reaches the bookmark on the front, with no stop on the box. Forwards the story starts at its top again.
+      await page.keyboard.press("Shift+Tab");
+      await settle(page);
+      assert.ok(await first(page).getByRole("button",{name:/Save to collection$/}).evaluate(el => el === document.activeElement),"the bookmark comes before the story at "+width);
+      assert.equal(await inside.evaluate(el => el.scrollTop),0,"the front shows its bookmark");
+      await page.keyboard.press("Tab");
+      await settle(page);
+      assert.ok(await wide.evaluate(el => el === document.activeElement));
+      assert.ok(await same(depth),"the story starts at its top again at "+width+", "+await top()+" for "+depth);
+      // A link that lies under the sticky name comes out below it.
+      const link = story.getByRole("link").first(), name = story.locator(":scope > div").first();
+      await link.evaluate(el => { const box = el.closest("[id^=story-]"); box.scrollTop += el.getBoundingClientRect().top-box.getBoundingClientRect().top-10; });
+      await settle(page);
+      const edge = async place => (await place.boundingBox());
+      assert.ok((await edge(link)).y < (await edge(name)).y+(await edge(name)).height,"the link starts under the name");
+      await link.focus();
+      await settle(page);
+      assert.ok((await edge(link)).y >= (await edge(name)).y+(await edge(name)).height,"a focused link stands below the name at "+width);
+      // From the end of the story back to that link: the browser centres it, and the card still shows the story alone.
+      await story.getByRole("link").last().focus();
+      await inside.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await settle(page);
+      assert.ok((await edge(link)).y < (await edge(name)).y,"the link lies above the card before the keyboard returns to it");
+      await link.focus();
+      await settle(page);
+      assert.ok(await top() >= depth-1,"no part of the front shows above the story at "+width+", "+await top()+" for "+depth);
+      assert.ok((await edge(link)).y >= (await edge(name)).y+(await edge(name)).height,"the link still stands below the name at "+width);
+      // From the story straight to the last link of the front: the front shows whole, not its lower part over the story.
+      const maker = inside.locator(":scope > :not([role=region]) a").last();
+      assert.equal(await maker.textContent(),"Reference");
+      await maker.focus();
+      await settle(page);
+      assert.equal(await top(),0,"the front shows whole at "+width);
+      await wide.focus();
+      await settle(page);
+      assert.ok(await same(depth),"and the story starts at its top after it at "+width);
+      // A narrow card shows the whole name in the same strip.
+      assert.ok(await name.locator("strong").evaluate(el => el.scrollHeight <= el.clientHeight+1),"no part of the name is cut at "+width);
+      assert.ok((await edge(name)).height <= 46,"the strip keeps its height at "+width);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Enter");
+      await inside.getByText(describe).waitFor();
+      await settle(page);
+      // One page up shows the picture. The outline stays whole over it.
+      await page.keyboard.press("PageUp");
+      await settle(page);
+      assert.ok(await inside.evaluate(el => el.scrollTop > 0 && el.scrollTop < el.clientHeight/2),"part of the front shows at "+width);
+      await whole(inside,"the card outline over the front");
+      assert.equal(await lines(await story.boundingBox(),"top"),0,"the story draws no second outline at "+width);
+      // Back at the front with nothing in use, the card closes and the button holds the keyboard.
+      await page.keyboard.press("Home");
+      await inside.waitFor({state:"detached"});
+      assert.ok(await button.evaluate(el => el === document.activeElement));
+      await page.context().close();
+    }
+  },
+  async "a card closed deep in its story leaves the page still and opens at the story again"() {
+    const { page } = await visit("/en/catalog",{ viewport:{width:1280,height:520}, talk:conversation(chain) });
+    const inside = opened(page), button = more(page), shut = page.getByRole("button",{name:"Close Studio Reference 01",exact:true});
+    const place = () => page.evaluate(() => [scrollY,Math.round(document.querySelector("#card-one [aria-controls]").getBoundingClientRect().top)]);
+    await button.focus();
+    for (const leave of [() => page.keyboard.press("Escape"),() => shut.click()]) {
+      await page.keyboard.press("Enter");
+      await inside.getByText(describe).waitFor();
+      await settle(page);
+      assert.ok(await inside.getByRole("region",{name:"Studio Reference 01",exact:true}).evaluate(el => el === document.activeElement),"the keyboard waits at the story");
+      assert.ok(await first(page).evaluate(el => el.getBoundingClientRect().top < 0),"the top of the card is above the screen");
+      const start = await inside.evaluate(el => el.scrollTop);
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+      await settle(page);
+      assert.ok(await inside.evaluate(el => el.scrollTop) > start + 50);
+      const before = await place();
+      await leave();
+      await inside.waitFor({state:"detached"});
+      await settle(page);
+      assert.deepEqual(await place(),before,"the page and the button stay where they were");
+      assert.equal(await page.locator("#story-one").evaluate(el => el.scrollTop),0);
+      await button.focus();
+    }
+  },
+  async "the first line of a comment being written stays below the sticky name"() {
+    for (const width of [1280,390,320]) {
+      // Enough comments follow the field for it to pass under the name.
+      const { page } = await visit("/en/catalog",{ viewport:{width,height:800}, talk:conversation(Array.from({length:9},(_,i) => ["Reader "+i])) });
+      const inside = await openCard(page);
+      const field = inside.locator("section[aria-label='Product comments'] textarea").first();
+      const name = inside.getByRole("region",{name:"Studio Reference 01",exact:true}).locator(":scope > div").first();
+      const strip = async () => { const box = await name.boundingBox(); return box.y+box.height; };
+      // Where the first written line starts, inside the border and the padding of the field.
+      const line = () => field.evaluate(el => { const style = getComputedStyle(el); return el.getBoundingClientRect().top+parseFloat(style.borderTopWidth)+parseFloat(style.paddingTop); });
+      // A reader scrolls on while writing, until the first line lies under the name.
+      const hide = () => field.evaluate(el => { const box = el.closest("[id^=story-]"); box.scrollTop += el.getBoundingClientRect().top-box.getBoundingClientRect().top-8; });
+      await field.click();
+      await page.keyboard.type("first words");
+      for (const [key,move] of [["a letter",() => page.keyboard.type("x")],["an arrow key",() => page.keyboard.press("ArrowLeft")]]) {
+        await hide();
+        await settle(page);
+        assert.ok(await line() < await strip(),"the line starts under the name at "+width);
+        await move();
+        await settle(page);
+        assert.ok(await line() >= await strip()-1,key+" brings the line out below the name at "+width+": "+await line()+" for "+await strip());
+      }
+      await page.context().close();
+    }
+  },
+  async "Escape on the button under an open card closes it"() {
+    const { page } = await visit("/en/catalog",{ talk:conversation(chain) });
+    const inside = await openCard(page);
+    const close = page.getByRole("button",{name:"Close Studio Reference 01",exact:true});
+    await close.focus();
+    await page.keyboard.press("Escape");
+    await inside.waitFor({state:"detached"});
+    assert.ok(await more(page).evaluate(el => el === document.activeElement),"the button keeps the keyboard");
+  },
+  async "in a short wide window the name of the story stays on the screen"() {
+    const { page } = await visit("/en/catalog",{ viewport:{width:844,height:390}, talk:conversation(chain) });
+    const inside = opened(page), wide = inside.getByRole("button",{name:"Open wide Studio Reference 01"});
+    await more(page).focus();
+    await page.keyboard.press("Enter");
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    // To the front and forward again. The card is taller than the window, so the page has to follow.
+    await page.keyboard.press("Shift+Tab");
+    await settle(page);
+    assert.equal(await inside.evaluate(el => el.scrollTop),0,"the front shows whole");
+    await page.keyboard.press("Tab");
+    await settle(page);
+    assert.ok(await wide.evaluate(el => el === document.activeElement));
+    assert.ok(await wide.evaluate(el => { const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight && el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)); }),
+      "the focused button lies on the screen: "+JSON.stringify(await wide.boundingBox()));
+  },
+  async "asking again in a card brings the product back in place"() {
+    const talk = conversation(chain);
+    talk.gone = true;
+    const { page } = await visit("/en/catalog",{ talk });
+    await more(page).click();
+    const inside = opened(page), again = inside.getByRole("button",{name:"Retry",exact:true});
+    await inside.getByText("Product unavailable.").waitFor();
+    const here = page.url();
+    // While the new answer is on its way, the card waits. The old failure does not stay on show.
+    let release;
+    talk.gone = false;
+    talk.wait = new Promise(done => { release = done; });
+    await again.click();
+    await inside.getByText("Product unavailable.").waitFor({ state:"detached", timeout:3000 });
+    release();
+    await inside.getByText(describe).waitFor();
+    assert.equal(page.url(),here,"the reader stays on the catalog");
+    assert.equal(await again.count(),0);
+    assert.ok(await inside.getByRole("region",{name:"Studio Reference 01",exact:true}).evaluate(el => el === document.activeElement),"the story holds the keyboard");
+  },
+  async "a description in five labelled parts shows five blocks and any other text stays whole"() {
+    const [, en, tr] = /x-parts: \{ en: \[([^\]]+)\], tr: \[([^\]]+)\] \}/.exec(await readFile(new URL("../../../contracts/public-api.yaml",import.meta.url),"utf8"));
+    const words = ["A closed studio model.","Opinions split: some find it sharp.","Light on the head.","Studio work.","Maker data: 80 ohms."];
+    const blocks = inside => inside.locator("p:has(> strong:first-child)").evaluateAll(list => list.map(el => el.innerText));
+    let inside;
+    // Each language splits at its own names.
+    for (const [lang,names,source,button] of [["en",en,"Source","More"],["tr",tr,"Kaynak","Devamı"]]) {
+      const listed = names.split(", "), talk = conversation(chain);
+      talk.words = listed.map((name,i) => name+": "+words[i]).join(" ");
+      const { page } = await visit("/"+lang+"/catalog",{ talk });
+      await more(page,button+" Studio Reference 01").click();
+      inside = opened(page);
+      await inside.getByText(words[0]).waitFor();
+      assert.deepEqual(await blocks(inside),listed.map((name,i) => name+"\n"+words[i]),lang);
+      assert.equal(await inside.getByText(talk.words).count(),0,"the line of five parts is not shown whole as well");
+      assert.equal(await inside.locator("p:has(> strong:first-child)").last().evaluate(el => el.nextElementSibling.innerText),source+" Fixture Test","the source follows the blocks");
+    }
+    const plain = await visit("/en/catalog",{ talk:conversation(chain) });
+    inside = await openCard(plain.page);
+    assert.deepEqual(await blocks(inside),[]);
+    assert.ok((await inside.getByText(describe).innerText()).startsWith(describe+"\nSource Fixture Test"));
+  },
+  async "a card of a product that left the catalog offers no second try"() {
+    const talk = conversation(chain);
+    talk.missing = true;
+    const { page } = await visit("/en/catalog",{ talk });
+    await more(page).click();
+    const inside = opened(page);
+    await inside.getByText("This product is not in the catalog.").waitFor();
+    assert.equal(await inside.getByRole("button",{name:"Retry",exact:true}).count(),0,"asking again cannot bring it back");
+    assert.equal(await inside.getByText("Product unavailable.").count(),0);
+  },
+  async "a press in a field leaves a card that shows both faces where it is"() {
+    // Without the product the story is short, so the field can show while the front still does.
+    const talk = conversation([]);
+    talk.gone = true;
+    const { page } = await visit("/en/catalog",{ talk });
+    const inside = opened(page), field = inside.locator("section[aria-label='Product comments'] textarea").first();
+    // The keyboard was used last, so the field would show its ring for a press as well.
+    await more(page).focus();
+    await page.keyboard.press("Enter");
+    await field.waitFor();
+    await settle(page);
+    // As far down as the field needs, and never so far that the front is gone.
+    const [half,whole] = await field.evaluate(el => {
+      const box = el.closest("[id^=story-]"), down = el.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+      box.scrollTop = Math.min(box.clientHeight-24,down-box.clientHeight+90);
+      return [box.scrollTop,box.clientHeight];
+    });
+    await settle(page);
+    assert.ok(half > 0 && half < whole-1 && await inside.evaluate(el => el.scrollTop) === half,"both faces show: "+half+" of "+whole);
+    const card = await inside.boundingBox(), box = await field.boundingBox();
+    assert.ok(box.y >= card.y && box.y+12 < card.y+card.height,"the field shows in the card: "+JSON.stringify([card,box]));
+    await page.mouse.move(box.x+box.width/2,box.y+8);
+    await page.mouse.down();
+    await settle(page);
+    assert.equal(await inside.evaluate(el => el.scrollTop),half,"the card stays under the pointer");
+    await page.mouse.up();
+    assert.ok(await field.evaluate(el => el === document.activeElement));
+  },
+  async "the window coming back leaves the reading place"() {
+    const talk = conversation(chain);
+    Object.assign(talk,{ version:2, sources });
+    const { page } = await visit("/en/catalog",{ talk });
+    const inside = opened(page), mark = first(page).getByRole("button",{name:/Save to collection$/});
+    await more(page).focus();
+    await page.keyboard.press("Enter");
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    await page.keyboard.press("Shift+Tab");
+    await settle(page);
+    assert.ok(await mark.evaluate(el => el === document.activeElement));
+    // The reader wheels into the story, leaves the window and returns. The browser then tells the bookmark again that it holds the focus.
+    const deep = await inside.evaluate(el => { el.scrollTop = el.clientHeight+40; return el.scrollTop; });
+    await settle(page);
+    await mark.evaluate(el => { for (const [type,bubbles] of [["blur",false],["focusout",true],["focus",false],["focusin",true]]) el.dispatchEvent(new FocusEvent(type,{bubbles})); });
+    await settle(page);
+    assert.equal(await inside.evaluate(el => el.scrollTop),deep,"the story stays where it was read");
+    // The keyboard leaves the card and later reaches the same stop again. That is a new arrival, and the front shows whole.
+    const last = inside.locator(":scope > :not([role=region]) a").last();
+    await last.focus();
+    await settle(page);
+    assert.equal(await inside.evaluate(el => el.scrollTop),0);
+    await page.locator("a[href]").first().focus();
+    await inside.evaluate(el => { el.scrollTop = el.clientHeight+40; });
+    await settle(page);
+    assert.ok(await inside.evaluate(el => !el.contains(document.activeElement) && el.scrollTop > el.clientHeight),"the keyboard is outside and the card shows the story");
+    await last.focus();
+    await settle(page);
+    assert.equal(await inside.evaluate(el => el.scrollTop),0,"the front shows whole when the keyboard returns to it");
+  },
+  async "in a list the bookmark follows the compare box"() {
+    for (const width of [1280,768,390,320]) {
+      const { page } = await visit("/en/catalog",{ viewport:{width,height:800} });
+      await more(page).waitFor();
+      await page.getByRole("button",{name:"List",exact:true}).click();
+      const box = page.getByRole("checkbox",{name:"Compare Reference 01",exact:true});
+      const mark = page.locator("#card-one button[aria-pressed]:enabled");
+      await mark.waitFor();
+      await box.focus();
+      await page.keyboard.press("Tab");
+      assert.ok(await mark.evaluate(el => el === document.activeElement),"the bookmark is the next stop at "+width);
+      // The eye reads rows from the top and each row from the left. The keyboard must take the same way.
+      const [from,to] = await Promise.all([box,mark].map(item => item.boundingBox()));
+      assert.ok(to.y >= from.y+from.height-1 || to.y+to.height > from.y+1 && to.x > from.x,"and it stands after the box at "+width+" "+JSON.stringify([from,to]));
+      const quick = await first(page).getByRole("button",{name:"Quick view",exact:true}).boundingBox();
+      assert.ok(Math.abs(quick.y+quick.height/2-from.y-from.height/2) < 8 && quick.x < from.x,"the buttons share one row at "+width+" "+JSON.stringify([quick,from]));
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await box.evaluate(el => el === document.activeElement));
+      if (capture) await first(page).screenshot({path:join(capture,"list-"+width+".png")});
+      await page.context().close();
+    }
+  },
+  async "unsent words survive every way out of a card"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:conversation([["Ada"],["Bo"]]), clock:true });
+    await more(page).waitFor();
+    const inside = opened(page), field = place => place.getByLabel("Comment",{exact:true}), words = "Not sent yet";
+    await field(await openCard(page)).fill(words);
+    await press(note(page,1),"Reply");
+    await note(page,1).getByLabel("Reply",{exact:true}).fill("An answer in progress");
+    await press(note(page,2),"Reply");
+    const button = name => page.getByRole("button",{name,exact:true});
+    for (const [name,leave] of Object.entries({
+      close:() => button("Close Studio Reference 01").click(),
+      escape:async () => { await field(inside).focus(); await page.keyboard.press("Escape"); },
+      front:() => inside.evaluate(el => { document.activeElement.blur(); el.scrollTo(0,0); }),
+      next:() => more(page,"More Studio Monitor 02").click(),
+      view:async () => { await button("Quick view Monitor 02").click(); await page.keyboard.press("Escape"); },
+      layout:async () => { await button("List").click(); await button("Grid").click(); },
+      outage:async () => {
+        talk.unlisted = true;
+        await refresh(page);
+        await page.getByText("Catalog unavailable.").waitFor();
+        talk.unlisted = false;
+        await refresh(page);
+        await more(page).waitFor();
+      }
+    })) {
+      await leave();
+      await inside.waitFor({state:"detached"});
+      assert.equal(await field(await openCard(page)).inputValue(),words,name);
+    }
+    // The conversation cannot be read when the card opens again. The words wait for it.
+    talk.down = true;
+    await button("Close Studio Reference 01").click();
+    await more(page).click();
+    await inside.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+    assert.equal(await inside.getByRole("link",{name:"Sign in again"}).count(),0,"an outage is no reason to sign in");
+    talk.down = false;
+    await inside.getByRole("button",{name:"Reopen comments"}).click();
+    await note(page,1).waitFor();
+    assert.equal(await field(inside).inputValue(),words,"comments outage");
+    await press(note(page,1),"Reply");
+    assert.equal(await note(page,1).getByLabel("Reply",{exact:true}).inputValue(),"An answer in progress");
+    await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
+    const wide = field(page.getByRole("dialog"));
+    await wide.waitFor();
+    assert.equal(await wide.inputValue(),words,"wide view");
+    await page.keyboard.press("Escape");
+    // Another account must never find them.
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage(1));
+    await settle(page);
+    assert.equal(await field(await openCard(page)).inputValue(),"");
+  },
+  async "a comment that leaves under a reply gives the words back"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
+    const field = page.getByLabel("Reply",{exact:true});
+    await press(note(page,1),"Reply");
+    await field.fill("A long answer");
+    talk.remove(uuid(1));
+    await refresh(page);
+    await page.getByText("This comment is gone. Your reply is still here.").waitFor();
+    assert.equal(await note(page,1).count(),0);
+    assert.equal(await field.inputValue(),"A long answer");
+    assert.ok(await field.evaluate(el => el === document.activeElement));
+    await page.getByRole("button",{name:"Post reply"}).click();
+    await page.getByText("This comment is no longer available.").waitFor();
+    assert.equal(await field.inputValue(),"A long answer");
+    await page.getByRole("button",{name:"Cancel"}).click();
+    assert.equal(await field.count(),0);
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"h2");
+  },
+  async "words written while a comment is on its way stay"() {
+    const { page, talk } = await talkPage([["Ada"]]);
+    const field = page.getByLabel("Comment",{exact:true});
+    let release;
+    talk.hold = new Promise(done => { release = done; });
+    await field.fill("First part");
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await field.fill("First part and more");
+    release();
+    await note(page,2).waitFor();
+    await settle(page);
+    assert.equal(await text(note(page,2)).innerText(),"First part");
+    assert.equal(await field.inputValue(),"First part and more");
+  },
+  async "a new snapshot keeps the draft and the keyboard"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:conversation([["Ada"]]), clock:true });
+    await more(page).waitFor();
+    const inside = await openCard(page), region = opened(page);
+    const field = place => place.getByLabel("Comment",{exact:true});
+    await field(inside).fill("Written in the card");
+    await inside.getByRole("link",{name:"Fixture Test"}).first().focus();
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"a");
+    talk.version = 2;
+    await refresh(page);
+    await inside.getByText(describe).waitFor();
+    assert.equal(await field(inside).inputValue(),"Written in the card");
+    assert.ok(await region.evaluate(el => el.lastElementChild === document.activeElement),"focus stays at the story");
+    await page.keyboard.press("Escape");
+    assert.equal(await region.count(),0);
+    await page.getByRole("button",{name:"Quick view Reference 01"}).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(describe).waitFor();
+    await field(dialog).fill("Written in the wide view");
+    let release;
+    talk.wait = new Promise(done => { release = done; });
+    talk.version = 3;
+    await refresh(page);
+    assert.equal(await dialog.getByText(describe).count(),0,"the earlier snapshot is gone");
+    assert.ok(await dialog.getByRole("status",{name:"Loading"}).isVisible());
+    release();
+    await dialog.getByText(describe).waitFor();
+    assert.equal(await field(dialog).inputValue(),"Written in the wide view");
+    assert.ok(await field(dialog).evaluate(el => el === document.activeElement));
+    // The product can be read just before the list learns about a new publication.
+    talk.ahead = 1;
+    await refresh(page);
+    assert.equal(await dialog.getByRole("alert").count(),0,"a newer product is a wait, not a failure");
+    talk.ahead = 0;
+    await refresh(page);
+    await dialog.getByText(describe).waitFor();
+    talk.gone = true;
+    await refresh(page);
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await dialog.getByText(describe).count(),0);
+    assert.equal(await field(dialog).inputValue(),"Written in the wide view");
+  },
+  async "replies open under a visible parent and stay readable at any depth"() {
+    for (const width of [1280,320]) {
+      const { page } = await talkPage(chain,{ viewport:{width,height:800} });
+      const lefts = [];
+      for (let n = 1; n <= 6; n++) {
+        const place = note(page,n);
+        await place.waitFor();
+        if (n > 1) assert.ok(await note(page,n-1).evaluate((el,id) => el.contains(document.getElementById(id)),"comment-"+uuid(n)));
+        for (let up = 1; up <= n; up++) assert.ok(await text(note(page,up)).isVisible(),"comment "+up+" left the page");
+        lefts.push(await place.evaluate(el => el.getBoundingClientRect().left));
+        if (n < 6) await press(place,"Show replies (1)");
+      }
+      for (const n of [1,2,3]) assert.ok(lefts[n] >= lefts[n-1]+6,"level "+n+" moves in "+lefts);
+      const lines = await page.locator("[id^=replies-]").evaluateAll(rows => rows.map(row => parseFloat(getComputedStyle(row).borderInlineStartWidth)));
+      assert.deepEqual(lines,[1,1,1,0,0],"thread lines");
+      assert.ok(lefts[4] === lefts[3] && lefts[5] === lefts[3],"deep levels keep the line length "+lefts);
+      assert.equal(await text(note(page,5)).innerText(),"↳ Di · Note 4 by Di");
+      assert.ok((await text(note(page,4)).innerText()).startsWith("Note 4"));
+      const room = await note(page,6).evaluate(el => [el.getBoundingClientRect().width/el.closest("section > article").getBoundingClientRect().width,
+        document.documentElement.scrollWidth-innerWidth]);
+      assert.ok(room[0] > 0.68 && room[1] <= 0,"line length "+room);
+      if (capture) await page.screenshot({path:join(capture,"thread-"+width+".png"),fullPage:true});
+      await press(note(page,2),"Hide replies");
+      assert.equal(await note(page,3).count(),0);
+      assert.ok(await note(page,2).isVisible());
+      await page.context().close();
+    }
+  },
+  async "a reply lands under its comment and keeps the other draft"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy",1]]);
+    await page.getByLabel("Comment",{exact:true}).fill("Unsent thought");
+    await press(note(page,1),"Reply");
+    const field = note(page,1).getByLabel("Reply",{exact:true});
+    assert.ok(await field.evaluate(el => el === document.activeElement));
+    await field.fill("I agree");
+    await note(page,1).getByRole("button",{name:"Post reply"}).click();
+    await note(page,4).waitFor();
+    assert.deepEqual(talk.calls.find(call => call.method === "POST").body,{ text:"I agree", name:"Reader Me", parent:uuid(1) });
+    assert.ok(await note(page,1).evaluate((el,id) => el.contains(document.getElementById(id)),"comment-"+uuid(4)));
+    await page.waitForFunction(id => document.activeElement?.id === id,"comment-"+uuid(4));
+    assert.equal(await note(page,3).count(),1);
+    assert.equal(await field.count(),0);
+    assert.equal(await note(page,1).getByRole("button",{name:"Hide replies (2)"}).count(),1);
+    assert.equal(await page.getByLabel("Comment",{exact:true}).inputValue(),"Unsent thought");
+    await press(note(page,4),"Reply");
+    await note(page,4).getByLabel("Reply",{exact:true}).fill("A reply to a reply");
+    await note(page,4).getByRole("button",{name:"Post reply"}).click();
+    await note(page,5).waitFor();
+    assert.ok(await note(page,4).evaluate((el,id) => el.contains(document.getElementById(id)),"comment-"+uuid(5)));
+  },
+  async "an answer that arrives late leaves the next draft alone"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy",1]]);
+    const field = n => note(page,n).getByLabel("Reply",{exact:true});
+    await press(note(page,1),"Show replies");
+    await press(note(page,2),"Reply");
+    await field(2).fill("First answer");
+    let release;
+    talk.hold = new Promise(done => { release = done; });
+    await note(page,2).getByRole("button",{name:"Post reply"}).dblclick();
+    await press(note(page,3),"Reply");
+    await field(3).fill("Second thought");
+    // The buttons say that they wait. A press changes nothing until the answer is here.
+    const hide = note(page,1).locator(":scope > div > button[aria-expanded=true]").filter({hasText:"Hide replies"});
+    assert.equal(await hide.getAttribute("aria-disabled"),"true");
+    await hide.evaluate(el => el.click());
+    assert.ok(await note(page,3).isVisible());
+    release();
+    await note(page,4).waitFor();
+    assert.equal(talk.calls.filter(call => call.method === "POST").length,1,"a double press sends one reply");
+    assert.equal(await field(3).inputValue(),"Second thought");
+    assert.ok(await field(3).evaluate(el => el === document.activeElement));
+    assert.equal(await field(2).count(),0);
+    await press(note(page,1),"Reply");
+    assert.equal(await field(3).count(),0);
+    await press(note(page,3),"Reply");
+    assert.equal(await field(3).inputValue(),"Second thought","another reply field keeps this draft");
+    await press(note(page,1),"Hide replies");
+    await press(note(page,1),"Show replies");
+    await note(page,3).waitFor();
+    assert.equal(await field(3).count(),0,"a hidden field does not come back by itself");
+  },
+  async "new comments and a short outage leave the reader in place"() {
+    const { page, talk } = await talkPage(Array.from({length:25},(_,i) => ["Reader "+(i+1)]),{ clock:true });
+    const field = note(page,1).getByLabel("Reply",{exact:true});
+    await press(note(page,1),"Reply");
+    await field.fill("Slow answer");
+    talk.list.push({ n:26, id:uuid(26), text:"Note 26 by Zed", name:"Zed", parent:null, likes:new Set() });
+    await refresh(page);
+    await note(page,26).waitFor();
+    assert.equal(await field.inputValue(),"Slow answer");
+    talk.down = true;
+    await refresh(page);
+    await refresh(page);
+    assert.ok(await note(page,26).isVisible());
+    assert.equal(await field.inputValue(),"Slow answer");
+    assert.ok(await field.evaluate(el => el === document.activeElement));
+    talk.down = false;
+    talk.list.push({ n:27, id:uuid(27), text:"Note 27 by Zed", name:"Zed", parent:null, likes:new Set() });
+    await refresh(page);
+    await note(page,27).waitFor();
+    assert.equal(await field.inputValue(),"Slow answer");
+    // Member names and drafts still end with the last confirmed read.
+    talk.down = true;
+    for (let i = 0; i < 4; i++) await refresh(page);
+    await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+    assert.equal(await page.locator("article[id^=comment-], form textarea").count(),0);
+  },
+  async "a like counts once and can be taken back"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo",1]]);
+    await press(note(page,1),"Show replies");
+    for (const n of [2,1]) {
+      const button = name => note(page,n).locator(":scope > div > button[aria-pressed]").filter({hasText:name});
+      await button(/^Like$/).click();
+      await button(/^Unlike$/).waitFor();
+      assert.equal(await note(page,n).locator(":scope > div > span").first().innerText(),"Likes 1");
+      assert.ok(await button(/^Unlike$/).evaluate(el => el === document.activeElement && el.getAttribute("aria-pressed") === "true"));
+      await button(/^Unlike$/).click();
+      await button(/^Like$/).waitFor();
+      assert.equal(await note(page,n).locator(":scope > div > span").first().innerText(),"Likes 0");
+    }
+    assert.deepEqual(talk.calls.filter(call => call.action === "/like").map(call => call.method+call.id),
+      ["PUT"+uuid(2),"DELETE"+uuid(2),"PUT"+uuid(1),"DELETE"+uuid(1)]);
+  },
+  async "a long conversation loads in steps and survives a deleted boundary"() {
+    const { page, talk } = await talkPage(Array.from({length:60},(_,i) => ["Reader "+(i+1)]));
+    const ids = () => page.locator("section[aria-label='Product comments'] > article").evaluateAll(rows => rows.map(row => row.id));
+    const older = page.getByRole("button",{name:"Older comments"});
+    assert.equal((await ids()).length,25);
+    assert.equal(talk.calls.filter(call => call.method === "GET").length,1,"replies and later pages wait for the reader");
+    talk.vanish = true;
+    await older.click();
+    await page.waitForFunction(id => document.getElementById(id),"comment-"+uuid(12));
+    assert.equal(talk.vanish,undefined);
+    const two = await ids();
+    assert.equal(two.length,50);
+    await older.click();
+    await note(page,1).waitFor();
+    const all = await ids();
+    await page.waitForFunction(id => document.activeElement?.id === id,all[50]);
+    assert.equal(all.length,59);
+    assert.equal(new Set(all).size,59);
+    assert.deepEqual(all,all.toSorted().reverse());
+    assert.equal(await older.count(),0);
+  },
+  async "a parent deleted meanwhile is reported and its replies stay"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo",1],["Cy"]]);
+    await press(note(page,1),"Reply");
+    await note(page,1).getByLabel("Reply",{exact:true}).fill("Too late");
+    talk.remove(uuid(1));
+    await note(page,1).getByRole("button",{name:"Post reply"}).click();
+    await note(page,1).getByText("This comment is no longer available.").waitFor();
+    assert.ok(await note(page,1).getByText("Removed comment").isVisible());
+    assert.equal(await note(page,1).getByLabel("Reply",{exact:true}).inputValue(),"Too late");
+    await press(note(page,1),"Show replies (1)");
+    await note(page,1).locator(note(page,2)).waitFor();
+    talk.remove(uuid(3));
+    await press(note(page,3),"Like");
+    await page.waitForFunction(id => !document.getElementById(id),"comment-"+uuid(3));
+    await page.getByText("This comment is no longer available.").waitFor();
+  },
+  async "a deleted comment keeps its place until its last reply leaves"() {
+    const { page, talk } = await talkPage([["Reader Me"],["Bo",1],["Reader Me"]],{ clock:true });
+    const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.localName);
+    await press(note(page,1),"Like");
+    await press(note(page,1),"Show replies (1)");
+    await note(page,2).waitFor();
+    await note(page,1).getByRole("button",{name:"Delete comment"}).first().click();
+    await note(page,1).getByText("Removed comment").waitFor();
+    assert.equal(await page.getByText("Note 1 by Reader Me").count(),0);
+    assert.ok(await note(page,1).locator(note(page,2)).isVisible(),"the open reply stays under its parent");
+    assert.equal(await focused(),"comment-"+uuid(1));
+    const actions = note(page,1).locator(":scope > div").first();
+    assert.deepEqual(await actions.getByRole("button").allInnerTexts(),["Hide replies (1)"]);
+    assert.equal(await actions.innerText(),"Hide replies (1)");
+    if (capture) await page.screenshot({path:join(capture,"removed.png")});
+    // Nothing keeps a comment without replies.
+    await note(page,3).getByRole("button",{name:"Delete comment"}).click();
+    await note(page,3).waitFor({state:"detached"});
+    assert.equal(await focused(),"h2");
+    talk.remove(uuid(2));
+    await refresh(page);
+    await note(page,1).waitFor({state:"detached"});
+    await page.getByText("No comments yet.").waitFor();
+  },
+  async "a refused or interrupted comment keeps its draft"() {
+    const { page, talk } = await talkPage([["Ada"]]);
+    const field = page.getByLabel("Comment",{exact:true}), send = page.getByRole("button",{name:"Post comment"});
+    await field.fill("Careful words");
+    for (const [code,answer] of [[429,"Wait a minute, then try again."],[409,"Check your display name."],[404,"This product no longer takes comments."],[503,"It may be saved. Check the list before trying again."]]) {
+      talk.refuse = code;
+      await send.click();
+      await page.getByText(answer).waitFor();
+      assert.equal(await field.inputValue(),"Careful words");
+      assert.ok(await note(page,1).isVisible());
+    }
+    // Without a list there is no proof either. The words stay, and nothing claims to be saved.
+    talk.refuse = 404;
+    talk.down = true;
+    await send.click();
+    await page.getByText("This product no longer takes comments.").waitFor();
+    assert.equal(await field.inputValue(),"Careful words");
+    talk.refuse = undefined;
+    talk.down = false;
+    await send.click();
+    await note(page,2).waitFor();
+    assert.equal(await field.inputValue(),"");
+    assert.equal(talk.list.filter(row => row.text === "Careful words").length,1);
+    talk.lost = true;
+    await field.fill("Lost answer");
+    await send.click();
+    await page.getByText("It may be saved. Check the list before trying again.").waitFor();
+    assert.ok(await note(page,3).isVisible(),"the list shows what was saved");
+    assert.equal(await field.inputValue(),"Lost answer");
+    talk.refuse = 401;
+    await field.fill("Signed out elsewhere");
+    await send.click();
+    await page.getByText("Check your session before trying again.").waitFor();
+    assert.equal(await page.locator("section[aria-label='Product comments'] article").count(),0);
+    // The way back in stands next to the reason, before the comments are opened again.
+    assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).getAttribute("href"),"/en/login");
+  },
+  async "a session that ends during reading says so next to the way back in"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).count(),0);
+    // Nothing is written. The next read of the conversation is refused.
+    talk.out = true;
+    await refresh(page);
+    await page.getByText("Your session ended.",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).getAttribute("href"),"/en/login");
+    assert.equal(await page.getByRole("button",{name:"Reopen comments"}).count(),1);
+    assert.equal(await page.locator("section[aria-label='Product comments'] article").count(),0);
+    assert.equal(await page.getByText("Comments unavailable. Reopen this discussion.").count(),0);
+  },
+  async "a product that left the catalog is not called an outage"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    const again = page.getByRole("button",{name:"Try again",exact:true}), back = page.getByRole("link",{name:"Back to catalog",exact:true});
+    // An outage may pass, so the page offers another try.
+    talk.gone = true;
+    await refresh(page);
+    await page.getByText("Product data unavailable.",{exact:true}).waitFor();
+    assert.deepEqual([await again.count(),await back.count()],[1,1]);
+    talk.missing = true;
+    await refresh(page);
+    await page.getByText("This product is not in the catalog.",{exact:true}).waitFor();
+    assert.deepEqual([await again.count(),await back.count()],[0,1],"asking again cannot bring the product back");
+    assert.match(await page.getByRole("link",{name:"Türkçe",exact:true}).getAttribute("href"),/^\/tr\/products\/one(\?|$)/,"the page it was keeps its other language");
+  },
+  async "guests read every level without a member name"() {
+    const { page, talk } = await talkPage(chain.slice(0,3),{ role:"guest", clock:true });
+    await press(note(page,1),"Show replies (1)");
+    await press(note(page,2),"Show replies (1)");
+    await note(page,3).waitFor();
+    assert.deepEqual(await page.locator("article[id^=comment-] > strong").allInnerTexts(),["Anonymous","Anonymous","Anonymous"]);
+    assert.ok(talk.calls.length >= 3 && talk.calls.every(call => !call.member && call.method === "GET"));
+    assert.deepEqual(await page.locator("article[id^=comment-] > div > button").allInnerTexts(),["Hide replies (1)","Hide replies (1)"]);
+    assert.equal(await page.locator("section[aria-label='Product comments'] form").count(),0);
+    // A guest has no deadline of their own, so the fourth failed refresh in a row ends the page.
+    talk.down = true;
+    for (let i = 0; i < 3; i++) { await refresh(page); assert.ok(await note(page,3).isVisible()); }
+    await refresh(page);
+    await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+    assert.equal(await page.locator("article[id^=comment-]").count(),0);
+  }
+};
+
+const names = Object.keys(scenarios).filter(key => !only || only.test(key));
+assert.ok(names.length);
+const outcomes = [];
+try {
+  if (capture) await mkdir(capture,{recursive:true});
+  await parallel(names,5,async key => {
+    const started = Date.now();
+    try { await scenarios[key](); outcomes.push({key,ok:true,ms:Date.now()-started}); }
+    catch (error) { outcomes.push({key,ok:false,ms:Date.now()-started,error:String(error.message).slice(0,700),line:error.stack?.match(/card-browser\.mjs:(\d+)/)?.[1]}); }
+  });
+  assert.deepEqual(site.rejected,[]);
+  assert.deepEqual(site.errors,[]);
+} finally {
+  await site.close();
+  for (const row of outcomes) console.log((row.ok ? "ok   " : "FAIL ")+row.key+" ("+row.ms+" ms)"+(row.ok ? "" : "\n     line "+row.line+" "+row.error));
+  if (capture) await writeFile(join(capture,"card.json"),JSON.stringify(outcomes,null,2));
+}
+assert.ok(outcomes.length === names.length && outcomes.every(row => row.ok),"Card scenarios failed");

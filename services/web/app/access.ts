@@ -86,12 +86,22 @@ export function registrationError(fields: Record<RegistrationField, string>): Re
 
 export type Checkpoint = "email" | "factor" | "google-factor" | "google-check";
 
-// This is a display hint only. The server still validates its own short-lived HttpOnly ticket.
-export function restoreCheckpoint(value: unknown, now = Date.now()): Checkpoint | undefined {
+function readCheckpoint(value: unknown, now: number): { step: Checkpoint; live: boolean } | undefined {
   if (!value || typeof value !== "object" || !("step" in value) || !("time" in value)) return;
   const { step, time } = value;
   if (step !== "email" && step !== "factor" && step !== "google-factor" && step !== "google-check") return;
-  if (typeof time !== "number" || !Number.isSafeInteger(time) || time > now ||
-      now - time >= (step === "email" ? 10 : 5) * 60_000) return;
-  return step;
+  if (typeof time !== "number" || !Number.isSafeInteger(time) || time > now) return;
+  return { step, live: now - time < (step === "email" ? 10 : 5) * 60_000 };
+}
+
+// This is a display hint only. The server still validates its own short-lived HttpOnly ticket.
+export function restoreCheckpoint(value: unknown, now = Date.now()): Checkpoint | undefined {
+  const found = readCheckpoint(value, now);
+  return found?.live ? found.step : undefined;
+}
+
+/** The step whose time ran out. The first form is back, and the page can say why. */
+export function lapsedCheckpoint(value: unknown, now = Date.now()): Checkpoint | undefined {
+  const found = readCheckpoint(value, now);
+  return found && !found.live ? found.step : undefined;
 }

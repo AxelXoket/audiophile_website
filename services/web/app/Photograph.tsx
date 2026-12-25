@@ -3,13 +3,14 @@ import { Signal } from "./Signal";
 import type { components } from "./catalog.generated";
 import { useEffect, useRef, useState } from "react";
 import { frame, frameSize, type ImageRecord } from "./frame";
+import { LocalTime } from "./Reading";
 
 export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
   if (!sources?.length) return <small>{tr ? "Katalog kaydı · Harici kaynak yok" : "Catalog record. External source unavailable."}</small>;
   return <small>{sources.map(item => <span key={item.source}>
     {item.manufacturer ? (tr ? "Üretici" : "Manufacturer") : (tr ? "Kaynak" : "Source")}{" "}
     {item.url ? <a href={item.url} rel="noreferrer">{item.source}</a> : item.source}
-    {" "}<time dateTime={item.checkedAt}>{item.checkedAt.slice(0,10)}</time>
+    {" "}<LocalTime day value={item.checkedAt} tr={tr}/>
   </span>)}</small>;
 }
 

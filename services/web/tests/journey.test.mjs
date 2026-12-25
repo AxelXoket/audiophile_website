@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evidenceLifetime } from "../app/research.ts";
-import { googleSelection, workspace, workspaceUrl, homeMarket, publicId } from "../app/journey.ts";
+import { arrival, googleSelection, topPlace, sections, workspace, workspaceUrl, homeMarket, publicId } from "../app/journey.ts";
 import { displayTime } from "../app/catalog.ts";
 
 const page = {lang:"tr", market:"DE", shipTo:"TR", currency:"TRY"};
@@ -35,6 +35,24 @@ for(const flag of [true,false]) test("Reject mixed catalog provenance " + flag,(
   assert.equal(displayTime(envelope(flag),envelope(flag),null),60000);
 });
 
+test("Sign-in keeps a chosen section and otherwise opens the home page",()=>{
+  for(const lang of ["tr","en"]) {
+    const link = (area,ids) => workspaceUrl(area,{...page,lang},ids);
+    assert.equal(arrival(link("watches",["h.2"])),link("watches",["h.2"]));
+    assert.equal(arrival(link("collection")),link("collection"));
+    assert.equal(arrival(link("account")),"/"+lang);
+    assert.equal(arrival("/"+lang),"/"+lang);
+    assert.equal(arrival(link("watches",["h.2"])+"&next=//example.org"),"/"+lang);
+  }
+  assert.equal(arrival(null),"/");
+  for (const outside of ["/\\example.org/premium","//example.org/tr/premium","https://example.org/tr/premium"])
+    assert.match(arrival(outside),/^\/en(\/premium#[\w=&-]+)?$/);
+});
+test("Every section belongs to exactly one header item",()=>{
+  const groups = Object.groupBy(Object.keys(sections),topPlace);
+  assert.deepEqual({...groups},{collection:["collection"],premium:["premium","research","assistant","watches","notifications"],
+    account:["account","history","privacy","security"]});
+});
 
 function fakeTab() {
   const tab = new Map();

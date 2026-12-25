@@ -46,6 +46,12 @@ public sealed record ReviewVideo(string VariantId, string Revision, string Marke
 public sealed record ReviewReference(string VariantId, string Revision, string Category, string Source,
     string Url, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt, string License);
 
+public sealed record OpinionDocument(string Source, string Url, string License, DateTimeOffset ObservedAt,
+    DateTimeOffset ExpiresAt, string? SummaryEn, string? SummaryTr);
+
+public sealed record OpinionGroup(string VariantId, string Revision, string Category, string Topic, string Setting,
+    int Positive, int Mixed, int Negative, OpinionDocument[] References);
+
 public sealed record CatalogText(string VariantId, string Revision, string Lang, string Kind, string Body,
     string Source, string Url, string License, string Digest, DateTimeOffset ReviewedAt, DateTimeOffset ExpiresAt);
 
@@ -57,6 +63,7 @@ public sealed record Snapshot(long PublicationVersion, long RightsVersion,
     public ImmutableArray<IdentitySource> IdentitySources { get; init; } = [];
     public ImmutableArray<VerifiedField> Fields { get; init; } = [];
     public ImmutableArray<ReviewReference> Reviews { get; init; } = [];
+    public ImmutableArray<OpinionGroup> Opinions { get; init; } = [];
     public ImmutableArray<CatalogText> Editorial { get; init; } = [];
     public ImmutableArray<DeviceSupport> Compatibility { get; init; } = [];
     public CatalogWindow? Window { get; init; }

@@ -1,14 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { describe, label, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { browseUrl, describe, detailUrl, label, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { entryUrl, homeMarket, workspaceUrl } from "./journey";
+import { useDeparture } from "./Studio";
 import { Signal } from "./Signal";
-import { catalog, displayTime, type Page } from "./catalog";
+import { Pending } from "./Pending";
+import { Comments, type useDrafts } from "./Comments";
+import { Story, VideoReview } from "./Story";
+import { LocalTime } from "./Reading";
+import { catalog, CatalogError, displayTime, type Page } from "./catalog";
 import { watchDisplay } from "./display";
 import s from "./atelier.module.css";
 
-export function Masthead({ tr, showCollection = true }: { tr: boolean; showCollection?: boolean }) {
+const places = {
+  home:["Ana sayfa","Home"], catalog:["Katalog","Catalog"], collection:["Koleksiyon","Collection"], premium:["Premium","Premium"]
+} as const;
+
+/** Omit `place` on the sign-in screens. They keep the wordmark, one way back, language and theme. */
+// With "elsewhere" the navigation is drawn and no item is the current one.
+export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr" : "en"), other, back, member }: {
+  tr: boolean; place?: keyof typeof places | "account" | "elsewhere"; inside?: boolean; page?: Page; other?: string | null; back?: string; member?: boolean;
+}) {
   const [night, setNight] = useState<boolean>();
+  const mark = useRef<HTMLElement>(null);
+  const [leaving, leave] = useDeparture();
+  const [next, choose] = useState<string>();
   function theme(dark: boolean) {
     setNight(dark);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -17,11 +34,43 @@ export function Masthead({ tr, showCollection = true }: { tr: boolean; showColle
     try { theme(localStorage.getItem("catalog.theme") === "dark"); } catch { theme(false); }
     return () => { delete document.documentElement.dataset.theme; };
   }, []);
-  return <header className={s.head}><div className={s.wrap}>
-    <a className={s.logo} lang="en" href={tr ? "/tr" : "/en"}><Crest/>The Audiophile Catalog</a>
+  // Return the mark when the visitor cancels the navigation or comes back to a stored page.
+  useEffect(() => { if (!leaving) mark.current?.removeAttribute("style"); }, [leaving]);
+  // Move the mark on the press itself. The next document draws it in the same position.
+  function slide(event: MouseEvent<HTMLElement>) {
+    const link = event.target instanceof Element && event.target.closest("a[data-place]");
+    if (!(link instanceof HTMLAnchorElement) || !mark.current || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    // A link to the open section only changes the fragment, and no document follows.
+    if (link.hash && link.pathname === location.pathname && link.search === location.search) return;
+    const from = mark.current.parentElement!.getBoundingClientRect(), to = link.getBoundingClientRect();
+    mark.current.style.translate = (to.left-from.left) + "px " + (to.top-from.top) + "px";
+    mark.current.style.width = to.width + "px";
+    choose(link.dataset.place);
+    leave();
+  }
+  const signIn = member === false && place !== "account";
+  const item = (key: NonNullable<typeof place>) => ({
+    "aria-current":place !== key ? undefined : inside ? "true" as const : "page" as const,
+    "data-place":key === "account" && signIn ? undefined : key, "data-next":leaving && next === key ? "" : undefined
+  });
+  const dot = (key: typeof place) => place === key && <i ref={mark} className={s.mark} aria-hidden="true"/>;
+  const links = { home:"/" + page.lang, catalog:browseUrl(page,{}),
+    collection:workspaceUrl("collection",page)!, premium:workspaceUrl("premium",page)! };
+  const names = [tr ? "Hesabım" : "Account", tr ? "Giriş yap" : "Sign in"];
+  return <header className={s.head} data-leaving={leaving || undefined}><div className={s.wrap} onClick={slide}>
+    <a className={s.logo} lang="en" href={links.home}><Crest/>The Audiophile Catalog</a>
+    {place ? <nav className={s.nav} aria-label={tr ? "Ana gezinme" : "Main navigation"}>
+      {(Object.keys(links) as (keyof typeof links)[]).map(key =>
+        <a key={key} href={links[key]} lang={key === "premium" ? "en" : undefined} {...item(key)}>{places[key][tr ? 0 : 1]}{dot(key)}</a>)}
+    </nav> : <div className={s.nav}>
+      {back && <a href={back}><Icon name="back" size={16}/>{tr ? "Kataloğa dön" : "Back to catalog"}</a>}
+    </div>}
     <div className={s.actions}>
-      {showCollection && <a href={tr ? "/tr/collection" : "/en/collection"} className={s.library} aria-label={tr ? "Koleksiyonum" : "My collection"}>
-        <Icon name="save"/><span>{tr ? "Koleksiyonum" : "My collection"}</span>
+      {other && <a href={other} hrefLang={tr ? "en" : "tr"} lang={tr ? "en" : "tr"}>{tr ? "English" : "Türkçe"}</a>}
+      {place && <a className={s.account} href={signIn ? entryUrl("login",{ area:"account",page,ids:[] }) : workspaceUrl("account",page)!}
+        aria-label={names[+signIn]} {...item("account")}>
+        <Icon name="user"/>{/* Both labels share one cell, so the answer from the account service moves nothing. */}
+        <span>{names.map((name,i) => <span key={name} data-off={+signIn !== i || undefined}>{name}</span>)}</span>{dot("account")}
       </a>}
       <button type="button" className={s.theme} disabled={night === undefined}
         aria-label={tr ? "Koyu tema" : "Dark theme"} aria-pressed={night}
@@ -128,12 +177,11 @@ export function Specs({ product, tr }: { product: Product; tr: boolean }) {
 
 export function Lowest({ item, tr }: { item: Listing; tr: boolean }) {
   const quote = item.lowestOffer;
-  if (!quote || item.lowestTotal == null) return null;
+  if (!quote || item.lowestTotal == null) return <p className={s.quote}>{tr ? "Teslimat dahil fiyat yok." : "No delivered price yet."}</p>;
   return <div className={s.quote}>
-    <strong>{item.lowestTotal.toLocaleString(tr ? "tr-TR" : "en-US")} {quote.currency}</strong>
+    <strong>{money(item.lowestTotal,quote.currency,tr)}</strong>
     {" · "}{label("condition", quote.condition, tr)}
-    <small>{quote.url ? <a href={quote.url} rel="noreferrer">{quote.source}</a> : quote.source} · <time
-      dateTime={quote.observedAt}>{new Date(quote.observedAt).toISOString().slice(0,16).replace("T"," ")} UTC</time></small>
+    <small>{quote.url ? <a href={quote.url} rel="noreferrer">{quote.source}</a> : quote.source} · <LocalTime day value={quote.observedAt} tr={tr}/></small>
   </div>;
 }
 
@@ -163,74 +211,166 @@ export function Modal({ title, children, close, tr, move }: {
   </dialog>;
 }
 
-// A detail request has its own display deadline. Never retain the previous product while switching.
-export function QuickView({ id, query, href, children, versions }: {
-  id: string; query: Page; href: string; children: ReactNode;
-  versions: { rightsVersion: number; publicationVersion: number }
-}) {
-  const { lang, market, shipTo, currency } = query;
-  const tr = lang === "tr";
-  const [record, setRecord] = useState<Product | null>();
+type Snapshot = { rightsVersion: number; publicationVersion: number };
+type Detail = { id: string; query: Page; versions: Snapshot; drafts: ReturnType<typeof useDrafts> };
+const outdated = new Error("Catalog snapshot changed");
+
+// A detail request has its own display deadline. Never retain the previous product or snapshot while switching.
+function useProduct(id: string, { lang, market, shipTo, currency }: Page, { rightsVersion, publicationVersion }: Snapshot) {
+  const snapshot = rightsVersion + ":" + publicationVersion;
+  const [answer, setAnswer] = useState<{ snapshot: string; record?: Product | null; missing?: boolean }>();
   const [enter, start] = useState(true);
-  const panel = useRef<HTMLDivElement>(null);
-  const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
-  useLayoutEffect(() => {
-    const content = panel.current;
-    const viewer = content?.parentElement;
-    if (!content || !viewer) return;
-    const dialog = viewer.closest("dialog");
-    if (dialog) dialog.scrollTop = 0;
-    // React may remove focused links before effect cleanup, even on a same-version retry.
-    const recoverFocus = () => {
-      if (dialog?.open && document.activeElement === document.body) viewer.focus({preventScroll: true});
-    };
-    recoverFocus();
-    if (phase !== "ready") return;
-    // Photo failures and source updates can remove a focused link without a phase change.
-    let focused: Node | null = null;
-    const remember = (event: FocusEvent) => {
-      focused = event.target instanceof Node ? event.target : null;
-    };
-    const observer = new MutationObserver(() => {
-      if (focused && !focused.isConnected) {
-        focused = null;
-        recoverFocus();
-      }
-    });
-    content.addEventListener("focusin", remember);
-    observer.observe(content, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      content.removeEventListener("focusin", remember);
-    };
-  }, [phase]);
+  const [attempt, again] = useState(0);
   useEffect(() => {
     let ready = false;
     const client = catalog(location.origin);
     const stop = watchDisplay(async signal => {
       const current = await client.product({ lang, market, shipTo, currency }, id, signal);
-      if (current.rightsVersion !== versions.rightsVersion || current.publicationVersion !== versions.publicationVersion)
-        throw new Error("Catalog snapshot changed");
+      if (current.rightsVersion !== rightsVersion || current.publicationVersion !== publicationVersion) throw outdated;
       return { data: current.data!, remaining: displayTime(current) };
     }, (page, error) => {
       if (page) ready = true;
-      setRecord(page ? page.data : error ? null : undefined);
+      // The list follows a newer snapshot within one refresh. Until then this is a wait, not a failure.
+      setAnswer({ snapshot, record:page ? page.data : error && error !== outdated ? null : undefined,
+        missing:error instanceof CatalogError && error.status === 404 });
       if (error || !ready && !page) start(false);
     });
     const timer = setTimeout(() => start(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 540);
     return () => { clearTimeout(timer); stop(); };
-  }, [id, lang, market, shipTo, currency, versions.rightsVersion, versions.publicationVersion]);
-  if (record === null) return <div ref={panel} className={s.empty} role="alert">
-    {tr ? "Ürün bilgisi alınamadı." : "Product unavailable."}<a href={href}>{tr ? "Yeniden dene" : "Retry"}</a>
+  }, [id, lang, market, shipTo, currency, rightsVersion, publicationVersion, snapshot, attempt]);
+  // Asking again stays where the reader is. It waits like a first request.
+  const retry = () => { setAnswer(undefined); again(count => count + 1); };
+  const now = answer?.snapshot === snapshot ? answer : undefined;
+  return { record:now?.record, missing:!!now?.missing, enter, retry };
+}
+
+/** Why a product has nothing to show here. One that left the catalog cannot be asked for again. */
+function Unavailable({ missing, retry, tr }: { missing: boolean; retry: () => void; tr: boolean }) {
+  return missing ? <>{tr ? "Bu ürün katalogda yok." : "This product is not in the catalog."}</> :
+    <>{tr ? "Ürün bilgisi alınamadı." : "Product unavailable."} <button type="button" onClick={retry}>{tr ? "Yeniden dene" : "Retry"}</button></>;
+}
+
+// What moved the focus last, a key or a pointer. A field shows its focus ring for both, so the ring cannot tell them apart.
+let keyed = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", () => { keyed = true; }, true);
+  document.addEventListener("pointerdown", () => { keyed = false; }, true);
+}
+
+/** A refresh can remove the focused link. The surrounding region then takes the focus, so the keyboard still works. */
+function keepFocus(content: HTMLElement, region: HTMLElement) {
+  let focused: Node | null = null;
+  const remember = (event: FocusEvent) => { focused = event.target instanceof Node ? event.target : null; };
+  const observer = new MutationObserver(() => {
+    if (!focused || focused.isConnected) return;
+    focused = null;
+    if (document.activeElement === document.body) region.focus({preventScroll: true});
+  });
+  content.addEventListener("focusin", remember);
+  observer.observe(content, { childList: true, subtree: true });
+  return () => {
+    observer.disconnect();
+    content.removeEventListener("focusin", remember);
+  };
+}
+
+/**
+ * The part of a catalog card above its buttons. The front fills it and the story follows below, where it cannot change the outer size.
+ * A wheel or a trackpad opens the story by scrolling. The button opens it for a finger and the keyboard.
+ */
+export function CardInside({ id, name, query, versions, drafts, open, change, expand, children }: Detail & {
+  name: string; open: boolean; change: (open: boolean) => void; expand: () => void; children: ReactNode;
+}) {
+  const inside = useRef<HTMLDivElement>(null), start = useRef<HTMLDivElement>(null), last = useRef<EventTarget | null>(null);
+  useLayoutEffect(() => {
+    const box = inside.current!, story = start.current!;
+    if (!open) { box.scrollTop = 0; return; }
+    if (!box.scrollTop) {
+      // The keyboard waits at the story. From the box, the next Tab would reach the front and scroll the card back.
+      story.focus({preventScroll:true});
+      box.scrollTo({ top:box.clientHeight, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+    return keepFocus(box,story);
+  }, [open]);
+  return <div ref={inside} id={"story-" + id} className={s.inside} data-open={open || undefined}
+    onFocus={({ target, currentTarget:box }) => {
+      const story = start.current!, again = target === last.current;
+      last.current = target;
+      // Only a stop the keyboard newly reached moves the card. A press leaves it alone, and so does the window coming back.
+      // The story itself takes the keyboard when the card opens, and then the card is already on its way there.
+      if (!open || !keyed || again || target === story) return;
+      // The browser centres what the keyboard reached, which can leave half of each face. Before the next frame one face shows whole.
+      requestAnimationFrame(() => {
+        if (document.activeElement !== target) return;
+        const face = !story.contains(target) ? 0 : box.scrollTop < box.clientHeight - 1 ? box.clientHeight : undefined;
+        if (face === undefined) return;
+        box.scrollTop = face;
+        // The page was placed for where the stop stood before. In a short window it may now lie outside.
+        target.scrollIntoView({ block:"nearest", inline:"nearest" });
+      });
+    }}
+    onBlur={event => { if (event.relatedTarget) last.current = null; }}
+    onScroll={({ currentTarget:box }) => {
+      if (box.scrollTop > 0) { if (!open) change(true); return; }
+      // Back at the front. A field or a link in use keeps the story.
+      const at = document.activeElement, used = at !== start.current && box.contains(at);
+      if (open && !used) change(false);
+    }}>
+    {children}
+    <div ref={start} className={s.story} {...(open && { tabIndex:-1, role:"region", "aria-label":name })}>{open && <CardStory id={id} name={name} query={query} versions={versions} drafts={drafts} expand={expand}/>}</div>
   </div>;
-  if (!record || enter) return <div ref={panel} role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>;
-  return <div ref={panel} className={s.details}>
-    <div className={s.stage}><Gallery product={record} tr={tr}/></div>
-    <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
-      <span className={s.brand} lang="en">{record.variant.brand}</span><h2>{record.variant.model}</h2>
-      <Specs product={record} tr={tr}/><Lowest item={record} tr={tr}/>
-      <div className={s.controls}>{children}<a className={s.primary} href={href}>
-        {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
-    </div>
+}
+
+function CardStory({ id, name, query, versions, drafts, expand }: Detail & { name: string; expand: () => void }) {
+  const tr = query.lang === "tr", href = detailUrl(query,id);
+  const { record, missing, retry } = useProduct(id,query,versions);
+  // The conversation comes after the first answer. Earlier, the browser would hold it in place and scroll past the story.
+  const [met, meet] = useState(false);
+  if (record !== undefined && !met) meet(true);
+  return <>
+    <div className={s.crown}><strong>{name}</strong>
+      <button type="button" onClick={expand} aria-label={(tr ? "Geniş aç " : "Open wide ") + name}><Icon name="expand" size={17}/></button></div>
+    {record === null ? <p role="alert"><Unavailable missing={missing} retry={retry} tr={tr}/></p> :
+      !record ? <Pending tr={tr} compact/> : <>
+        {photos(record).length > 1 && <Gallery product={record} tr={tr}/>}
+        <Specs product={record} tr={tr}/>
+        <Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} tr={tr} watch={href}/>
+      </>}
+    {met && <Comments product={id} drafts={drafts} tr={tr}/>}
+  </>;
+}
+
+export function QuickView({ id, query, href, children, versions, drafts }: Detail & { href: string; children: ReactNode }) {
+  const tr = query.lang === "tr";
+  const { record, missing, enter, retry } = useProduct(id,query,versions);
+  const panel = useRef<HTMLDivElement>(null);
+  const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
+  // A new snapshot replaces the product. The conversation next to it stays, with its draft.
+  const [met, meet] = useState(false);
+  useLayoutEffect(() => {
+    const content = panel.current;
+    const viewer = content?.parentElement;
+    if (!content || !viewer) return;
+    if (phase === "ready") meet(true);
+    const dialog = viewer.closest("dialog");
+    if (dialog && !content.contains(document.activeElement)) dialog.scrollTop = 0;
+    // React may remove focused links before effect cleanup, even on a same-version retry.
+    if (dialog?.open && document.activeElement === document.body) viewer.focus({preventScroll: true});
+    // Photo failures and source updates can remove a focused link without a phase change.
+    return keepFocus(content,viewer);
+  }, [phase]);
+  const product = phase === "ready" && record;
+  return <div ref={panel} className={met || product ? s.details : undefined}>
+    {product ? <div className={s.stage}><Gallery product={product} tr={tr}/></div> : phase === "error" ? <div className={s.empty} role="alert">
+      <Unavailable missing={missing} retry={retry} tr={tr}/>
+    </div> : <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>}
+    {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
+      {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
+        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>
+        <div className={s.controls}>{children}<a className={s.primary} href={href}>
+          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
+        <Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}
+      <Comments product={id} drafts={drafts} tr={tr}/>
+    </div>}
   </div>;
 }

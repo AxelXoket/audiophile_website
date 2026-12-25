@@ -12,6 +12,7 @@ const paths = {
   sun:"M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4",
   expand:"M5 19 19 5M6 5h13v13",
   up:"M12 21V3m-7 7 7-7 7 7",
+  user:"M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4.5 20.5c.8-3.7 3.7-5.5 7.5-5.5s6.7 1.8 7.5 5.5",
 };
 export function Icon({name,size=20,fill=false}:{name:keyof typeof paths,size?:number,fill?:boolean}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill={fill?"currentColor":"none"} stroke="currentColor"

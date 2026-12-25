@@ -63,12 +63,13 @@ public sealed partial class CatalogTests
         if (topic == null) return;
         var record = JsonNode.Parse((string)(await Scalar(admin,
             "SELECT to_jsonb(c)::text FROM projection.catalog_check c"))!)!.AsObject();
-        Assert.Equal(new[] { "decision", "hardware_version", "id", "opened", "topic" },
+        Assert.Equal(new[] { "attempt", "decision", "hardware_version", "id", "opened", "topic" },
             record.Select(p => p.Key).Order(StringComparer.Ordinal));
         Assert.Equal(Unit.Id, (string)record["id"]!);
         Assert.Equal(topic, (string)record["topic"]!);
         Assert.Equal(expected, (string)record["decision"]!);
         Assert.Equal(1L, (long)record["hardware_version"]!);
+        Assert.Equal(1L, (long)record["attempt"]!);
     }
 
     [Theory]

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAccount } from "../app/account.ts";
+import { accountMemory, createAccount } from "../app/account.ts";
 import { actions, providerNames, questionFrom } from "../app/actions.ts";
 import { signInOptions } from "../app/access.ts";
 
@@ -38,7 +38,7 @@ async function session(...replies) {
     const reply = replies.shift();
     assert.ok(reply, "unexpected request");
     return typeof reply === "function" ? reply(item) : reply;
-  }, state => history.push(state));
+  }, state => history.push(state), false, accountMemory());
   assert.equal(await controller.refresh(), true);
   return { api:actions(controller.session()), calls, controller, history };
 }
@@ -134,7 +134,7 @@ for (const [mode,path] of [["all","sessions"],["erase","me"]])
     const {api,history,calls} = await session(empty());
     await api.leave(mode);
     assert.deepEqual([calls[0].method,calls[0].path],["DELETE","/api/v1/"+path]);
-    assert.equal(history.at(-1).kind,"signed-out");
+    assert.deepEqual(history.at(-1),{kind:"signed-out"});
     assert.equal(api.signal.aborted,true);
   });
 test("history deletion closes its subscription before the next event", async () => {
@@ -160,7 +160,7 @@ test("private history listing keeps the download cursor separate", async () => {
 test("a stale session cannot delete history and gets no more private events", async () => {
   const {api,history} = await session(json({},403));
   await assert.rejects(api.eraseHistory(id),{status:403});
-  assert.equal(history.at(-1).kind,"signed-out");
+  assert.deepEqual(history.at(-1),{kind:"signed-out",ended:true});
   await assert.rejects(api.notifications(),{name:"AbortError"});
 });
 test("only one correctly scoped authenticator can release eight distinct codes", async () => {
@@ -223,7 +223,7 @@ for (const operation of ["stream", "submission", "watch"]) {
         return json({},403);
       }
       return json({});
-    }, view => views.push(view));
+    }, view => views.push(view), false, accountMemory());
     await controller.refresh();
     const api = actions(controller.session());
     const result = operation === "stream" ? api.follow(id, assert.fail) :
@@ -238,7 +238,7 @@ for (const operation of ["stream", "submission", "watch"]) {
 test("an unauthorized stream ends the session", async () => {
   const {api,history} = await session(json({},401));
   await assert.rejects(api.follow(id,assert.fail),{status:401});
-  assert.equal(history.at(-1).kind,"signed-out");
+  assert.deepEqual(history.at(-1),{kind:"signed-out",ended:true});
 });
 
 test("unrelated refresh and collection changes cannot discard an uncertain reservation", async () => {

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { HumanCheck, type Challenge } from "./challenge";
-import { authenticate, registrationError, restoreCheckpoint, signInOptions, type Checkpoint, type RegistrationField } from "./access";
-import { entryUrl, googleSelection, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
+import { authenticate, lapsedCheckpoint, registrationError, restoreCheckpoint, signInOptions, type Checkpoint, type RegistrationField } from "./access";
+import { arrival, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
 import { AccountError } from "./account";
 import { Icon } from "./Icons";
-import { Pending } from "./Pending";
+import { Pending, refusals, retryIn } from "./Pending";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Starlight, type Playback } from "./Starlight";
@@ -17,8 +17,8 @@ function rememberStep(step?: Checkpoint) {
   history.replaceState(state, "", location.pathname + location.hash);
 }
 
-export function SignIn({ target, mode, legacy, playback, identity }: {
-  target: Workspace; mode: Entry; legacy: boolean; playback?: Playback; identity: string;
+export function SignIn({ target, mode, legacy, playback, identity, reason = "", leave }: {
+  target: Workspace; mode: Entry; legacy: boolean; playback?: Playback; identity: string; reason?: string; leave: () => void;
 }) {
   const { page, area, ids } = target;
   const tr = page.lang === "tr";
@@ -31,7 +31,12 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
   const registration = step === "register";
   const credentials = registration || step === "login";
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(() => {
+    // A step that ran out of time left its mark in this history entry. The first form is back, so say why.
+    const lapsed = lapsedCheckpoint(history.state?.check);
+    return lapsed === "email" ? tr ? "Kodun süresi doldu. Formu yeniden gönder." : "The code expired. Submit the form again." :
+      lapsed ? tr ? "Doğrulama adımının süresi doldu. Yeniden giriş yap." : "The verification step expired. Sign in again." : reason;
+  });
   const [invalid, setInvalid] = useState<RegistrationField>();
   const [challenge, setChallenge] = useState<Challenge>();
   const [captcha, setCaptcha] = useState("");
@@ -52,6 +57,8 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
   };
   useEffect(() => {
     if (location.search) rememberStep(check);
+    // A mark that is no longer a step has been told above. Another load is then an ordinary visit.
+    else if (!check && history.state?.check) rememberStep();
     if (registration || check !== "google-check") rememberGoogle("clear");
     if (!check) googleSelection("clear", location);
     return () => pending.current?.abort();
@@ -112,9 +119,11 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
         rememberStep();
         const destination = check === "google-factor" ? googleSelection("consume",location) : null;
         navigating = true;
-        location.replace(destination || (legacy ? "/account" : workspaceUrl(area,page,ids) || "/" + page.lang + "/account"));
+        leave();
+        location.replace(arrival(destination || (legacy ? null : workspaceUrl(area,page,ids))));
       } else if (result.next === "login") {
         rememberStep();
+        mailConfirmed("save");
         navigating = true;
         location.replace(entryUrl("login",target));
       } else if (result.next === "captcha") {
@@ -128,7 +137,8 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof AccountError ? error.status : 0;
-      setNotice(status === 429 ? tr ? "Biraz bekleyip tekrar dene." : "Wait before trying again." :
+      const wait = error instanceof AccountError && error.retryAfter;
+      setNotice(status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip tekrar dene." : "Wait before trying again." :
         status === 401 ? credentials ? tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details." :
           tr ? "Kodu kontrol et veya yeniden başla." : "Check the code or start again." :
         status === 422 ? tr ? "Bilgilerini ve parolanı kontrol et." : "Check your details and password." :
@@ -153,7 +163,9 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
   const form = <div className={ready ? c.auth + " " + m.readyEntry : c.auth}>
     <h1>{title}</h1>
     {step === "email" && <p>{tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email."}</p>}
-    {step === "login" && history.state?.registered && <p role="status">{tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
+    {step === "login" && history.state?.registered && <p role="status">{history.state.registered === "mail" ?
+      tr ? "E-posta doğrulandı. Giriş yap." : "Email confirmed. Sign in." :
+      tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
     {loading && (playback ? <div className={entry.options}><Pending tr={tr} compact/></div> : <Pending tr={tr} compact/>)}
     {credentials && failed && <div role="alert">
       <p>{tr ? "Giriş seçenekleri alınamadı." : "Sign-in options unavailable."}</p>
@@ -163,9 +175,10 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
       <form method="post" action="/auth/google" onSubmit={event => {
         if (busy || pending.current) { event.preventDefault(); return; }
         rememberGoogle(remember && !registration && challenge?.action !== "google" ? "save" : "clear");
-        if (challenge?.action !== "google") {
+        // The fixed address is no place to return to, so only a section page saves one.
+        if (challenge?.action !== "google" && !legacy) {
           const [pathname, selection] = (workspaceUrl(area,page,ids) ?? "").split("#");
-          googleSelection("save", legacy ? location : { pathname, hash:"#"+selection });
+          googleSelection("save", { pathname, hash:"#"+selection });
         }
         rememberStep();
         setBusy(true);
@@ -182,7 +195,8 @@ export function SignIn({ target, mode, legacy, playback, identity }: {
       </form>
       <div className={c.divider}>{tr ? "veya" : "or"}</div>
     </>}
-    <form key={step} method="post" onChange={() => setInvalid(undefined)} onSubmit={event => {
+    <form key={step} method="post" {...refusals(tr, name => name === "email" ? messages.email : undefined)}
+      onChange={() => setInvalid(undefined)} onSubmit={event => {
       event.preventDefault();
       void submit(event.currentTarget);
     }}>

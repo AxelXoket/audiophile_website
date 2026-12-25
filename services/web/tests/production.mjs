@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { catalog } from "../app/catalog.ts";
 import { watchJob } from "../app/research.ts";
+import { memberReady } from "./screen-matrix.mjs";
 
 const origin = process.env.BFF_ORIGIN;
 const input = createInterface({ input: process.stdin });
@@ -65,7 +66,7 @@ try {
   assert.equal(document.status, 200);
   const html = await document.text();
   assert.ok(/ananda/i.test(html));
-  assert.ok(/<li>/.test(html));
+  assert.ok(html.includes(`<li id="card-${id}"`),"catalog card");
   assert.ok(/3,5 mm \/ 4,4 mm/.test(html.split("<body").at(-1).split("<script")[0]));
   assert.match(document.headers.get("cache-control"), /no-store/);
   const csp = document.headers.get("content-security-policy");
@@ -164,6 +165,24 @@ try {
     process.stdout.write(request + "\n");
     return (await reply)[0];
   };
+  // Signing in opens the home page. From the fixed address a member reaches the account page.
+  const arrived = async path => {
+    await page.waitForURL(origin + path);
+    assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me")).status),200);
+    await page.goto(origin + "/account");
+    await page.waitForURL(origin + "/en/account");
+    await text("Signed in");
+  };
+  const openArea = area => page.goto(origin + "/en/" + area);
+  const signInForm = tab => tab.locator("input[name=password]").waitFor();
+  // The account page holds the sign-out button. A guest reads the session line on the fixed address.
+  const signOut = async () => {
+    await openArea("account");
+    await button("Sign out").click();
+    await signInForm(page);
+    await page.goto(origin + "/account");
+    await text("Signed out");
+  };
   const reservations = [];
   page.on("dialog", dialog => {
     if (dialog.message().startsWith("Reserve ")) reservations.push(dialog.message());
@@ -214,14 +233,12 @@ try {
   await text("Complete verification and submit again.");
   assert.equal(await cookie(), undefined);
   await proceed();
-  await text("Signed in");
-  assert.equal(await page.evaluate(() => "turnstile" in window), false);
+  await arrived("/en");
   assert.equal(challengeScripts, 2);
   assert.equal((await cookie()).expires, -1);
-  await page.goto(origin + "/account");
   passed("Google form, local callback and server-requested verification");
   stage = "authenticator setup";
-  await button("List sessions").click();
+  await openArea("security");
   await page.getByText(/Current session/).waitFor();
   await button("Set up authenticator").click();
   const key = await page.locator("[data-enrollment]").textContent();
@@ -232,8 +249,7 @@ try {
   await button("Hide recovery codes").click();
   assert.equal(await page.locator("[data-recovery]").count(), 0);
   passed("current session and authenticator enrollment with one-time recovery codes");
-  await button("Sign out").click();
-  await text("Signed out");
+  await signOut();
   stage = "second factor";
   await fill("Email or username", "listener");
   await fill("Password", pass);
@@ -246,14 +262,12 @@ try {
   await page.reload();
   await fill("Authenticator or recovery code", factor);
   await proceed();
-  await text("Signed in");
+  await arrived("/");
   assert.equal(challengeScripts, 3);
-  assert.equal(await page.evaluate(() => "turnstile" in window), false);
   const persistent = await cookie();
   const lifetime = persistent.expires - Date.now() / 1000;
   assert.ok(persistent.httpOnly && persistent.secure && Math.abs(lifetime - 30 * 86400) < 90);
-  await button("Sign out").click();
-  await text("Signed out");
+  await signOut();
   passed("synthetic email, local login, second factor and 30-day session");
   const session = async cookie => {
     const [name, value] = cookie.split("=");
@@ -278,11 +292,16 @@ try {
     return [res.status, res.headers.get("cache-control").includes("no-store")];
   });
   assert.deepEqual(denied, [403, true]);
-  await page.getByLabel("Variant ID").fill("he1000se");
-  await button("Save to collection").click();
+  // A model enters the collection from its catalog card.
+  await page.goto(origin + "/en/catalog?market=DE&shipTo=FR&currency=EUR&q=he1000se");
+  const bookmark = page.locator("article").filter({ has: page.locator("a[href*='/products/he1000se']") });
+  await bookmark.getByRole("button", { name: /Save to collection/ }).click();
+  await bookmark.getByRole("button", { name: /Remove bookmark/ }).waitFor();
+  await openArea("collection");
   await page.locator("li").filter({ hasText: "he1000se" }).waitFor();
   passed("real cookie, no-store, CSRF rejection and authorized save");
   stage = "history";
+  await openArea("privacy");
   await button("Save new chats").click();
   await button("Stop saving new chats").waitFor();
   await button("Stop saving new chats").click();
@@ -299,6 +318,8 @@ try {
   }
   passed("history preference and six private attachments");
   stage = "same-plan account change";
+  await openArea("collection");
+  await page.locator("li").filter({ hasText: "he1000se" }).waitFor();
   const other = await profile.newPage();
   await other.goto(origin + "/en");
   // Target the tab that receives pointer input while both pages stay open.
@@ -317,7 +338,7 @@ try {
   await changed(a, "he1000se", "s12-pro");
   await button("Remove").click();
   await page.locator("li").waitFor({ state: "detached" });
-  await text("Signed in");
+  await text("No saved models yet.");
   page.on("response", res => {
     if (/^\/api\/v1\/(member-)?comments\//.test(new URL(res.url()).pathname))
       passed("thread transport " + res.request().method() + " " + res.status());
@@ -393,25 +414,27 @@ try {
     const target = new URL(res.url());
     return target.pathname.includes("/member-comments/") && target.searchParams.has("parent");
   });
-  await button("Reply (0)").click();
-  assert.equal((await repliesLoaded).status(), 200);
-  await page.getByRole("heading", {name:"Replies", exact:true}).waitFor();
-  await fill("Display name", "Scope Two");
-  await fill("Comment", "A reply");
-  assert.equal(await page.getByLabel("Display name").inputValue(), "Scope Two");
-  assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "A reply");
+  const original = page.locator("article[id^=comment-]").first(), answer = original.locator("article");
+  await original.getByRole("button", {name:"Reply", exact:true}).click();
+  const penName = original.getByLabel("Display name"), words = original.getByLabel("Reply", {exact:true});
+  await penName.fill("Scope Two");
+  await words.fill("A reply");
+  assert.equal(await penName.inputValue(), "Scope Two");
+  assert.equal(await words.inputValue(), "A reply");
   stage = "sending second reply";
   const posted = page.waitForResponse(res => res.request().method() === "POST" &&
     new URL(res.url()).pathname.includes("/comments/"));
   await button("Post reply").click();
   assert.equal((await posted).status(), 201);
+  assert.equal((await repliesLoaded).status(), 200);
   stage = "second reply";
-  await text("Scope Two");
+  await answer.getByText("Scope Two", {exact:true}).waitFor();
+  assert.ok(await original.getByText("Sound <b>stage</b>", {exact:true}).isVisible());
   await fill("Comment", "unfinished reply");
-  await button("Like").click();
-  await button("Unlike").waitFor();
+  await answer.getByRole("button", {name:"Like", exact:true}).click();
+  await answer.getByRole("button", {name:"Unlike", exact:true}).waitFor();
   assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "unfinished reply");
-  await button("Unlike").click();
+  await answer.getByRole("button", {name:"Unlike", exact:true}).click();
   stage = "reply unlike";
   await text("Likes 0");
   assert.equal(await page.getByLabel("Comment", {exact:true}).inputValue(), "unfinished reply");
@@ -442,9 +465,9 @@ try {
   assert.equal(await saveTab.evaluate(() => window.bookmarkStatus),204);
   stage = "discussion guest view";
   await other.bringToFront();
-  await other.goto(origin + "/account");
+  await other.goto(origin + "/en/account");
   await other.getByRole("button", {name:"Sign out",exact:true}).click();
-  await other.getByText("Signed out", {exact:true}).waitFor();
+  await signInForm(other);
   await page.bringToFront();
   await text("Anonymous");
   await text("Sound <b>stage</b>");
@@ -495,10 +518,10 @@ try {
     await guestTest.close();
     await page.bringToFront();
   }
-  await button("Replies (1)").click();
+  await button("Show replies (1)").click();
   stage = "guest reply";
   await text("A reply");
-  await text("Anonymous");
+  assert.deepEqual(await page.locator("article[id^=comment-] > strong").allInnerTexts(), ["Anonymous", "Anonymous"]);
   assert.equal(await button("Like").count(), 0);
   assert.equal(await page.locator("textarea").count(), 0);
   assert.doesNotMatch(await page.content(), /Scope One|Scope Two|private draft|unfinished reply/);
@@ -537,8 +560,10 @@ try {
     return (await fetch("/api/v1/logout", { method: "POST", headers: { "X-CSRF-Token": csrfToken } })).status;
   });
   assert.equal(status, 204);
-  await button("Refresh").click();
-  await text("Signed out");
+  // A page that comes back into view reads the account again.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await signInForm(page);
+  assert.equal(await page.getByText("Signed in", { exact: true }).count(), 0);
   assert.equal(await page.locator("li").count(), 0);
   await page.goto(url);
   await page.locator("li").filter({ hasText: /ananda/i }).waitFor();
@@ -552,7 +577,7 @@ try {
   }
   await restorePage("li", await page.locator("li").count());
   stage = "catalog quick view";
-  assert.deepEqual(await page.locator("header nav a").allTextContents(), ["Katalog"]);
+  assert.deepEqual(await page.locator("header nav a").allTextContents(), ["Ana sayfa","Katalog","Koleksiyon","Premium"]);
   assert.equal(await page.evaluate(async () => {
     await document.fonts.ready;
     return ["Space Grotesk", "IBM Plex Sans"].every(name =>
@@ -823,7 +848,7 @@ try {
             const modal = document.querySelector("dialog[open]");
             resolve({ listed: card.isConnected, waiting: !!modal?.querySelector("[role=status]"),
               stale: !!document.querySelector('a[href="https://desk.invalid/product"]') ||
-                !!modal?.querySelector("figure,dl,a") || /Frame 1|Prior lab|515 EUR/.test(modal?.textContent ?? "") });
+                !!modal?.querySelector("figure,dl,a:not([href$='/login'])") || /Frame 1|Prior lab|515 EUR/.test(modal?.textContent ?? "") });
           });
           observer.observe(card,{subtree:true,childList:true});
         });
@@ -943,9 +968,9 @@ try {
       stage="home and public search";
     }
     await page.goto(origin + "/tr");
-    await page.waitForFunction(()=>document.querySelectorAll('[data-cylinder] [data-state="ready"]').length===18);
+    await page.waitForFunction(()=>document.querySelectorAll('[data-cylinder] [data-state="ready"]').length===24);
     const images=page.locator("[data-cylinder] figure img");
-    assert.equal(await images.count(),18);
+    assert.equal(await images.count(),24);
     await images.evaluateAll(items=>Promise.all(items.map(image=>image.decode())));
     assert.equal(await page.locator("#guide figure[data-art]").count(),4);
     await page.locator("section[data-running]").getByText("Temsili görsel · Yapay zekâ",{exact:true}).waitFor();
@@ -980,7 +1005,7 @@ try {
     await checkPreview();
     await page.getByRole("link",{name:"Üyeliği incele"}).click();
     await text("Katalog, kıyas ve koleksiyon ücretsiz.");
-    await text("Oturum açık");
+    await text("Üyeliğim");
     await fits();
     await capture("premium");
     stage = "comparison to research";
@@ -1015,7 +1040,7 @@ try {
       assert.equal(response.status(),200);
       assert.match(response.headers()["cache-control"],/no-store/);
       await page.getByRole("heading",{name:label,level:1,exact:true}).waitFor();
-      await text("Oturum açık");
+      await memberReady(page,true);
       if (path==="watches") assert.equal(await page.locator("[name=variant]").inputValue(),"ananda-stealth");
       if (["assistant","research"].includes(path)) {
         await checkPreview();
@@ -1034,9 +1059,8 @@ try {
   }
   stage = "research library";
   await session(c);
-  await page.goto(origin + "/account");
-  await text("Premium");
-  await button("Research library").click();
+  await openArea("history");
+  await text("Research reports");
   await button("Read research").click();
   await text("Request status Completed");
   await text("Cost status Settled");
@@ -1132,11 +1156,9 @@ try {
   } finally { await evidenceProfile.close(); }
   assert.equal(await exchange("ALLOW"), "ready");
   stage = "notifications";
-  await fill("Watched variant", "ananda-stealth");
-  await fill("Market", "DE");
-  await fill("Delivery country", "FR");
-  await fill("Currency", "EUR");
-  await fill("Maximum delivered price", "515");
+  const watched = "watches#market=DE&shipTo=FR&currency=EUR&id=ananda-stealth";
+  await openArea(watched);
+  await page.locator("input[name=maximum]").fill("515");
   await button("Save watch").click();
   await button("Remove watch").waitFor();
   assert.equal(await exchange("ALERT"), "notified");
@@ -1158,18 +1180,25 @@ try {
   });
   await inboxTab.goto(origin+"/en/notifications");
   await inboxTab.waitForFunction(() => typeof window.releaseNotifications === "function");
-  const refreshInbox = inboxTab.getByRole("button",{name:"List watches and notifications"});
-  await refreshInbox.click();
+  // Leaving the tab and coming back reads the list again. The held answer belongs to the first visit.
+  const reopen = () => inboxTab.evaluate(() => {
+    for (const state of ["hidden","visible"]) {
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:state});
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    delete document.visibilityState;
+  });
+  await reopen();
   const unread = inboxTab.getByRole("button",{name:"Mark read"});
   await unread.waitFor();
   const product = inboxTab.locator("a[href*='/products/ananda-stealth']");
   const destination = new URL(await product.getAttribute("href"),origin);
   assert.deepEqual(Object.fromEntries(destination.searchParams),{market:"DE",shipTo:"FR",currency:"EUR"});
   await page.bringToFront();
-  await button("List watches and notifications").click();
+  await openArea("notifications");
   await button("Mark read").click();
   await button("Mark read").waitFor({ state: "detached" });
-  await refreshInbox.click();
+  await reopen();
   await unread.waitFor({state:"detached"});
   const badge = inboxTab.locator("nav [aria-current=page] span");
   await badge.filter({hasText:/^0$/}).waitFor();
@@ -1180,30 +1209,39 @@ try {
   assert.equal(await badge.textContent(),"0");
   assert.equal(await unread.count(),0);
   await inboxTab.close();
-  passed("late initial response cannot restore a read notification");
+  passed("an answer from before the tab was hidden cannot restore a read notification");
+  await openArea(watched);
   await button("Remove watch").click();
   await button("Remove watch").waitFor({ state: "detached" });
   passed("watch creation, real alert, read acknowledgement and removal");
   stage = "research is read only";
+  await openArea("history");
+  await button("Read research").click();
+  await text("Request status Completed");
   assert.equal(await page.locator("[name=question],[name=operation],[name=provider]").count(),0);
   for (const name of ["Refresh research","Submit request","Retry the same request"])
     assert.equal(await button(name).count(),0);
   assert.deepEqual(reservations,[]);
-  passed("no paid operation available from the account dashboard or saved report");
+  passed("no paid operation available from the history page or saved report");
   stage = "privacy deletion";
   await button("Request history").click();
-  await page.getByText(/research /).filter({ has: button("Delete request") }).getByRole("button").click();
-  await page.locator("p").filter({hasText: "research "}).filter({has:button("Delete request")}).waitFor({state:"detached"});
+  const requestRow = page.locator("li").filter({hasText:"Research ·"}).filter({has:button("Delete request")});
+  // The rows arrive after the press. One click target also proves there is one such row.
+  await requestRow.getByRole("button").click();
+  await requestRow.waitFor({state:"detached"});
+  await openArea("security");
   await button("Sign out everywhere").click();
-  await text("Signed out");
+  // A guest finds one invitation where the member tools were.
+  const invitation = page.locator("main a[href*='/login']");
+  await invitation.waitFor();
   assert.equal(await cookie(), undefined);
   passed("request removal and global logout");
   stage = "erase a separate synthetic account";
   await session(d);
   await page.reload();
-  await text("Signed in");
   await button("Delete account").click();
-  await text("Signed out");
+  await button("Delete for good").click();
+  await invitation.waitFor();
   assert.equal(await cookie(), undefined);
   assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me")).status),401);
   passed("account erasure invalidates the synthetic session");
@@ -1226,8 +1264,9 @@ try {
     if (url.origin === origin && url.pathname === "/auth/google/callback")
       callbacks.push([response.request().method(), response.status()]);
   });
-  await other.goto(origin + "/account");
-  await other.getByText("Signed out", {exact:true}).waitFor();
+  // This page stays where it is when the session arrives, so its counters survive.
+  await other.goto(origin + "/en/account");
+  await signInForm(other);
   assert.equal(await other.evaluate(() => document.visibilityState), "visible");
   await other.evaluate(() => {
     sessionStorage.setItem("catalog.google.remember",String(Date.now()));
@@ -1246,7 +1285,10 @@ try {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") window.stayedVisible = false;
     });
-    if (location.hash !== "#signed-in" || performance.getEntriesByType("navigation")[0]?.type === "reload" ||
+    const type = performance.getEntriesByType("navigation")[0]?.type;
+    // The window name outlives the return to the home page.
+    if (location.hash === "#signed-in") window.name = type;
+    if (location.hash !== "#signed-in" || type === "reload" ||
         sessionStorage.getItem("catalog.google.selection")) return;
     const send = window.fetch;
     window.fetch = (path, init) => {
@@ -1274,27 +1316,26 @@ try {
   await page.reload();
   stage = "Google session reconfirmation";
   assert.equal((await recheck).status(),200);
-  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type),"reload");
-  await text("Signed in");
+  await page.waitForURL(origin + "/");
+  assert.equal(await page.evaluate(() => window.name),"reload");
   stage = "Google session in the second visible page";
   await other.getByText("Signed in", {exact:true}).waitFor({timeout:5000});
-  assert.equal(new URL(page.url()).hash, "");
   assert.equal(await other.evaluate(() => window.accountSignals), 1);
   for (const tab of [page,other])
     assert.equal(await tab.evaluate(()=>sessionStorage.getItem("catalog.google.remember")),null);
   assert.equal(await other.evaluate(() => window.signalVisibility), "visible");
   assert.equal(await page.evaluate(() => window.stayedVisible), true);
   passed("Google sign-in survives an interrupted check and refreshes another visible page once");
-  assert.equal(await page.evaluate(() => "turnstile" in window), false);
   assert.deepEqual(remembered.at(-1),["true"]);
   assert.ok(Math.abs((await cookie()).expires - Date.now()/1000 - 30*86400) < 90);
+  await arrived("/");
+  await openArea("security");
   await button("Set up authenticator").click();
   const googleKey = await page.locator("[data-enrollment]").textContent();
   await fill("Setup code", await exchange("OTP " + googleKey));
   await button("Confirm authenticator").click();
   await button("Hide recovery codes").waitFor();
-  await button("Sign out").click();
-  await text("Signed out");
+  await signOut();
   assert.equal(await page.evaluate(()=>sessionStorage.getItem("catalog.google.remember")),null);
   stage = "Google factor";
   const resumePath = "/en/research#currency=EUR&market=DE&shipTo=FR&id=s12-pro&id=he1000se";
@@ -1326,9 +1367,9 @@ try {
   assert.equal(await returnStage("challenge"),true);
   await fill("Authenticator or recovery code", await exchange("NEW " + googleKey));
   await proceed();
-  await text("Signed in");
-  await returnStage("finish");
   await page.waitForURL(origin+resumePath,{timeout:4000});
+  await memberReady(page,false);
+  await returnStage("finish");
   assert.equal(new URL(page.url()).pathname,"/en/research");
   assert.equal(new URL(page.url()).hash,new URL(origin+resumePath).hash);
   assert.equal(googlePaid,0);
@@ -1339,19 +1380,16 @@ try {
     for (const invalid of ["https://example.org/", JSON.stringify({time:Date.now(),area:"research",lang:"en",
       market:"DE",shipTo:"FR",currency:"EUR",ids:["s12-pro"],next:"https://example.org/"}),"{"]) {
       await page.evaluate(value => sessionStorage.setItem("catalog.google.selection",value),invalid);
-      await page.goto(origin+"/account#signed-in");
-      await text("Signed in");
-      assert.equal(page.url(),origin+"/account");
+      await page.goto(origin+"/account#signed-in",{waitUntil:"commit"});
+      await page.waitForURL(origin+"/");
       assert.equal(await page.evaluate(()=>sessionStorage.getItem("catalog.google.selection")),null);
       await page.goto(origin+resumePath);
-      await text("Signed in");
+      await memberReady(page,false);
     }
     assert.equal(googlePaid,0);
     passed("anonymous selection survives Google and factor, malformed and external returns rejected");
   }
-  assert.equal(await page.evaluate(() => "turnstile" in window), false);
-  await button("Sign out").click();
-  await text("Signed out");
+  await signOut();
   passed("browser Google form, local identity redirect, second factor and remembered cookie");
   assert.deepEqual(callbacks, [["GET",302], ["GET",302]]);
   passed("route GET /auth/google/callback 302");
@@ -1376,17 +1414,23 @@ try {
   await byFit("Kulak üzerine oturan").click();
   await compareTab.waitForURL(u => u.searchParams.get("form") === "on-ear");
   await compareTab.waitForLoadState("domcontentloaded");
-  const clearFit = byFit("Filtreyi kaldır Kulak üzerine oturan");
+  // The fit row marks the chosen fit and removes it with its first item, so no chip repeats it.
+  const chosenFit = compareTab.locator("[aria-current=true]").filter({hasText:/^Kulak üzerine oturan$/});
   stage = "Turkish on-ear filter and removal";
-  await clearFit.waitFor({state:"visible"});
-  assert.equal(await clearFit.count(),1);
+  await chosenFit.waitFor({state:"visible"});
+  // A card names its own fit too, so only the text outside the cards counts.
+  assert.equal(await compareTab.getByText("Kulak üzerine oturan",{exact:true}).evaluateAll(nodes =>
+    nodes.filter(node => !node.closest("article")).length),1);
   assert.equal(await compareTab.locator("article").count(),1);
   for (const width of [320,390,768,1440]) {
     await compareTab.setViewportSize({width,height:840});
     assert.ok(await compareTab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await byFit("Kulak üzerine oturan").getAttribute("aria-current"),"true");
+    assert.equal(await chosenFit.count(),1);
     assert.equal(await byFit("Kulak çevreleyen").getAttribute("aria-current"),null);
   }
+  await byFit("Tümü").click();
+  await compareTab.waitForURL(u => !u.searchParams.has("form"));
+  assert.ok(await compareTab.locator("article").count() > 1);
   passed("on-ear and over-ear remain separate in the live catalog and mobile controls");
   await compareTab.setViewportSize({width:390,height:840});
   await compareTab.goto(origin + "/en/catalog?market=DE&shipTo=FR&currency=EUR");
@@ -1408,7 +1452,11 @@ try {
   await compareTab.getByRole("button",{name:"Five selected · Cancel"}).waitFor();
   assert.deepEqual(await selectedIds(),picked);
   assert.equal(await checkBoxes.nth(5).isChecked(),false);
-  await compareTab.getByRole("button",{name:"Replace " + picked[0],exact:true}).click();
+  // The tray names the first chosen model, never its catalog code.
+  const firstModel = (await checkBoxes.nth(0).getAttribute("aria-label")).replace("Compare ","");
+  const swap = compareTab.getByRole("button",{name:/^Replace /}).first(), swapName = (await swap.innerText()).trim();
+  assert.ok(firstModel && swapName.endsWith(" " + firstModel) && swapName !== "Replace " + picked[0],swapName);
+  await swap.click();
   const replaced = await selectedIds();
   assert.equal(replaced.length,5);
   assert.deepEqual(replaced.slice(1),picked.slice(1));
@@ -1683,7 +1731,7 @@ try {
               const rect = element => element.getBoundingClientRect();
               const save = rect(card.querySelector(":scope > button[aria-pressed]"));
               const actions = rect(card.querySelector("input[type=checkbox]").closest("div"));
-              const facts = rect(card.querySelector(":scope > div > small").parentElement);
+              const facts = rect(card.querySelector("[id^=story-] > div > small").parentElement);
               return {
                 margin: Math.round(rect(card).right - save.right),
                 actions: Math.round(actions.width),

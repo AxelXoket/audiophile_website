@@ -12,7 +12,8 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
     if (!id.replaceAll("\\","/").endsWith("/app/Comments.tsx")) return;
     return code + '\nimport { createRoot } from "react-dom/client";\nimport { createElement } from "react";' +
       '\nimport theme from "./atelier.module.css";' +
-      '\ncreateRoot(document.body).render(createElement("div",{className:theme.site},createElement(Comments,{product:"fixture"})));\n';
+      '\nfunction Fixture() { return createElement(Comments,{product:"fixture",drafts:useDrafts()}); }' +
+      '\ncreateRoot(document.body).render(createElement("div",{className:theme.site},createElement(Fixture)));\n';
   }}]
 });
 const files = [result].flat().flatMap(v => v.output);
@@ -28,7 +29,7 @@ try {
   const profile = await browser.newContext({serviceWorkers:"block",offline:true});
   const requests = [];
   await profile.route("**/*",route => { requests.push(true);return route.abort(); });
-  for (const status of [503,401]) {
+  for (const status of [200,503,401]) {
     const page = await profile.newPage();
     const errors=[];
     page.on("pageerror",error => errors.push(error.message));
@@ -44,7 +45,13 @@ try {
       const initial = Promise.withResolvers();
       window.allowSession = () => initial.resolve();
       window.logout = false;
-      window.finishOldPoll = code => pending.resolve(new Response(null,{status:code,headers}));
+      const thread = () => Response.json({items:[{
+        id:"019f2868-2100-7001-9000-0123456789ab",text:"Product impression",
+        parent:null,createdAt:"2026-12-20T01:01:01Z",name:"Author",mine:false,
+        likes:liked ? 1 : 0, liked, replies:0
+      }],myName:"Reader",remainingMs:60000,next:null},{headers});
+      const old = thread();
+      window.finishOldPoll = code => pending.resolve(code === 200 ? old : new Response(null,{status:code,headers}));
       window.fetch = async (url, init) => {
         await initial.promise;
         if (window.logout) return url.endsWith("/me") ? new Response(null,{status:401,headers}) :
@@ -55,11 +62,7 @@ try {
           return new Response(null,{status:204,headers});
         }
         if (++reads === 2) { window.waiting = true; return pending.promise; }
-        return Response.json({items:[{
-          id:"019f2868-2100-7001-9000-0123456789ab",text:"Product impression",
-          parent:null,createdAt:"2026-12-20T01:01:01Z",name:"Author",mine:false,
-          likes:liked ? 1 : 0, liked, replies:0
-        }],myName:"Reader",remainingMs:60000,next:null},{headers});
+        return thread();
       };
     });
     await page.addScriptTag({content:chunks[0].code});
@@ -71,25 +74,25 @@ try {
     await page.evaluate(()=>window.allowSession());
     await signal.waitFor({state:"detached"});
     const input = page.getByLabel("Comment",{exact:true});
-    await input.fill("Draft");
+    await input.fill("Sentence 41");
     await page.clock.runFor(15001);
     assert.equal(await page.evaluate(() => window.waiting),true);
     await page.getByRole("button",{name:"Like",exact:true}).click();
     await page.getByText("Likes 1",{exact:true}).waitFor();
     await page.evaluate(code => window.finishOldPoll(code),status);
     await page.clock.runFor(100);
-    if (status === 503) {
-      assert.equal(await input.inputValue(),"Draft");
+    if (status !== 401) {
+      assert.equal(await input.inputValue(),"Sentence 41");
       await page.getByText("Likes 1",{exact:true}).waitFor();
       await page.evaluate(() => { window.logout = true; });
       await page.clock.fastForward(60001);
       await page.getByText("Sign in to comment").waitFor();
       assert.equal(await input.count(),0);
-      assert.doesNotMatch(await page.content(),/Draft|Product impression|Posting as Reader/);
+      assert.doesNotMatch(await page.content(),/Sentence 41|Product impression|Posting as Reader/);
     } else {
       await page.getByRole("button",{name:"Reopen comments"}).waitFor();
       assert.equal(await input.count(),0);
-      assert.doesNotMatch(await page.content(),/Draft|Product impression|Posting as Reader/);
+      assert.doesNotMatch(await page.content(),/Sentence 41|Product impression|Posting as Reader/);
     }
     assert.deepEqual(errors,[]);
     console.log("PASS late poll",status,"draft visible",await input.count());

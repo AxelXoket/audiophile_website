@@ -71,7 +71,7 @@ internal static class WebGateway
         }
         app.MapGet("/assets/{file}", (HttpContext http, string file) =>
             !Safe(file) ? Missing(http) :
-            Asset(file, "hero-", ".png") || Asset(file, "hero-meze-", ".png") ? Forward(http, pages, "/assets/" + file, "cover") :
+            Asset(file, "hero-", ".webp") ? Forward(http, pages, "/assets/" + file, "cover") :
             Asset(file, "space-", ".ttf") || Asset(file, "plex-", ".ttf") ? Forward(http, pages, "/assets/" + file, "font") :
             file.EndsWith(".js", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "script") :
             file.EndsWith(".css", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "style") :
@@ -100,16 +100,18 @@ internal static class WebGateway
             var post = HttpMethods.IsPost(request.Method);
             var compare = kind == "html" && path.EndsWith("/compare", StringComparison.Ordinal);
             var detail = kind == "html" && path.Contains("/products/", StringComparison.Ordinal);
-            if (kind == "jpeg" ? !PhotoRequest.Valid(request.QueryString) :
-                request.Query.Keys.Any(key => key is not ("market" or "shipTo" or "currency" or
+            bool Read(string key) => key is "market" or "shipTo" or "currency" or
                 "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
-                "inStock" or "sort" or "limit" or "after" or "q") &&
-                !(kind == "json" && key is "lang" or "sourceCurrency") &&
-                !(compare && key == "id") && !(detail && key == "sourceCurrency") &&
-                !(path == "/account" && key is "verify" or "factor") &&
-                !(path is "/en/register" or "/tr/register" && key == "verify" && request.Query[key] == "google")))
+                "inStock" or "sort" or "limit" or "after" or "q" ||
+                kind == "json" && key is "lang" or "sourceCurrency" ||
+                compare && key == "id" || detail && key == "sourceCurrency" ||
+                path == "/account" && key is "verify" or "factor" ||
+                path is "/en/register" or "/tr/register" && key == "verify" && request.Query[key] == "google";
+            if (kind == "jpeg" ? !PhotoRequest.Valid(request.QueryString) : !request.Query.Keys.All(Read))
             {
-                await Results.Problem(statusCode: 400).ExecuteAsync(http);
+                // A shared or campaign link adds words no page reads. The page then opens at its own address, the API still refuses.
+                if (kind == "html") response.Redirect(path + QueryString.Create(request.Query.Where(pair => Read(pair.Key))));
+                else await Results.Problem(statusCode: 400).ExecuteAsync(http);
                 return;
             }
             var query = kind is "jpeg" or "json" || detail || compare || path.EndsWith("/catalog", StringComparison.Ordinal)
@@ -147,7 +149,7 @@ internal static class WebGateway
             {
                 "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 503,
                 "script" => media?.MediaType is "application/javascript" or "text/javascript" && status == 200,
-                "cover" => media?.MediaType == "image/png" && status == 200,
+                "cover" => media?.MediaType == "image/webp" && status == 200,
                 "font" => media?.MediaType == "font/ttf" && status == 200,
                 "style" => media?.MediaType == "text/css" && status == 200,
                 "jpeg" => media?.MediaType == "image/jpeg" && status == 200 && result.Headers.Contains("Link"),

@@ -2110,8 +2110,8 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     }
     const manifest=[];
     for(const path of paths) {
-      const account=path==="/account" || Object.hasOwn(sections,path.split("/")[2]);
-      const primary=path.endsWith("/register") || path.endsWith("/login") ? "guest":account?"premium":"public";
+      const account=Object.hasOwn(sections,path.split("/")[2]);
+      const primary=path==="/account" || path.endsWith("/register") || path.endsWith("/login") ? "guest":account?"premium":"public";
       for(const theme of ["light","dark"]) {
         manifest.push([path,primary,theme,1440,2]);
         for(const width of widths) {
@@ -2120,14 +2120,14 @@ async function runPage(profile,origin,cookies,mode,evidence) {
         }
       }
     }
-    assert.equal(manifest.length,676);
-    assert.equal(new Set(manifest.map(row=>JSON.stringify(row))).size,676);
+    assert.equal(manifest.length,660);
+    assert.equal(new Set(manifest.map(row=>JSON.stringify(row))).size,660);
     const requested=process.env.WEB_MATRIX_WIDTH;
     const sizes=widths.filter(width=>!requested || String(width)===requested);
     assert.ok(sizes.length);
     await page.setViewportSize({width:sizes[0],height:sizes[0]<500?844:900});
     const expected=manifest.filter(row=>sizes.includes(row[3]));
-    assert.equal(expected.length,requested ? requested==="1440"?220:152 : manifest.length);
+    assert.equal(expected.length,requested ? requested==="1440"?216:148 : manifest.length);
     await writeFile(join(evidence,"manifest.json"),JSON.stringify(manifest));
     for(const list of [manifest,expected]) {
       assert.throws(()=>requireCoverage(list.slice(1),list),/Missing or extra view/);
@@ -2171,7 +2171,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
       }
       await page.evaluate(()=>document.documentElement.style.zoom="");
     }
-    for(const path of paths.filter(path=>/\/(research|assistant|watches|notifications|collection|account|history|premium|privacy|security)$/.test(path))) {
+    for(const path of paths.filter(path=>Object.hasOwn(sections,path.split("/")[2]))) {
       for (const role of ["guest","free"]) {
         const doc=await open(path,role);
         for (const theme of ["light","dark"]) for (const width of sizes) await capture(doc,theme,width);

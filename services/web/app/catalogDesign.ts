@@ -1,6 +1,6 @@
 import { connectorLabel, isConnection } from "./connections.ts";
 import type { components } from "./catalog.generated";
-import { productId, publicQuery, type Page } from "./catalog.ts";
+import { productId, publicQuery, type catalog, type Page } from "./catalog.ts";
 
 type Schemas = components["schemas"];
 // The generated gallery item intersects Photo with an empty OpenAPI refinement.
@@ -37,6 +37,18 @@ const fields = {
   isolation: ["Yalıtım", "Isolation"], distortion: ["Bozulma", "Distortion"]
 };
 
+// The contract lists the same names, in the same order, under x-parts.
+const partNames = { en:["Character","Sound","Comfort","Suits","Measured"], tr:["Karakter","Ses","Konfor","Kime uyar","Ölçülen"] };
+
+/** A description written in five labelled parts, as names and words. Any other text has no parts and is shown as it is. */
+export function parts(body: string, lang: "en" | "tr") {
+  const names = partNames[lang];
+  const found = new RegExp("^" + names.map(name => name + ": (.+?)").join(" ") + "$").exec(body)?.slice(1);
+  // A name inside a part means the line could be cut at more than one place. Such a text stays whole.
+  if (!found || found.some(words => names.some(name => words.includes(name + ":")))) return undefined;
+  return found.map((words, place) => [names[place], words] as const);
+}
+
 export function describe(field: Field, tr: boolean) {
   const { kind, label: code, number, unit } = field.value;
   const title = fields[kind]?.[tr ? 0 : 1];
@@ -56,6 +68,11 @@ export function describe(field: Field, tr: boolean) {
     " " + (unit === "ohm" ? "Ω" : unit) };
 }
 
+/** Every price on the site uses this form. */
+export function money(amount: number, currency: string, tr: boolean) {
+  return amount.toLocaleString(tr ? "tr-TR" : "en-US",{ minimumFractionDigits:Number.isInteger(amount) ? 0 : 2 }) + " " + currency;
+}
+
 export function photos(product: Product) {
   const files = new Set<string>(), urls = new Set<string>();
   return [product.photo, ...product.gallery ?? []].filter(photo => photo != null).filter(photo => {
@@ -69,6 +86,21 @@ export function photos(product: Product) {
 export function browseUrl(page: Page, changes: Partial<Page>) {
   const query = { ...page, ...changes, after: undefined };
   return "/" + query.lang + "/catalog?" + publicQuery(query);
+}
+
+export const cardAnchor = (id: string) => "card-" + productId(id);
+
+// Find the exact variant in the same result page that the link opens. A similar model never qualifies.
+export async function findCard(reader: Pick<ReturnType<typeof catalog>, "browse">, page: Page,
+  item: { brand: string; model: string; cards?: string[] }, signal: AbortSignal) {
+  if (!item.cards) return null;
+  const { lang, market, shipTo, currency } = page;
+  const query = { lang, market, shipTo, currency, q: item.brand + " " + item.model };
+  const { data } = await reader.browse(query, signal);
+  const plain = (text: string) => text.toLowerCase().replace(/[ ._-]/g, "");
+  const found = data!.find(({ variant }) => item.cards!.includes(variant.id) &&
+    plain(variant.brand) === plain(item.brand) && plain(variant.model) === plain(item.model));
+  return found ? browseUrl(query, {}) + "#" + cardAnchor(found.variant.id) : null;
 }
 
 export function detailUrl(page: Page, id: string) {

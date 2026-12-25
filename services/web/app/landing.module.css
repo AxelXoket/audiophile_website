@@ -5,8 +5,11 @@
     radial-gradient(ellipse 36% 65% at 50% 48%,color-mix(in srgb,var(--wave) 13%,transparent),transparent),
     repeating-linear-gradient(113deg,transparent 0 2px,color-mix(in srgb,var(--ink) 1.25%,transparent) 2px 3px),var(--base)
 }
+/* The header already draws the line above this surface. */
+.paper{border-top:0}
 .scene{
-  --diameter:min(58%,max(550px,88svh),1050px);
+  /* The drum stops at 876 px. On the widest header that leaves the lead 330 px inside the header edge. */
+  --diameter:min(58%,max(550px,88svh),876px);
   display:grid;align-items:center;
   grid-template-columns:minmax(0,1fr) var(--diameter) minmax(0,1fr);
   padding:clamp(12px,1.7vw,32px) 0 8px;width:min(94%,1840px);margin-inline:auto
@@ -17,8 +20,10 @@
 .lead .kicker:before{width:1.6em;flex-shrink:0}
 .lead h1{font:510 min(6.65vw,125px)/.94 var(--display);letter-spacing:-.077em;margin:clamp(18px,1.75vw,38px) 0}
 .lead em{display:flex;white-space:nowrap;align-items:center;gap:.16em;font-style:normal;color:var(--brass)}
-.lead em svg{width:1.24em;margin-top:.18em}
-:global(html[lang=en]) .lead h1{font-size:min(4.25vw,86px);line-height:1.02;white-space:nowrap}
+/* The wave narrows before the heading passes its column. Other drawings on the site keep their width. */
+.lead em svg{width:1.24em;flex-shrink:1;margin-top:.18em}
+/* "Find your" is the widest English line. This size keeps it inside the lead at every desktop width. */
+:global(html[lang=en]) .lead h1{font-size:min(4.1vw,78px);line-height:1.02;white-space:nowrap}
 :global(html[lang=en]) .lead h1 svg{display:none}
 .lead p,.story p,.join p{max-width:39ch;font-size:clamp(17px,1.38vw,22px);line-height:1.52;color:var(--sub);text-wrap:pretty}
 .lead p{font-size:clamp(16px,1.22vw,21px);letter-spacing:-.015em}
@@ -39,18 +44,25 @@
 }
 .lead .search>.submit svg{stroke-width:2}
 .lead .search>label input{padding-inline:0}
-@media(min-width:1021px) and (max-width:1360px){
+/* End this column at the same edge as the header. The paper gives the page width, so a scrollbar does not move the edge. */
+.paper{container-type:inline-size}
+@media(min-width:1261px){.lead{margin-inline-end:calc((min(94cqw,1840px) - min(89.6cqw,1536px))/2)}}
+/* The clear button keeps its room in an empty field and cuts the hint. */
+.lead .search input:placeholder-shown::-webkit-search-cancel-button{display:none}
+@media(min-width:1021px) and (max-width:1439px){
  .lead .search>label svg{display:none}
- .lead .search>label{padding-left:13px}
+ .lead .search>label{padding-left:12px}
 }
 .lead .search>.submit:focus-visible{outline-offset:2px}
 .lead .search details{min-width:0}
 .lead .search summary{min-height:44px;padding-left:5px}
 .lead .search details>div{gap:6px;font-size:12px}
 .lead .search details input{padding-inline:4px}
-.lead .browse{display:flex;flex-wrap:wrap;gap:0 15px;font-size:14px;align-items:center;margin-top:8px}
-.lead .browse a{min-height:44px;display:inline-flex;align-items:center;gap:6px;text-underline-offset:4px}
+.lead .browse{display:flex;flex-wrap:wrap;gap:0 9px;font-size:14px;align-items:center;margin-top:8px}
+.lead .browse a{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-underline-offset:4px}
 .lead .browse a:first-child{font-size:15px;font-weight:600}
+/* One row does not fit here. Keep both fits together below the main link. */
+@media(min-width:1021px){.lead .browse a:first-child{flex-basis:100%;justify-content:flex-start}}
 .drum{
   grid-area:1/2;position:relative;isolation:isolate;container-type:inline-size;aspect-ratio:1000/860;
   touch-action:pan-y pinch-zoom;cursor:grab;user-select:none;--turn:0deg;width:100%
@@ -76,13 +88,16 @@
 .drum .piece[data-pair]{width:16cqw}
 .drum .piece[data-pair]:before{inset:8%}
 .piece img{transition:scale .48s var(--rise)}
-.piece[data-state="ready"]:before{content:"";position:absolute;inset:9% 16%;border-radius:50%;pointer-events:auto;z-index:1}
+.piece:not([data-state="pending"]):before{content:"";position:absolute;inset:9% 16%;border-radius:50%;pointer-events:auto;z-index:1;cursor:pointer}
+.drum:active .piece:before{cursor:inherit}
 .drum .piece{transition:filter .34s var(--rise)}
 :global(html[data-theme=dark]) .drum .piece{opacity:clamp(.19,calc(.52 + 1.22*var(--z)),1)}
-@media(hover:hover) and (pointer:fine){
- .drum .piece:hover{z-index:210;filter:brightness(1.045);opacity:1!important}
- .piece:hover img{scale:1.085}
-}
+.drum .piece[data-active]{z-index:210;filter:brightness(1.045);opacity:1!important}
+.piece[data-active] img{scale:1.085}
+/* A small mark under the drawing that the name below belongs to. It moves with the name, pointer or not, and keeps its size on a smaller drawing. */
+@keyframes mark{from{opacity:0}}
+.drum .piece[data-named]{z-index:205;opacity:1!important}
+.drum .piece[data-named]:not([data-state="pending"]):after{content:"";position:absolute;left:50%;bottom:2%;--dot:calc(7px/var(--size));width:var(--dot);height:var(--dot);margin-left:calc(var(--dot)/-2);border-radius:50%;background:var(--brass);animation:mark .34s var(--rise)}
 .progress{grid-area:1/2;position:relative;z-index:4;justify-self:center;background:var(--ground);box-shadow:0 6px 40px var(--shade);border-radius:36px;padding:0 18px;pointer-events:none;text-align:center}
 .piece img,.print img{display:block;width:100%;height:auto;filter:drop-shadow(0 10px 9px #24170e20)}
 :global(html[data-theme=dark]) :is(.piece,.print) img{filter:drop-shadow(0 10px 9px #0005) drop-shadow(0 0 1px #fffbda35)}
@@ -90,12 +105,22 @@
 .piece[data-state="pending"]:after{content:"";position:absolute;inset:32% 28%;border:1px solid var(--line);border-radius:50%;background:var(--soft)}
 .missing{position:absolute;inset:0;display:grid;justify-items:center;align-content:center;gap:6px;color:var(--sub)}
 .panel,.buttons,.below,.story a,.join a{display:flex;align-items:center;justify-content:center}
-.panel{grid-area:1/1;align-items:flex-start;flex-direction:column;position:relative;z-index:3;justify-self:end;width:90%;gap:13px;padding-right:10px}
-.identify{display:grid;gap:13px;width:100%}
+.panel{grid-area:1/1;align-items:flex-start;flex-direction:column;position:relative;z-index:3;place-self:end;width:90%;gap:13px;padding-right:10px}
+/* On a wide page the name column starts at the header edge, as the lead ends at it. This rule has to follow the one above. */
+@media(min-width:1261px){.panel{width:auto;justify-self:stretch;margin-inline-start:calc((min(94cqw,1840px) - min(89.6cqw,1536px))/2)}}
+.identify{display:grid;gap:6px;width:100%}
 .counter{display:flex;align-items:baseline;gap:10px;letter-spacing:.045em;font:500 13px var(--display);color:var(--sub);font-variant-numeric:tabular-nums}
 .counter b{font-size:19px;color:var(--brass);font-weight:550}
 .counter i{width:55px;border-top:1px solid var(--foil);align-self:center}
+.panel .name{justify-content:start;align-items:start;width:calc(100% + 8px);margin-inline-start:-8px;padding:4px 26px 4px 8px;text-align:start}
 .modelName{font:480 clamp(23px,2.1vw,40px)/1.15 var(--display);letter-spacing:-.047em;min-height:3.5em;text-wrap:balance;overflow-wrap:anywhere}
+.modelName small{display:inline;font:500 .52em/1.5 var(--display);letter-spacing:-.01em;color:var(--sub)}
+.modelName small:first-child{display:block}
+.modelName small:not(:first-child){margin-inline-start:.35em}
+.modelName svg{position:absolute;display:inline-block;color:var(--brass);margin:.3em 0 0 .3em;opacity:0;translate:-6px;transition:opacity .26s,translate .4s var(--rise)}
+.name[data-card=ready] svg{opacity:1;translate:0}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;align-content:start;min-height:65px;font-size:14px;color:var(--sub)}
+.note :is(a,button){min-height:44px;display:inline-flex;align-items:center;color:var(--ink);text-decoration:underline;text-underline-offset:4px}
 .buttons{gap:6px}
 .buttons button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--ground)}
 .buttons button:first-child{background:var(--ink);color:var(--base);border-color:var(--ink);margin-right:7px}
@@ -112,22 +137,24 @@
 .landing .story h2,.landing .join h2{font:470 clamp(42px,4.5vw,80px)/1.04 var(--display);letter-spacing:-.057em;text-wrap:balance;margin:22px 0}
 .story>div>a,.join a{margin-top:24px;min-height:48px;width:fit-content;gap:14px;font-weight:550;font-size:16px;text-decoration:none}
 .story>div>a{color:var(--brass);border-bottom:1px solid var(--foil)}
-.print{position:relative;isolation:isolate;display:grid;place-items:center;grid-template-columns:100%;grid-template-rows:auto minmax(50px,auto);min-width:0}
+.print{position:relative;isolation:isolate;display:grid;place-items:center;grid-template-columns:100%;grid-template-rows:auto minmax(64px,auto);min-width:0}
 .print:before,.print:after{content:"";grid-area:1/1;width:92%;aspect-ratio:1;border-radius:100%;z-index:-1}
 .print:before{background:radial-gradient(closest-side,color-mix(in srgb,var(--foil) 54%,var(--ground)),var(--soft) 92%);border:1px solid var(--line)}
 .print:after{width:100%;background:repeating-conic-gradient(var(--foil) 0 .21deg,transparent .22deg 2deg);mask:radial-gradient(closest-side,transparent 97%,black 97.1%)}
 .print>*{grid-area:1/1}
 .print img{width:91%;filter:drop-shadow(0 20px 11px #24170e35)}
 .print figcaption{grid-area:2/1;padding-block:10px;text-align:center;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:4px 12px}
-.print figcaption a{font:500 14px var(--display);text-underline-offset:4px}
+.print figcaption a{display:inline-flex;align-items:center;min-height:44px;font:500 14px var(--display);text-underline-offset:4px}
 .join>div{display:flex;align-items:center;justify-content:space-between;gap:2em;padding-block:clamp(50px,6vw,100px)}
 .landing .join h2{margin-top:0}
 .join p{max-width:54ch}
 .join a{border-radius:34px;background:var(--ink);color:var(--base);min-height:56px;padding-inline:28px;margin:0;flex-shrink:0}
 .landing :is(a,button,summary),.landing :is(a,button)>svg,.search>label{transition:color .26s,background-color .28s,border-color .3s,box-shadow .34s,transform .4s var(--rise)}
-.landing :is(a,summary):focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+/* The header keeps the outline it has on every other page. */
+.landing :is(a,summary,.name):where(:not(header *)):focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+.landing .name:focus-visible{outline-offset:0;border-radius:10px}
 @media(hover:hover) and (pointer:fine){
- .landing :is(a,summary):hover{color:var(--brass)}
+ .landing :is(a,summary):where(:not(header *)):hover{color:var(--brass)}
  .buttons button:not(:first-child):hover{background:var(--soft);border-color:var(--foil)}
  .buttons button:first-child:hover,.join a:hover{background:var(--brass);color:var(--on);border-color:var(--brass)}
  .lead .search>.submit:hover{background:var(--ink);border-color:var(--ink);color:var(--base)}
@@ -147,14 +174,13 @@
  .story[data-wait]:not(:focus-within)>.print{transform:translateY(42px)}
  :global(html:has(.landing)){scroll-behavior:smooth}
 }
-@media(prefers-reduced-motion:reduce){.landing :is(a,button):active,.print:hover img{transform:none}.piece:hover img{scale:1}}
+@media(prefers-reduced-motion:reduce){.landing :is(a,button):active,.print:hover img{transform:none}.piece[data-active] img{scale:1}.drum .piece:after{animation:none}}
 @media(min-width:1021px) and (max-width:1260px){
  .scene{--diameter:53%;width:96%}
- .lead{padding-left:8px}
- .lead .search>label{padding-left:14px}
- .lead .search>label svg{display:none}
+ .lead{padding-left:4px;margin-inline-end:3.2vw}
  .lead .kicker:before{width:12px}
 }
+@media(min-width:1021px) and (max-width:1180px){.lead{margin-inline-end:2vw}}
 @media(max-width:1020px){
  .scene{width:min(96%,790px);grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;gap:10px;padding-top:12px}
  .drum,.progress{grid-area:1/1}
@@ -162,6 +188,10 @@
  .panel{grid-area:2/1;display:grid;width:96%;justify-self:center;align-items:center;grid-template-columns:1fr auto 1fr;padding:0;gap:12px}
  .identify{display:flex;flex-direction:column;gap:2px}
  .modelName{font-size:18px;min-height:2.4em}
+ .modelName small{font-size:.8em;line-height:1.2}
+ .modelName svg{width:15px;height:15px;margin-top:.1em}
+ .note{position:absolute;bottom:calc(100% + 4px);left:0;min-height:0;padding-inline:16px;border-radius:30px;background:var(--ground);box-shadow:0 6px 30px var(--shade);font-size:13px}
+ .note:not(:empty){border:1px solid var(--line);min-height:44px}
  .counter{font-size:11px;gap:7px}
  .counter b{font-size:14px}
  .counter i{width:32px}
@@ -183,7 +213,7 @@
  .scene{width:100%;gap:6px}
  .panel{width:92%;grid-template-columns:minmax(0,1fr) auto;gap:2px 5px}
  .counter{display:none}
- .modelName{font-size:clamp(15px,3.9vw,19px);min-height:2.45em;display:flex;align-items:center;line-height:1.2;letter-spacing:-.025em}
+ .modelName{font-size:clamp(15px,3.9vw,19px);min-height:2.45em;line-height:1.2;letter-spacing:-.025em}
  .sources{grid-column:1/-1;justify-self:center;font-size:12px}
  .sources>div{right:50%;transform:translateX(50%)}
  .buttons{gap:3px}.buttons button:first-child{margin-right:2px}
@@ -196,7 +226,10 @@
  .lead .search>.submit{width:46px;height:46px}
  .lead .browse{font-size:13px;column-gap:12px}
  .lead .browse a:first-child{font-size:13px}
- .print{width:min(100%,420px);justify-self:center}
+ /* One column is narrow, so the label always sits below the name. The reserved row is 10+44+4+17+10 px, also when a picture fails. */
+ .print{width:min(100%,420px);justify-self:center;grid-template-rows:auto minmax(85px,auto)}
+ .print figcaption{flex-direction:column;align-items:center;gap:4px}
+ .print figcaption small{line-height:17px}
  .join>div{align-items:start;flex-direction:column}
  .story{grid-template-columns:100%;gap:22px;padding:42px 0 44px}
  .story:nth-child(odd) .print{order:0}

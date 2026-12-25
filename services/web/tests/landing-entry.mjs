@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const digest=b=>createHash("sha256").update(b).digest("hex");
 const art=JSON.parse(await readFile(new URL("../app/assets/collection/illustrations.json",import.meta.url),"utf8"));
 const cars=art.filter(row=>row.role==="carousel"),covers=art.filter(row=>row.role==="cover");
-const hero=/^\/assets\/hero-[\w-]{8}\.png$/;
+const hero=/^\/assets\/hero-[\w-]{8}\.webp$/;
 const label=tr=>tr?"Temsili görsel · Yapay zekâ":"AI illustration";
 const enabled="header button[aria-pressed]";
 const panel="section[data-running]";
@@ -14,18 +15,31 @@ const wheel="[data-cylinder]";
 const waitForFrames=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
 
 function completeList() {
-  assert.equal(art.length,22);
-  assert.equal(cars.length,18);
+  assert.equal(art.length,28);
+  assert.equal(cars.length,24);
   assert.equal(covers.length,4);
-  for(const key of ["key","title","file","sha256"]) assert.equal(new Set(art.map(a=>a[key])).size,22);
+  for(const key of ["key","file","sha256"]) assert.equal(new Set(art.map(a=>a[key])).size,28);
+  // One model may appear small in the spiral and large in the guide, from two files. Never twice in one of them.
+  for(const group of [cars,covers]) assert.equal(new Set(group.map(a=>a.title)).size,group.length);
   for(const model of art) {
-    assert.match(model.key,/^[a-z0-9]+$/);
+    const large=model.key.startsWith("sky-");
+    assert.match(model.key,/^(sky-)?[a-z0-9]+$/);
     assert.equal(new URL(model.reference).protocol,"https:");
-    assert.equal(model.file,"assets/collection/"+model.key+"/hero.png");
-    assert.equal(model.width,model.role==="cover"?704:384);
+    assert.equal(model.file,large?"assets/sky/"+model.key.slice(4)+"/hero.webp":"assets/collection/"+model.key+"/hero.webp");
+    assert.equal(model.width,large?1254:model.role==="cover"?704:384);
     assert.match(model.sha256,/^[a-f0-9]{64}$/);
     assert.ok(model.bytes>0);
   }
+}
+
+function drawn(node) {
+  if(!node.isConnected) throw Error("Pending status removed before painting");
+  const canvas=node.querySelector("canvas"),svg=node.querySelector("svg");
+  const pixels=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+  const {left,top,right,bottom}=canvas.getBoundingClientRect();
+  return right>0 && left<innerWidth && bottom>0 && top<innerHeight &&
+    canvas.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
+    !svg.checkVisibility({visibilityProperty:true}) && pixels.some((v,i)=>i%4===3 && v>0);
 }
 
 async function wave(scope) {
@@ -35,15 +49,7 @@ async function wave(scope) {
   await signals.scrollIntoViewIfNeeded();
   const handle=await signals.elementHandle();
   try {
-    await signals.page().waitForFunction(node=>{
-    if(!node.isConnected) throw Error("Pending status removed before painting");
-    const canvas=node.querySelector("canvas"),svg=node.querySelector("svg");
-    const pixels=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
-    const {left,top,right,bottom}=canvas.getBoundingClientRect();
-    return right>0 && left<innerWidth && bottom>0 && top<innerHeight &&
-      canvas.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
-      !svg.checkVisibility({visibilityProperty:true}) && pixels.some((v,i)=>i%4===3 && v>0);
-    },handle);
+    await signals.page().waitForFunction(drawn,handle);
   } finally { await handle.dispose(); }
 }
 
@@ -134,7 +140,7 @@ async function proof(figure,model,origin,requests) {
   assert.equal(reply.status(),200);
   assert.equal(reply.url(),src);
   const mime=reply.headers()["content-type"];
-  assert.match(mime,/^image\/png(?:;|$)/i);
+  assert.match(mime,/^image\/webp(?:;|$)/i);
   const bytes=await reply.body(),sha256=digest(bytes);
   const {startTime,requestStart,responseStart,responseEnd}=first.timing();
   return {key:model.key,role:model.role,name,w,h,src,final:reply.url(),status:reply.status(),mime,sha256,
@@ -267,7 +273,8 @@ async function checkGuide(page,log) {
   log.initial={firstScroll:firstScroll.ms,assets:earliest.map(t=>t.src)};
   assert.ok(!timeline.timings.some(r=>r.start===firstScroll.ms),"Ambiguous start at scroll");
   const initialCover=log.artwork.find(r=>r.key===covers[0].key).src;
-  if(log.viewport.width===768 && log.initial.assets.includes(initialCover)) initial.push(initialCover);
+  // The first story may already be close to the fold. The loop below proves that it was in range.
+  if(log.initial.assets.includes(initialCover)) initial.push(initialCover);
   assert.deepEqual(log.initial.assets.slice().sort(),initial.sort());
   log.eligibility=[];
   for(const item of log.artwork.filter(r=>r.role==="cover")) {
@@ -405,11 +412,12 @@ async function ready(page,origin,requests,path,log) {
   return new Map(log.artwork.map(a=>[a.key,a.src]));
 }
 
-async function visitAccount(page,origin,path,area,entry) {
+async function visitAccount(page,origin,path,area) {
   const lang=entryLanguage(path);
-  const links=page.locator('a[href="/'+lang+'/'+area+'"]');
-  assert.equal(await links.count(),area==="register"?2:1);
-  await links.nth(entry).click();
+  // A guest finds sign-in in the header and registration below the guide.
+  const links=page.locator('a[href^="/'+lang+'/'+area+'"]');
+  assert.equal(await links.count(),1);
+  await links.click();
   await page.waitForURL(url=>url.origin===origin && url.pathname==="/"+lang+"/"+area);
   const expected=area==="register"?["username","email","password","confirmation"]:["identifier","password","remember"];
   for(const name of expected) await page.locator('input:visible[name="'+name+'"]').waitFor();
@@ -443,26 +451,42 @@ async function visitPreview(page,origin,path,requests) {
   return {controls:await controls.count(),extra:count()-before};
 }
 
-async function search(page,origin,path,log) {
+async function search(page,origin,path,log,term) {
   const lang=entryLanguage(path);
   const form=page.locator("form[role=search]");
   await form.locator("summary").click();
   for(const [key,value] of Object.entries({market:"de",shipTo:"fr",currency:"eur"}))
     await form.locator('[name="'+key+'"]').fill(value);
-  await form.locator("input[type=search]").fill("ananda");
-  const release=Promise.withResolvers();
+  await form.locator("input[type=search]").fill(term);
+  const release=Promise.withResolvers(),caught=Promise.withResolvers();
   const route=origin+"/"+lang+"/catalog?*";
   let hits=0;
   const hold=async r=>{
     hits++;
+    caught.resolve();
     await release.promise;
     await r.fallback();
   };
   await page.route(route,hold);
   const clicked=page.waitForRequest(req=>req.isNavigationRequest() && req.url().startsWith(origin+"/"+lang+"/catalog?"));
   try {
-    await Promise.all([clicked,form.locator("button[type=submit]").click({noWaitAfter:true})]);
-    await wave(page.locator("form[role=search]").locator(".."));
+    // A held navigation blocks questions from outside the page, so the press and the reading happen inside it.
+    await page.evaluate("window.drawn="+drawn);
+    const shown=form.evaluate(async form=>{
+      form.querySelector("button[type=submit]").click();
+      for(let frames=120;frames--;) {
+        await new Promise(requestAnimationFrame);
+        const signals=form.parentElement.querySelectorAll('[role="status"] [data-signal]');
+        if(signals.length!==1 || !signals[0].querySelector("canvas[data-painted]")) continue;
+        signals[0].scrollIntoView({block:"nearest",behavior:"instant"});
+        if(window.drawn(signals[0])) return true;
+      }
+      return false;
+    });
+    await clicked;
+    assert.equal(await shown,true);
+    // The page can paint before the held request reaches this process.
+    await Promise.race([caught.promise,new Promise(done=>setTimeout(done,5000))]);
     assert.equal(hits,1);
     log.searchPending=true;
   } finally {
@@ -472,8 +496,8 @@ async function search(page,origin,path,log) {
   await page.unroute(route,hold);
   const url=new URL(page.url());
   assert.deepEqual([...url.searchParams.keys()].sort(),["currency","market","q","shipTo"]);
-  assert.deepEqual(Object.fromEntries(url.searchParams),{market:"DE",shipTo:"FR",currency:"EUR",q:"ananda"});
-  await page.locator("li").filter({hasText:/ananda/i}).first().waitFor();
+  assert.deepEqual(Object.fromEntries(url.searchParams),{market:"DE",shipTo:"FR",currency:"EUR",q:term});
+  await page.locator("li").filter({hasText:new RegExp(term,"i")}).first().waitFor();
   log.search=url.pathname+url.search;
   await page.goBack();
   await page.locator(enabled).waitFor();
@@ -550,7 +574,8 @@ async function failArt(page,origin,index,log) {
   log.errorCount=hero404.size+lost;
 }
 
-export async function landingEntry(browser,origin) {
+/** `term` is a model that the catalog behind `origin` lists. */
+export async function landingEntry(browser,origin,term="ananda") {
   completeList();
   const file=process.env.WEB_CAPTURE;
   const outcomes=[];
@@ -582,7 +607,7 @@ export async function landingEntry(browser,origin) {
       if(name.startsWith("natural ")) assert.equal((log.failedArt || []).length,0);
       if(name==="held and 503") assert.deepEqual(log.failedArt,[{src:index.get(cars[0].key),status:503}]);
       if(name==="404") {
-        assert.equal(log.failedArt.length,19);
+        assert.equal(log.failedArt.length,25);
         assert.ok(log.failedArt.every(r=>r.status===404));
       }
       assert.deepEqual(rejected,[]);
@@ -603,11 +628,11 @@ export async function landingEntry(browser,origin) {
       const products=await ready(page,origin,requests,path,log);
       if(index) assert.deepEqual(products,index);
       else index=products;
-      if(path==="/tr") log.login=await visitAccount(page,origin,path,"login",0);
-      if(path==="/en") log.registration=await visitAccount(page,origin,path,"register",0);
-      if(path==="/") log.registration=await visitAccount(page,origin,path,"register",1);
+      if(path==="/tr") log.login=await visitAccount(page,origin,path,"login");
+      if(path==="/en") log.registration=await visitAccount(page,origin,path,"register");
+      if(path==="/") log.registration=await visitAccount(page,origin,path,"register");
       if(path==="/") log.preview=await visitPreview(page,origin,path,requests);
-      else await search(page,origin,path,log);
+      else await search(page,origin,path,log,term);
     });
   }
   await run("held and 503",(page,log)=>holdArt(page,origin,index,log));
@@ -617,4 +642,19 @@ export async function landingEntry(browser,origin) {
   if(file) await writeFile(join(file,"landing-result.json"),JSON.stringify(outcomes.map(r=>({
     name:r.name,artwork:r.artwork?.length,sources:r.links.length,requests:r.requests,complete:r.complete
   }))));
+}
+
+// The production test drives these scenarios over HTTPS. Run directly, they use the synthetic site.
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const {openSite,origin}=await import("./local-site.mjs");
+  const site=await openSite();
+  try {
+    await landingEntry({newContext:async options=>{
+      const context=await site.context("guest",{hasTouch:false,...options}),route=context.route.bind(context);
+      context.route=(pattern,handler)=>route(pattern,step=>{step.continue=()=>step.fallback();return handler(step);});
+      return context;
+    }},origin,"reference");
+    assert.deepEqual([site.rejected,site.errors],[[],[]]);
+    console.log("PASS home illustrations, sources, search, sign-in links and failed pictures");
+  } finally {await site.close();}
 }

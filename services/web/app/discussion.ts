@@ -4,8 +4,9 @@ import type { components } from "./accounts.generated";
 type Schemas = components["schemas"];
 export type Comment = Schemas["GuestMessage"] | Schemas["MemberMessage"];
 export type Thread = Schemas["GuestThread"] | Schemas["MemberThread"];
+export type Outcome = "done" | "name" | "wait" | "gone";
 type Session = { csrf: string; tag: string };
-type Write = { method: "PUT" | "DELETE"; id: string; like: boolean; report?: boolean } |
+export type Write = { method: "PUT" | "DELETE"; id: string; like: boolean; report?: boolean } |
   { method: "POST"; body: Schemas["PostedComment"] };
 
 function check(condition: unknown): asserts condition {
@@ -24,9 +25,11 @@ export function readThread(value: unknown, member: boolean, parent: string | nul
   for (const item of value.items) {
     check(exact(item, keys) && uuid(item.id) && !ids.has(item.id) && item.id !== parent &&
       item.parent === parent && typeof item.createdAt === "string" && validDate(item.createdAt) &&
-      typeof item.text === "string" && item.text.trim() && [...item.text].length <= 2000 &&
+      (item.text === null || typeof item.text === "string" && item.text.trim() && [...item.text].length <= 2000) &&
       integer(item.likes) && integer(item.replies));
-    check(!member || pen(item.name) && typeof item.mine === "boolean" && typeof item.liked === "boolean");
+    // A removed comment keeps its place for its replies. Nothing of its author may come with it.
+    check(!member || typeof item.mine === "boolean" && typeof item.liked === "boolean" &&
+      (item.text === null ? item.name === null && !item.mine : pen(item.name)));
     ids.add(item.id);
   }
   check(value.next === null || value.items.length === 25 && value.next === value.items.at(-1).id);
@@ -39,7 +42,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
   let timer: ReturnType<typeof setTimeout>;
   signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   const path = "comments/" + encodeURIComponent(product);
-  let session: Session | undefined;
+  let session: Session | undefined, refused = false;
   async function call(route: string, change?: Write) {
     signal.throwIfAborted();
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
@@ -54,7 +57,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
       body: change?.method === "POST" ? JSON.stringify(change.body) : undefined,
       signal: deadline, credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store" });
     deadline.throwIfAborted();
-    if (response.status === 401 && route !== "me") scope.abort();
+    if (response.status === 401 && route !== "me") { refused = true; scope.abort(); }
     signal.throwIfAborted();
     check(response.headers.get("cache-control")?.split(",").some(v => v.trim() === "no-store"));
     return response;
@@ -67,6 +70,8 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
   }
   return {
     get closed() { return signal.aborted; },
+    /** The server no longer knows the session. A passed deadline closes the conversation without this. */
+    get signedOut() { return refused; },
     close() { scope.abort(); },
     async begin() {
       const reply = await call("me");
@@ -77,6 +82,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
         typeof data.csrfToken === "string" && data.csrfToken.length > 0);
       session = { csrf: data.csrfToken, tag };
     },
+    /** Null means that the parent or the cursor was deleted or hidden since the last read. */
     async list(parent: string | null, after: string | null) {
       const query = new URLSearchParams();
       if (parent) query.set("parent", parent);
@@ -84,7 +90,9 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
       const route = (session ? "member-" : "") + path + (query.size ? "?" + query : "");
       const start = performance.now();
       const wall = Date.now();
-      const page = readThread(await read(await call(route)), !!session, parent);
+      const response = await call(route);
+      if ((parent || after) && [404,409].includes(response.status)) return null;
+      const page = readThread(await read(response), !!session, parent);
       if ("remainingMs" in page && expired) {
         const left = page.remainingMs - Math.ceil(Math.max(performance.now() - start, Date.now() - wall));
         const expire = () => { scope.abort(); expired(); };
@@ -94,13 +102,14 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
       }
       return page;
     },
-    async write(change: Write) {
+    async write(change: Write): Promise<Outcome> {
       const url = change.method === "POST" ? path :
         path + "/" + encodeURIComponent(change.id) + (change.report ? "/report" : change.like ? "/like" : "");
       const response = await call(url, change);
-      if (response.status === 409) return false;
+      const refused = ({ 404:"gone", 409:"name", 429:"wait" } as const)[response.status];
+      if (refused) return refused;
       check(response.status === (change.method === "POST" ? 201 : 204));
-      return true;
+      return "done";
     }
   };
 }

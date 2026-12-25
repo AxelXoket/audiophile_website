@@ -220,9 +220,12 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
     },
     async leave(mode: "current" | "all" | "erase") {
       check(member(mode, ["current", "all", "erase"]), 422);
-      await remove(mode === "current" ? "logout" : mode === "all" ? "sessions" : "me",
-        mode === "current" ? "POST" : "DELETE");
-      session.end();
+      session.leaving(true);
+      try {
+        await remove(mode === "current" ? "logout" : mode === "all" ? "sessions" : "me",
+          mode === "current" ? "POST" : "DELETE");
+        session.end();
+      } finally { session.leaving(false); }
       broadcast();
     },
     async sessions(page = 1) {

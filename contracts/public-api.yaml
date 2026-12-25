@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.20.0
+  version: 1.22.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -460,7 +460,8 @@ components:
         revision: { type: string }
         lang: { enum: [en, tr] }
         kind: { enum: [description, keywords, review-excerpt] }
-        body: { type: string, minLength: 1, maxLength: 1400 }
+        # A text may come in five labelled parts, in this order and in the language of the text: "Character: ... Sound: ...". Descriptions are written this way.
+        body: { type: string, minLength: 1, maxLength: 1400, x-parts: { en: [Character, Sound, Comfort, Suits, Measured], tr: [Karakter, Ses, Konfor, Kime uyar, Ölçülen] } }
         source: { type: string }
         url: { type: string, maxLength: 512, pattern: '^https://[a-z0-9.-]+/[a-zA-Z0-9_~./-]+$' }
         license: { type: string }
@@ -482,10 +483,39 @@ components:
         revision: { type: string }
         category: { enum: [community, expert] }
         source: { type: string }
-        url: { type: string, format: uri, pattern: '^https://[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}$' }
+        url: { type: string, format: uri, pattern: '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$' }
         observedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         license: { type: string }
+    OpinionGroup:
+      description: Distinct opinions on one topic among the 120 most recent reviewed records. Copies by the same source, person or document count once.
+      type: object
+      additionalProperties: false
+      required: [variantId, revision, category, topic, setting, positive, mixed, negative, references]
+      properties:
+        variantId: { type: string }
+        revision: { type: string }
+        category: { enum: [community, expert] }
+        topic: { enum: [bass, vocals, treble, soundstage, comfort, isolation, leakage, durability, firmware, fit, issue] }
+        setting: { enum: [unspecified, commute, studio, office, home, exercise, glasses, foam-tips, silicone-tips, stock-pads, replacement-pads, long-term] }
+        positive: { type: integer, minimum: 0, maximum: 120 }
+        mixed: { type: integer, minimum: 0, maximum: 120 }
+        negative: { type: integer, minimum: 0, maximum: 120 }
+        references:
+          type: array
+          minItems: 1
+          maxItems: 120
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, url, license, observedAt, expiresAt]
+            properties:
+              source: { type: string }
+              url: { type: string, format: uri, pattern: '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$' }
+              license: { type: string }
+              observedAt: { type: string, format: date-time }
+              expiresAt: { type: string, format: date-time }
+              summary: { type: string, minLength: 1, maxLength: 256, description: Approved original wording in the requested language. Never a quotation. }
     OfferCondition:
       enum: [new, used, refurbished, open-box, demo, damaged, unknown]
     Product:
@@ -525,6 +555,12 @@ components:
           type: array
           maxItems: 120
           items: { $ref: '#/components/schemas/ReviewReference' }
+        opinions:
+          description: Reviewed opinions counted by topic and setting, on detail and comparison only. Absent when there are none.
+          type: array
+          minItems: 1
+          maxItems: 120
+          items: { $ref: '#/components/schemas/OpinionGroup' }
         compatibility:
           description: Reviewed test results on detail and comparison. Null when absent or browsing.
           oneOf:

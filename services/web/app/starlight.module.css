@@ -56,7 +56,8 @@
 .stream canvas:nth-child(3){animation-duration:29s;scale:1 1.22;opacity:.7}
 @keyframes flow{from{transform:translateX(-50%)}to{transform:translateX(0)}}
 @keyframes float{from{transform:translateY(-5px)}to{transform:translateY(5px)}}
-@keyframes arrive{from{scale:.986;filter:url("#remove-matte") drop-shadow(0 12px 22px #0d0a082e) brightness(1.1)}}
+@keyframes arrive{from{opacity:0;scale:.986}}
+@keyframes leave{to{opacity:0}}
 .defs{position:absolute;pointer-events:none}
 .art{
   display:grid;
@@ -81,9 +82,12 @@
   filter:url("#remove-matte") drop-shadow(0 12px 22px #0d0a082e);
   visibility:hidden;
 }
-.art [data-layer=current]{visibility:visible;animation:arrive .85s var(--motion)}
+.art [data-layer=current]{visibility:visible;animation:arrive .85s var(--motion) both}
+/* One drawing dissolves into the next. */
+.art [data-layer=leaving]{visibility:visible;animation:leave .85s var(--motion) forwards}
 .art:has([data-layer=current]){animation:float 5s ease-in-out infinite alternate}
-.feature[data-sky=still] :is(canvas,.art,img){animation-play-state:paused}
+/* A pause holds the sky and the drift. A change of drawing that has begun still finishes. */
+.feature[data-sky=still] :is(canvas,.art){animation-play-state:paused}
 .art>[role=status]{max-width:calc(100% - 24px);text-align:center;overflow-wrap:anywhere}
 .feature[data-image=error] .art>[role=status]{color:var(--ink);background:var(--ground);border-radius:8px;padding:6px;font-size:14px}
 .feature figcaption{
@@ -121,6 +125,7 @@
 .reserve{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .feature :is(img,canvas,.art){animation:none;transition:none}
+  .art [data-layer=leaving]{visibility:hidden}
 }
 
 @media(min-width:721px) and (max-width:950px){
@@ -152,7 +157,7 @@
   .stream canvas:nth-child(2),.stream canvas:last-child{opacity:1}
   .space{--reach:calc(var(--portrait)*.40);top:calc(50% - var(--reach));left:-5%;right:52%}
   .feature figcaption{place-items:start;text-align:left;gap:4px}
-  .credit{gap:1px}
+  .credit{gap:3px}
   .credit span{font-size:11px}
   .credit strong{font-size:clamp(15px,4vw,20px);text-wrap:balance;min-height:2.3em}
   .credit svg{width:11px;margin-inline-start:3px;vertical-align:baseline}

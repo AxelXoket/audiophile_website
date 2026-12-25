@@ -1,21 +1,14 @@
-.utility,.tail,.links,.status,.flow,.discover{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.utility{justify-content:flex-end;gap:clamp(10px,2vw,30px);padding-block:4px}
+.utility,.tail,.links,.status,.discover{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+/* The header paints above this strip. Leave room for the 5 px focus outline on both sides. */
+.utility{justify-content:flex-end;gap:clamp(10px,2vw,30px);padding-block:6px}
 .utility a,.tail a,.discover a,.links a,.plans a,.switchEntry{display:inline-flex;align-items:center;gap:8px;min-height:44px;text-decoration:none;font-weight:500}
-.utility a[hreflang]{min-width:44px;justify-content:center}
-.utility:has(>a[hreflang]:first-child)>a{min-width:44px;justify-content:center}
-.utility:has(>a[hreflang]:first-child)>a:focus-visible{outline-offset:2px;border-radius:0}
 .utility a:first-child{margin-right:auto;color:var(--sub)}
-.utility a:last-child,.switchEntry,.plans a{color:var(--brass)}
+.switchEntry,.plans a{color:var(--brass)}
 .utility a:hover,.switchEntry:hover,.discover a:hover,.tail a:hover,.plans a:hover{text-decoration:underline}
-.cover{overflow:hidden;background:linear-gradient(113deg,var(--base) 19%,var(--art-surface));border-block:1px solid var(--line)}
-.scene{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4%;padding:clamp(36px,4vw,68px) 0}
-.lead,.plate,.desk,.body,.access>*,.sheet,.auth,.flow>*{min-width:0}
+.desk,.body,.access>*,.sheet,.auth{min-width:0}
 .eyebrow,.index{color:var(--brass);font:600 12px/1.5 var(--display);letter-spacing:.13em;text-transform:uppercase}
 .eyebrow{display:flex;gap:14px;align-items:center}
 .eyebrow:before{content:"";width:32px;border-top:1px solid}
-.lead h1{font-size:clamp(54px,6.2vw,100px);line-height:.99;font-weight:440;letter-spacing:-.066em;margin:24px 0}
-.lead em{display:block;color:var(--brass);font-style:normal}
-.lead p{font-size:clamp(16px,1.25vw,21px);max-width:42ch;text-wrap:balance}
 .find{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;max-width:495px;margin-top:32px}
 .find>label,.find>button{background:var(--ground);border:1px solid var(--line);display:flex;gap:12px;align-items:center;border-radius:7px;min-width:0;padding-inline:17px;height:58px}
 .find>label:focus-within{outline:2px solid var(--focus)}
@@ -29,15 +22,6 @@
 .market input{display:block;border-bottom:1px solid var(--line);width:100%;color:var(--ink);padding:10px 0;font-size:16px}
 .discover{gap:0 22px;margin-top:12px}
 .discover a:first-child{color:var(--brass)}
-.plate{position:relative;text-align:center;isolation:isolate;display:grid;grid-template-rows:clamp(340px,35vw,545px) auto;justify-items:center;align-items:center}
-.plate>img,.plate>p,.plate>.wait,.dial{grid-area:1/1}
-.plate img{width:96%;height:100%;object-fit:contain;position:relative;filter:drop-shadow(0 23px 16px #1e100e24);animation:appear .42s var(--motion)}
-.plate>.wait{position:relative;z-index:1;width:85%}
-.dial{align-self:center;width:min(95%,540px);aspect-ratio:1;border-radius:50%;background:repeating-conic-gradient(currentColor 0 .15deg,transparent .2deg 2deg);mask-image:radial-gradient(closest-side,transparent 95%,#000 95.4%);opacity:.32}
-.dial:after{content:"";position:absolute;inset:0;background:repeating-conic-gradient(var(--brass) 0 .45deg,transparent .5deg 20deg)}
-.plate figcaption{margin-top:24px;text-align:center}
-.plate a{display:inline-flex;gap:6px;align-items:center;font:500 15px var(--display);text-decoration:none}
-.plate small{margin-top:4px}
 .paths,.plans,.limits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,1.8vw,30px);margin:32px 0}
 .paths a,.plans article,.block,.report,.sheet,.guest,.preview{min-width:0;border-radius:8px;background:var(--ground);box-shadow:0 0 0 1px var(--line),0 6px 26px var(--shade);padding:clamp(18px,2vw,34px)}
 .paths a,.plans article{display:flex;flex-direction:column;align-items:start;gap:12px;text-decoration:none}
@@ -58,14 +42,23 @@
 .links{margin:18px 0;gap:10px}.links a,.links button{padding:10px 16px;background:var(--soft);border-radius:6px}
 .links a:hover,.side a[aria-current]{background:var(--soft);color:var(--brass)}
 .desk{display:grid;grid-template-columns:minmax(185px,20%) minmax(0,1fr);gap:6%;padding-block:clamp(24px,3vw,60px);align-items:start}
+/* A visitor may turn out to be a guest or a member. Show neither layout before the answer. */
+.unsettled{min-height:60svh;padding-block:clamp(24px,3vw,60px)}
+.unsettled h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The link onward waits out an ordinary redirect. It shows when the next page is slow or was stopped. */
+.unsettled a{display:flex;align-items:center;width:max-content;min-height:44px;margin-top:12px;animation:late 1.5s step-end both}
+@keyframes late{from{visibility:hidden}}
+.desk:not(:has(>.side)){grid-template-columns:minmax(0,1fr)}
 .side{display:grid;gap:4px}
 .side a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border-radius:6px;text-decoration:none;font-weight:500}
 .side a[aria-current]{box-shadow:inset 3px 0 var(--brass)}
-.side a:nth-child(3),.side a:nth-child(8){margin-top:14px}
+.side a:focus-visible{outline-offset:1px}
 .side a span{font-variant-numeric:tabular-nums}
 .body{max-width:980px;width:100%}
+.body h1 span{font-size:.42em;vertical-align:top;margin-left:.3em;color:var(--brass);font-variant-numeric:tabular-nums}
 .body h1,.failure h1{font-size:clamp(40px,4.5vw,76px);font-weight:440;letter-spacing:-.058em;margin:12px 0 22px}
-.block,.flow,.guest{margin:22px 0}
+.block,.guest{margin:22px 0}
+.body>:is(.block,.guest,.status,.plans){animation:appear .36s var(--motion)}
 .body .block h2,.body .plans h2{font-size:clamp(23px,2vw,32px);margin-bottom:14px}
 .block button+h2{margin-top:26px}
 .desk button,.desk input,.desk textarea,.desk select,.sheet button,.sheet input,.failure button{padding:11px 15px;border:1px solid var(--line);background:var(--ground);border-radius:6px;max-width:100%}
@@ -96,6 +89,7 @@
 .limits dd{font:500 clamp(18px,1.56vw,26px)/1.15 var(--display);margin-top:8px;font-variant-numeric:tabular-nums}
 .entry time,.limits dt{color:var(--sub)}
 .access{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px, .84fr);gap:8%;align-items:center;max-width:1110px;padding:clamp(16px,1.75vw,30px) 0}
+@media(min-width:961px){.access{margin-top:52px}}
 .driver{display:block;color:var(--brass);width:100%;margin:0 auto 32px}
 .art p{max-width:42ch}
 .sheet{padding:clamp(22px,2.2vw,36px)}
@@ -145,24 +139,21 @@
 @media(max-width:900px){
  .desk{display:block}
  .side{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:24px;padding-bottom:14px;border-bottom:1px solid var(--line)}
- .side a:nth-child(n){margin:0}
- .access{gap:4%}.plate{grid-template-rows:clamp(280px,38vw,340px) auto}
+ .access{gap:4%}
  .paths{grid-template-columns:1fr;margin:20px 0}
 }
 @media(max-width:720px){
- .scene,.access,.desk form,.limits,.plans{grid-template-columns:minmax(0,1fr);gap:20px}
+ .access,.desk form,.limits,.plans{grid-template-columns:minmax(0,1fr);gap:20px}
  .access{max-width:510px}.art{display:none}
  .sheet{padding:22px 16px}
- .lead h1{font-size:clamp(48px,12vw,72px);margin:18px 0}
- .lead p{font-size:16px}.find{margin-top:22px}.find>label,.find>button{height:50px;padding-inline:12px}
- .plate{grid-template-rows:min(68vw,310px) auto}.dial{width:min(71vw,320px)}.plate figcaption{margin-top:16px}
+ .find{margin-top:22px}.find>label,.find>button{height:50px;padding-inline:12px}
  .side{grid-template-columns:repeat(2,minmax(0,1fr))}.side a{font-size:14px;padding:9px}
  .tail,.links,.discover{gap:0 14px}.links{row-gap:10px}
  .utility a{font-size:13px;gap:4px}.toolbar,.composer{padding:12px}
  .limits div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
  .limits dd,.body .entry button{margin:0}
 }
-@media(prefers-reduced-motion:reduce){.paths a:hover{transform:none}.plate img{animation:none}.paths svg{transition:none}}
+@media(prefers-reduced-motion:reduce){.paths a:hover{transform:none}.paths svg{transition:none}}
 
 .detail{padding-bottom:44px}
 .detail>.utility{border-bottom:1px solid var(--line);margin-bottom:20px}
@@ -171,7 +162,8 @@
 .detail>h1 span{font-size:.52em;vertical-align:top;color:var(--brass)}
 .detail .links{gap:10px;align-items:end}
 .detail .links input{max-width:130px}
-.detail .links button{margin-bottom:7px;background:var(--brass);color:var(--on)}
+.detail .links :is(input,button){height:47px;margin-block:7px}
+.detail .links button{background:var(--brass);color:var(--on)}
 .detail article>h1 span,.detail article>h2 span{display:block;color:var(--brass);font:550 13px/1.4 "IBM Plex Sans",sans-serif;letter-spacing:.09em;margin-bottom:9px}
 .detail [role=region]{padding-bottom:16px;scrollbar-color:var(--brass) var(--soft);scrollbar-width:thin;grid-template-rows:auto auto auto auto 1fr}
 .detail [role=region]>article{display:grid;grid-row:1/6;grid-template-rows:subgrid;row-gap:14px;align-items:start}
@@ -186,19 +178,40 @@
 .total,.offer,.discussion article{border-top:1px solid var(--line);padding-block:16px;line-height:1.7;font-variant-numeric:tabular-nums}
 .detail .offerSummary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:16px;padding:10px 16px;border-radius:6px;background:var(--soft)}
 .offerSummary a{display:inline-flex;min-height:44px;gap:8px;align-items:center;font-weight:550}
-.total{font-weight:550}.total div{font-weight:400;color:var(--sub)}
+.total{margin-top:14px;font-weight:550}.total div{font-weight:400;color:var(--sub)}
+.offer strong{font-weight:550;color:var(--ink)}
 .detail :is(p,small,dd,div)>a:not(.links a,.utility a){color:var(--brass)}
 .detail :is(p,dt,dd){font-size:15px}
 .detail h3{font-size:20px;margin-block:18px 10px}
 .editChoice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .editChoice a{display:inline-flex;align-items:center;min-height:44px;font-weight:500}
-.discussion article{margin-block:16px}.discussion article strong{font-size:17px}
+.discussion article{margin-block:16px}.discussion article strong{font-size:17px}.discussion em{color:var(--sub)}
 .discussion :is(article,form) button{margin:6px 8px 0 0}
 .discussion form,.discussion article{max-width:760px}
 .discussion form label{display:block;margin:12px 0}
-.discussion form button{background:var(--brass);color:var(--on)}
+.discussion form button{background:var(--brass);color:var(--on);padding-inline:14px;border-radius:5px}
+.discussion form button[type=button]{background:none;color:var(--ink)}
+.discussion form :is(input,textarea){display:block;width:100%;margin:7px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
 .discussion textarea{min-height:120px;resize:vertical}
 .discussion time{font-size:13px;color:var(--sub)}
+.discussion{container-type:inline-size;overflow-wrap:anywhere}
+.discussion article p{white-space:pre-line}
+.discussion article article{margin-block:0}
+.discussion .replies>article:first-child{border-top:0}
+.discussion .replies>article:last-child{padding-bottom:0}
+/* Each level moves in a little. The deepest levels keep the line length and name the comment they answer. */
+.replies{margin-inline-start:clamp(4px,2.4cqi,20px);padding-inline-start:clamp(8px,2.2cqi,16px);border-inline-start:1px solid var(--line)}
+.reading.reading{max-width:68ch;margin-block:14px;color:var(--ink);line-height:1.7}
+.opinion.opinion{margin-block:10px}
+.tally{margin-block:10px;padding:0;list-style:none}
+.replies[data-deep]{margin-inline-start:0;padding-inline-start:0;border:0}
+@container (max-width:200px){.replies{margin-inline-start:0;padding-inline-start:7px}}
+.discussion .origin{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reactions{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;color:var(--sub);font-size:13px}
+.discussion .reactions.reactions>button[type]{margin:0;justify-content:start;text-align:start;padding:0;border:0;border-radius:3px;font-size:13px;color:var(--ink)}
+.discussion .reactions.reactions>button[aria-pressed=true]{color:var(--brass)}
+.discussion button[aria-disabled=true]{opacity:.55;cursor:default}
+@media(hover:hover){.discussion .reactions.reactions>button:hover{color:var(--brass)}}
 
 /* Keep the full gallery while an authorized image loads or can be retried. */
 .detail .product{margin:22px 0 0}

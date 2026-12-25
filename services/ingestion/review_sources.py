@@ -1,12 +1,16 @@
 """Join reviewed product codes to store pages without importing prices or granting rights."""
 
 import argparse
+from collections import Counter
 from datetime import date
 import json
 from pathlib import Path
 import re
 import sys
 from urllib.parse import urlsplit
+
+
+CONTRACT = Path(__file__).parents[2] / "contracts" / "public-api.yaml"
 
 
 def read_unique(pairs):
@@ -59,11 +63,6 @@ def review_index(book):
         if part and identity in parts:
             raise ValueError("Ambiguous model code")
         parts.add(identity)
-        video = item["review"]
-        if not re.fullmatch("[A-Za-z0-9_-]{11}", video["id"]) or not video["channel"].strip() or not video["scope"].strip():
-            raise ValueError("Invalid review reference")
-        if video["published"] is not None and date.fromisoformat(video["published"]) > date.fromisoformat(book["reviewed"]):
-            raise ValueError("Future publication")
         known = {gtin(ref["gtin"]) for ref in item["offers"] if "gtin" in ref}
         disputed = any(ref.get("hold") == "conflicting-barcode" for ref in item["offers"])
         if (disputed != (len(known) > 1) or barcodes.intersection(known)
@@ -96,10 +95,7 @@ def review_index(book):
                 reason = "unconfirmed-barcode"
             row = dict(brand=brand, model=model, option=item["option"], part=item["part"],
                        variant=gtin(ref["gtin"]) if "gtin" in ref else None, market=ref["market"], reason=reason,
-                       manufacturer=item["manufacturer"], store=ref["url"],
-                       video="https://www.youtube.com/watch?v=" + video["id"],
-                       channel=video["channel"], scope=video["scope"], published=video["published"],
-                       reviewed=book["reviewed"])
+                       manufacturer=item["manufacturer"], store=ref["url"], reviewed=book["reviewed"])
             evidence.append(row)
             if reason == "code-pair":
                 index[brand, part, ref["url"]] = item["form"], row
@@ -259,19 +255,189 @@ def models(book, directories):
     return [results[k] for k in sorted(results)]
 
 
+CHECKS = ("model", "variant", "independent", "substance", "reachable", "regions", "embeddable", "rights")
+
+
+def part_labels(contract):
+    """The names of the five parts of a description, by language, as the contract lists them."""
+    found = re.search(r"x-parts: \{ en: \[([^\]]+)\], tr: \[([^\]]+)\] \}", contract)
+    return dict(en=found[1].split(", "), tr=found[2].split(", "))
+
+
+def content(book, known, entries, today, contract):
+    """Derive a state for every known model. A record is research and publishes nothing."""
+    def terms(name):
+        return re.search(name + r": \{ enum: \[([^\]]+)\]", contract)[1].split(", ")
+
+    address = re.search(r"url: \{ type: string, format: uri, pattern: '([^']+)' \}", contract)[1]
+    labels = part_labels(contract)
+    # The name of a known model, written whole, as its maker spells it. The longest name is tried first: "HD 25-13-II" before "HD 25".
+    named = re.compile(r"(?<![^\W_])(?:" + "|".join(sorted((re.escape(row["model"]) for row in known), key=len, reverse=True)) + r")(?![^\W_])")
+    topics, settings, methods, disclosures = map(terms, ("topic", "setting", "method", "disclosure"))
+
+    def fields(row, *names):
+        if not isinstance(row, dict) or set(row) != set(names):
+            raise ValueError("Unexpected content field")
+        return [row[name] for name in names]
+
+    def one(value, allowed):
+        if value not in allowed:
+            raise ValueError("Unknown content term")
+
+    def day(value):
+        if value is None:
+            return None
+        found = date.fromisoformat(value)
+        if str(found) != value or found > today:
+            raise ValueError("Invalid content date")
+        return found
+
+    def words(value, limit):
+        if not isinstance(value, str) or value != value.strip() or not 0 < len(value) <= limit or not value.isprintable():
+            raise ValueError("Invalid content text")
+
+    def state(checks, seen, days):
+        if any(check is False for check in checks):
+            return "rejected"
+        if seen is None or any(check is None for check in checks):
+            return "lead"
+        return "expired" if days and (today - seen).days >= days else "checked"
+
+    def description(row):
+        if row is None:
+            return "missing"
+        *texts, measured, heard = fields(row, "en", "tr", "measured", "heard")
+        for lang, text in zip(("en", "tr"), texts):
+            parts(lang, text)
+        for topic, url, _ in sources(measured) + sources(heard):
+            # The measurement forum names a thread or a post in the query of its index. No other source carries a query.
+            if not isinstance(url, str) or not re.fullmatch(
+                    r"https://www\.audiosciencereview\.com/forum/index\.php\?(threads|posts)/[1-9][0-9]{0,18}/", url):
+                page(url)
+            words(topic, 32)
+        for topic, _, _ in sources(heard):
+            one(topic, topics)
+        dates = [day(seen) for _, _, seen in sources(measured) + sources(heard)]
+        # A text without any source has no earliest date, and min refuses it.
+        return state((), None if None in dates else min(dates), None)
+
+    def parts(lang, value):
+        """One line of five labelled parts. The character of the model comes first, the numbers last and at most five."""
+        words(value, 900)
+        found = re.fullmatch(" ".join(re.escape(label) + ": (.+?)" for label in labels[lang]), value)
+        # A label inside a part would cut the text at another place. A part without a letter says nothing.
+        if not found or any(part != part.strip() or not re.search(r"[^\W\d_]", part) or any(label + ":" in part for label in labels[lang])
+                            for part in found.groups()):
+            raise ValueError("Expected five labelled parts")
+        *prose, numbers = found.groups()
+        # A number may group thousands and carry one decimal part: "2,5", "3.000" and "1.234,5" are one each. Any other chain counts run by run.
+        count = sum(1 if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?|\d+(?:[.,]\d+)?", chain) else len(re.findall(r"\d+", chain))
+                    for chain in re.findall(r"\d+(?:[.,]\d+)*", numbers))
+        # A known model may be named before the last part. Its digits are part of the name.
+        if (any(char.isnumeric() for part in prose for char in named.sub("", part)) or any(char.isnumeric() and not char.isascii() for char in numbers)
+                or count > 5):
+            raise ValueError("Numbers belong to the last part in plain digits, five at most")
+
+    def sources(rows):
+        return [fields(row, "topic", "url", "seen") for row in rows]
+
+    def opinion(row, option):
+        url, posted, seen, heard, topic, setting, position, summary = fields(
+            row, "url", "posted", "seen", "option", "topic", "setting", "position", "summary")
+        if not re.fullmatch(address, url):
+            raise ValueError("Unsupported opinion address")
+        one(topic, topics)
+        one(setting, settings)
+        one(position, ("positive", "mixed", "negative"))
+        if summary is not None:
+            for text in fields(summary, "en", "tr"):
+                words(text, 256)
+        posted, seen = day(posted), day(seen)
+        if posted and seen and posted > seen:
+            raise ValueError("Read before publication")
+        # Sound differs by impedance. A listener who does not name it may have heard another option.
+        same = heard == option if heard is not None else None if option.endswith("ohm") else True
+        return dict(url=url, topic=topic, state=state((same,), seen, 365))
+
+    def video(row):
+        code, channel, published, lang, method, disclosure, note, seen, checks = fields(
+            row, "id", "channel", "published", "lang", "method", "disclosure", "note", "seen", "checks")
+        if not isinstance(code, str) or not re.fullmatch("[A-Za-z0-9_-]{11}", code) or not (
+                lang is None or re.fullmatch("[a-z]{2}", lang)):
+            raise ValueError("Invalid review reference")
+        words(channel, 100)
+        words(note, 256)
+        one(disclosure, disclosures)
+        one(method, (None, *methods))
+        *answers, regions, embeddable, rights = fields(checks, *CHECKS)
+        if (any(answer is not None and not isinstance(answer, bool) for answer in (*answers, embeddable))
+                or regions is not None and not isinstance(regions, list)):
+            raise ValueError("Invalid video check")
+        for market in regions or ():
+            one(market, MARKETS)
+        # Name the basis of the permission. A bare yes proves nothing.
+        if rights is not None and rights is not False:
+            page(rights)
+        return dict(id=code, state=state((*answers, embeddable, None if regions is None else bool(regions), rights,
+                                          *(None if x is None else True for x in (day(published), lang, method))), day(seen), 7))
+
+    options, owners = {}, {}
+    for item in book["products"]:
+        key = item["brand"], item["model"], item["option"]
+        codes = {gtin(ref["gtin"]) for ref in item["offers"] if "gtin" in ref}
+        owners.update(dict.fromkeys(codes, key))
+        options[key] = codes.pop() if len(codes) == 1 else None
+    found, variants = {(row["brand"], row["model"]): {} for row in known}, set()
+    for entry in entries:
+        brand, model, option, variant, about, opinions, videos = fields(
+            entry, "brand", "model", "option", "variant", "description", "opinions", "videos")
+        words(option, 80)
+        if (brand, model) not in found or option in found[brand, model] or variant in variants:
+            raise ValueError("Unknown or repeated content entry")
+        if variant is not None:
+            if gtin(variant.removeprefix("gtin-")) != variant:
+                raise ValueError("Invalid content variant")
+            variants.add(variant)
+        key = brand, model, option
+        if options.get(key, variant) != variant or owners.get(variant, key) != key:
+            raise ValueError("Mismatched content variant")
+        if (len({(row["url"], row["topic"], row["setting"]) for row in opinions}) != len(opinions)
+                or len({row["id"] for row in videos}) != len(videos)):
+            raise ValueError("Repeated content source")
+        found[brand, model][option] = dict(option=option, variant=variant, description=description(about),
+                                           opinions=[opinion(row, option) for row in opinions], videos=[video(row) for row in videos])
+
+    def best(states):
+        return next((name for name in ("checked", "expired", "lead", "rejected") if name in states), "missing")
+
+    rows = [dict(brand=brand, model=model,
+                 description=best({entry["description"] for entry in group.values()}),
+                 opinions=best({row["state"] for entry in group.values() for row in entry["opinions"]}),
+                 videos=best({row["state"] for entry in group.values() for row in entry["videos"]}),
+                 entries=list(group.values())) for (brand, model), group in found.items()]
+    return dict(reviewOnly=True, date=str(today), models=rows, totals={
+        name: Counter(row[name] for row in rows) for name in ("description", "opinions", "videos")})
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--claims", action="store_true", help="Join one normalized FeedDocument from stdin")
     mode.add_argument("--routes", action="store_true", help="List eligible feed pairs for operator review")
     mode.add_argument("--models", action="store_true", help="List research candidates only, with manufacturer sources")
+    mode.add_argument("--content", metavar="DATE", type=date.fromisoformat,
+                      help="List the state of texts, opinions and videos for every model on this date")
     args = cli.parse_args()
     book = json.loads(Path(__file__).with_name("source-review.json").read_text("utf-8"), object_pairs_hook=read_unique)
     index, rows = review_index(book)
-    if args.models:
+    if args.models or args.content:
         raw = Path(__file__).with_name("model-review.json").read_text("utf-8")
-        groups = json.loads(raw, object_pairs_hook=read_unique)
-        print(json.dumps({"reviewOnly": True, "models": models(book, groups)}, ensure_ascii=False, indent=2))
+        known = models(book, json.loads(raw, object_pairs_hook=read_unique))
+        report = {"reviewOnly": True, "models": known}
+        if args.content:
+            raw = Path(__file__).with_name("content-review.json").read_text("utf-8")
+            report = content(book, known, json.loads(raw, object_pairs_hook=read_unique), args.content, CONTRACT.read_text("utf-8"))
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return
     if args.routes:
         print(json.dumps(routes(index), ensure_ascii=False, indent=2))

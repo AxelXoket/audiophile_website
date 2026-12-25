@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 import { Masthead } from "./CatalogViews";
 import { ProductLink } from "./Reading";
 import { browseUrl } from "./catalogDesign";
-import { entryTarget, entryUrl, googleSelection, rememberGoogle, sections, workspace, workspaceUrl, type Area, type Entry } from "./journey";
+import { arrival, entryTarget, entryUrl, googleSelection, mailConfirmed, rememberGoogle, sections, topPlace, workspace, workspaceUrl, type Area, type Entry } from "./journey";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
@@ -15,7 +15,6 @@ import { SignIn } from "./sign-in";
 import { actions } from "./actions";
 import { Pending } from "./Pending";
 import { Driver, Guest, Plans, Preview } from "./Studio";
-import { Icon } from "./Icons";
 import { AccountTools } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
 
@@ -38,7 +37,12 @@ export default function Member() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [generation, advance] = useState(0);
+  const [onward, setOnward] = useState("");
+  const [again, setAgain] = useState(false);
   const active = useRef<ReturnType<typeof createAccount> | null>(null);
+  const departing = useRef(false);
+  const signed = useRef(false);
+  const reread = useRef(() => {});
   const reading = useRef<{id:string; tag:string} | null>(null);
   const [tools, setTools] = useState<ReturnType<typeof actions> | null>(null);
 
@@ -50,10 +54,13 @@ export default function Member() {
       const next = selected ? workspace(selected.pathname,selected.hash) : workspace(path,"");
       history.replaceState({ ...history.state, registered:true }, "", entryUrl("login",next));
     }
+    if (mode === "login" && mailConfirmed("consume")) history.replaceState({ ...history.state, registered:"mail" }, "");
     const selection = () => mode ? entryTarget(path,location.hash) : workspace(path,location.hash);
     setTarget(selection());
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("account-change");
     const reset = () => {
+      // This page hears its own sign-in. A reload here would cancel the way to the next page.
+      if (departing.current) return;
       active.current?.clear();
       active.current = null;
       setUnread(null);
@@ -64,6 +71,8 @@ export default function Member() {
       if (usedChallenge()) return window.location.reload();
       const current = createAccount(fetch, state => {
         if (active.current !== current) return;
+        signed.current = state.kind === "member";
+        if (signed.current) setAgain(false);
         setUnread(null);
         advance(n => n + 1);
         if (state.kind === "signed-out") {
@@ -71,14 +80,23 @@ export default function Member() {
         }
         if (state.kind === "member") {
           rememberGoogle("clear");
-          if (path === "/account" && !location.search && location.hash === "#signed-in") {
-            const destination = googleSelection("consume",location);
-            history.replaceState(history.state, "", "/account");
-            channel?.postMessage("refresh");
-            if (destination) {
-              location.replace(destination);
-              return;
+          if (path === "/account") {
+            // The fixed address has no page for a member. A place saved in this tab before Google leads there,
+            // and a Google return without one opens the home page. Any other visit opens the account page.
+            const returned = !location.search && location.hash === "#signed-in";
+            const saved = googleSelection("consume",location);
+            // The fixed address is drawn in one language, and the account page opens in that same one.
+            const next = saved || returned ? arrival(saved) : "/" + workspace(path,"").page.lang + "/account";
+            if (returned) {
+              // Without the mark a reload of this address is an ordinary visit.
+              history.replaceState(history.state, "", "/account");
+              channel?.postMessage("refresh");
             }
+            // A later account answer must not replace the address chosen here.
+            departing.current = true;
+            setOnward(next);
+            location.replace(next);
+            return;
           }
           if (state.collection) move(n => n < state.collection!.length ? n : 0);
           const session = current.session();
@@ -99,7 +117,13 @@ export default function Member() {
       setNotice("");
       setBusy(false);
     };
-    const resume = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
+    reread.current = reset;
+    // Only a page restored from the back-forward cache has left and come back.
+    const resume = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      departing.current = false;
+      reset();
+    };
     const select = () => {
       reading.current = null;
       setTarget(selection());
@@ -135,18 +159,29 @@ export default function Member() {
     return () => clearTimeout(timer);
   }, [view]);
 
+  // A step that asks for a fresh sign-in is refused while the session stays open. The page reads the account
+  // again and says what to do. A session that the server closed cannot do the step at all.
+  function refused(status: number) {
+    if (status !== 403) return setAgain(true);
+    if (!signed.current) reread.current();
+    setNotice(fresh);
+  }
+
   async function run(action: (controller: NonNullable<typeof active.current>) => Promise<unknown>) {
     const current = active.current;
     if (!current || busy) return;
     setNotice("");
     setBusy(true);
     try {
-      if (await action(current) === false && current === active.current)
+      // A change that closed the session asks for no second try. The page already says why it closed.
+      if (await action(current) === false && current === active.current && signed.current)
         setNotice(tr ? "Değişiklik kaydedilemedi. Yeniden dene." : "Could not save. Try again.");
     } catch (error) {
       if (current !== active.current) return;
-      setNotice(error instanceof AccountError && error.status === 409 ? tr ? "Bu bölümü baştan indir." : "Restart this export section." :
-        error instanceof AccountError && error.status === 403 ? tr ? "Yeniden giriş yap." : "Sign in again." :
+      const status = error instanceof AccountError ? error.status : 0;
+      if (status === 403) return refused(403);
+      // A closed session has already changed the page, and the page says why.
+      setNotice(status === 401 ? "" : status === 409 ? tr ? "Bu bölümü baştan indir." : "Restart this export section." :
         tr ? "İstek tamamlanamadı." : "Request failed.");
     } finally {
       if (current === active.current) setBusy(false);
@@ -169,34 +204,42 @@ export default function Member() {
 
   const { area, page } = target;
   const tr = page.lang === "tr";
+  const fresh = tr ? "Çıkış yapıp yeniden giriş yap. Bu işlem yeni giriş ister." : "Sign out, then sign in again. This step needs a fresh sign-in.";
   const title = sections[area][tr ? 0 : 1];
+  const place = topPlace(area);
+  const siblings = (Object.keys(sections) as Area[]).filter(key => topPlace(key) === place);
   const catalog = browseUrl(page, {});
-  const dashboard = path === "/account";
   const premium = view.kind === "member" && premiumVisible(view, Date.now());
   const restricted = area === "watches" || area === "notifications";
+  // A Premium section refuses a member whose Premium ended. The page says that itself, and a new sign-in would not help.
+  const told = notice === fresh && restricted && !premium ? "" : notice;
   const preview = area === "research" || area === "assistant";
-  const shown = (...names: Area[]) => dashboard || names.includes(area);
+  const shown = (...names: Area[]) => names.includes(area);
   const period = view.kind === "member" && view.period;
 
   const level = period ? premium ? "Premium" : tr ? "Ücretsiz" : "Free" : tr ? "Üyelik alınamadı" : "Membership unavailable";
-  const access = mode || dashboard || area === "account";
+  const access = mode || area === "account";
   const guest = view.kind === "signed-out";
+  const over = !guest ? "" : again ? tr ? "İşlem tamamlanmadı. Yeniden giriş yapıp tekrar dene." : "That did not go through. Sign in again and retry." :
+    view.ended ? tr ? "Oturumun sona erdi. Yeniden giriş yap." : "Your session ended. Sign in again." : "";
   const opposite = { ...page, lang:tr ? "en" as const : "tr" as const };
   const language = mode ? entryUrl(mode,{ ...target,page:opposite }) : workspaceUrl(area,opposite,target.ids);
   const identity = view.kind === "member" ? tr ? "Oturum açık" : "Signed in" :
     guest ? tr ? "Oturum kapalı" : "Signed out" :
       view.kind === "unavailable" ? tr ? "Hesaba ulaşılamadı" : "Account unavailable" : "";
+  // A member may be known while one part of the answer is missing. Name that part and offer another read.
+  const gap = view.kind !== "member" ? "" : [
+    area === "collection" && !view.collection && (tr ? "Koleksiyon alınamadı" : "Collection unavailable"),
+    area === "privacy" && view.save === null && (tr ? "Kayıt tercihi alınamadı" : "History preference unavailable"),
+    !view.period && level
+  ].filter(Boolean).join(" · ");
   const signIn = access && guest;
   const heading = mode ? mode === "login" ? tr ? "Giriş yap" : "Sign in" : tr ? "Hesap oluştur" : "Create account" : title;
   const loginPage = mode && view.kind !== "member";
   const ready = !signIn && !loginPage && !busy && (guest || view.kind === "member");
   const sky = mode && signIn;
   return <div className={sky ? s.site + " " + entry.cosmos : ready ? s.site + " " + m.ready : s.site}>
-    <Masthead tr={tr} showCollection={false}/>
-    <div className={s.wrap + " " + c.utility}>
-      <a className={m.backLink} href={catalog}><Icon name="back" size={16}/>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
-      {language && <a href={language} hrefLang={opposite.lang} lang={opposite.lang}>{tr ? "English" : "Türkçe"}</a>}
-    </div>
+    <Masthead tr={tr} page={page} other={language} back={catalog} place={loginPage ? undefined : place} inside={area !== place}/>
     {signIn || loginPage ? <div className={s.wrap + " " + c.access + (sky ? " " + entry.layout : "")}>
       {!mode && <div className={c.art}>
         <Driver/>
@@ -204,8 +247,8 @@ export default function Member() {
         <p>{tr ? "Beğendiğin kulaklıkları kaydet, özelliklerini yan yana incele." :
           "Save headphones and compare their specifications side by side."}</p>
       </div>}
-      {signIn ? <SignIn target={target} mode={mode || "login"} legacy={dashboard}
-        playback={mode ? playback : undefined} identity={identity}/> : <>
+      {signIn ? <SignIn target={target} mode={mode || "login"} legacy={path === "/account"}
+        playback={mode ? playback : undefined} identity={identity} reason={over} leave={() => { departing.current = true; }}/> : <>
         <div aria-hidden="true" className={entry.reserve}/>
         <div className={c.sheet}>
           <h1>{heading}</h1>
@@ -213,28 +256,28 @@ export default function Member() {
             <><p role="alert">{identity}</p><button onClick={() => void run(c => c.refresh())}>{tr ? "Yenile" : "Refresh"}</button></>}
         </div>
       </>}
-    </div> : <div className={s.wrap + " " + c.desk}>
-      <nav className={c.side} aria-label={tr ? "Hesap bölümleri" : "Account sections"}>
-        {(Object.keys(sections) as Area[]).map(key =>
+    </div> : access && view.kind === "loading" ? <div className={s.wrap + " " + c.unsettled}><h1>{title}</h1><Pending tr={tr}/>
+      {onward && <a className={m.plainLink} href={onward}>{tr ? "Devam et" : "Continue"}</a>}</div> :
+    <div className={s.wrap + " " + c.desk}>
+      {siblings.length > 1 && <nav className={c.side} aria-label={tr ? "Hesap bölümleri" : "Account sections"}>
+        {siblings.map(key =>
           <a href={workspaceUrl(key,page,(key === "assistant" || key === "research") ? target.ids : [])!}
             key={key} aria-current={area === key ? "page" : undefined}>
             {key === "premium" ? tr ? "Premium üyelik" : "Premium plan" : sections[key][tr ? 0 : 1]}
-            {key === "collection" && view.kind === "member" && view.collection && <span>{view.collection.length}</span>}
             {key === "notifications" && premium && unread !== null && <span>{unread}</span>}
           </a>)}
-      </nav>
+      </nav>}
       <div className={c.body}>
         <span className={c.eyebrow} lang={restricted || preview ? "en" : undefined}>{restricted || preview ? "Premium" : tr ? "Dinleme alanı" : "Listening space"}</span>
-        <h1>{title}</h1>
+        <h1>{title}{area === "collection" && view.kind === "member" && !!view.collection?.length && <span aria-hidden="true">{view.collection.length}</span>}</h1>
         {preview && <Preview target={target}/>}
-        {view.kind === "loading" ? <Pending tr={tr} compact={preview}/> : <div className={c.status}>
-          <output>{identity}</output>
-          {view.kind === "member" && !shown("account","premium") && <small>{level}</small>}
-          {view.kind === "member" && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
-          <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{tr ? "Yenile" : "Refresh"}</button>
+        {view.kind === "loading" ? <Pending tr={tr} compact={preview}/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
+          <output>{access ? identity : gap || identity}</output>
+          {view.kind === "member" && access && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
+          {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{tr ? "Yenile" : "Refresh"}</button>}
         </div>}
         {busy && view.kind !== "loading" && <Pending tr={tr} compact/>}
-        {guest && <Guest target={target}/>}
+        {guest && <Guest target={target} reason={over}/>}
         {area === "premium" && view.kind !== "member" && <p>{tr ? "Yeni üyelik satışı kapalı." : "Sales closed"}</p>}
         {view.kind === "member" && <>
           {shown("account","premium") && <div className={c.block}>
@@ -248,27 +291,16 @@ export default function Member() {
           {shown("collection") && <div className={c.block}>
             {view.collection?.length === 0 && <p>{tr ? "Henüz kayıtlı model yok." : "No saved models yet."}</p>}
             <a className={view.collection?.length === 0 ? c.collect : undefined} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
-            <p>{page.market} / {page.shipTo} · {page.currency}</p>
-            {dashboard && <form onSubmit={event => {
-              event.preventDefault();
-              const id = new FormData(event.currentTarget).get("variant");
-              if (typeof id === "string") void run(c => c.setCollected(id, true));
-            }}>
-              <label>Variant ID <input required name="variant" /></label>
-              <button disabled={busy}>Save to collection</button>
-            </form>}
-            {view.collection === null ? <p>{tr ? "Koleksiyon alınamadı." : "Collection unavailable"}</p> :
-              !view.collection.length ? null :
+            {view.collection?.length ?
               <ul>{view.collection.slice(offset,offset+6).map(item => <li key={item.variantId}>
-                <ProductLink id={item.variantId} page={page} resolve/>
+                <ProductLink id={item.variantId} page={page} resolve gone={!item.available}/>
                 <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>
-              </li>)}</ul>}
+              </li>)}</ul> : null}
             {offset > 0 && <button onClick={() => move(offset-6)}>{tr ? "Önceki" : "Previous"}</button>}
             {view.collection && offset+6 < view.collection.length && <button onClick={() => move(offset+6)}>{tr ? "Sonraki" : "Next"}</button>}
           </div>}
           {shown("privacy") && <div className={c.block}>
             <p>{tr ? "Kaydedilmeyen sohbetler 24 saat sonra silinir." : "Unsaved chats are deleted after 24 hours."}</p>
-            {view.save === null && <p role="alert">{tr ? "Kayıt tercihi alınamadı." : "History preference unavailable."}</p>}
             {view.save !== null && <button disabled={busy} onClick={() => void run(c => c.setHistory(!view.save))}>
               {view.save ? tr ? "Sohbet kaydını durdur" : "Stop saving new chats" : tr ? "Yeni sohbetleri kaydet" : "Save new chats"}
             </button>}
@@ -278,15 +310,18 @@ export default function Member() {
                 {tr ? ["Profil","Koleksiyon","Takipler","İstekler","Yorumlar","Beğeniler"][i] + " · JSON" : "Export " + section}</button>)}
           </div>}
           {!preview && target.invalid ? <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p> :
-            restricted && !premium ? <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
+            restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
               <a href={workspaceUrl("premium",page)!}>{tr ? "Üyeliği incele" : "View membership"}</a></p> :
-            !preview && tools && <AccountTools key={generation} reading={reading} api={tools} premium={premium} target={target} dashboard={dashboard} onUnread={setUnread}/>}
+            !preview && tools && <AccountTools key={generation} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
           {preview && <div className={c.links}><a className={m.plainLink} href={workspaceUrl(premium ? "history" : "premium",page)!}>
             {premium ? tr ? "Önceki raporlar" : "Previous reports" : tr ? "Üyeliği incele" : "View membership"}
           </a></div>}
         </>}
         {area === "premium" && <Plans target={target}/>}
-        <p role="status">{notice}</p>
+        <p role="status">{told}</p>
+        {/* The account page has its own sign-out button. Every other page gets one with this advice. */}
+        {told === fresh && view.kind === "member" && !access &&
+          <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
       </div>
     </div>}
   </div>;

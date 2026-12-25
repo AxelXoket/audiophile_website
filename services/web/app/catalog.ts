@@ -46,7 +46,7 @@ export function displayTime(primary: Envelope, ...parts: (Envelope | null)[]) {
   return time;
 }
 
-export function matchedReadings(product: Pick<components["schemas"]["Product"],"fields" | "compatibility" | "editorial" | "reviews" | "reviewVideo">,
+export function matchedReadings(product: Pick<components["schemas"]["Product"],"fields" | "compatibility" | "editorial" | "reviews" | "opinions" | "reviewVideo">,
   readings: components["schemas"]["PublishedField"][] | null) {
   if (!readings?.length) return readings;
   const anchor = readings[0].value.revision;
@@ -55,7 +55,8 @@ export function matchedReadings(product: Pick<components["schemas"]["Product"],"
       (product.compatibility != null && product.compatibility.revision !== anchor) ||
       (product.reviewVideo != null && product.reviewVideo.revision !== anchor) ||
       product.editorial?.some(text => text.revision !== anchor) ||
-      product.reviews?.some(review => review.revision !== anchor))
+      product.reviews?.some(review => review.revision !== anchor) ||
+      product.opinions?.some(group => group.revision !== anchor))
     throw new CatalogError(409);
   return readings;
 }
@@ -161,7 +162,7 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
       (row.lowestTotal === null || (Number.isFinite(row.lowestTotal) && row.lowestTotal >= 0)));
     const product: components["schemas"]["Product"] = row;
     check(Array.isArray(product.fields ?? []) && Array.isArray(product.editorial ?? []) &&
-      Array.isArray(product.reviews ?? []));
+      Array.isArray(product.reviews ?? []) && Array.isArray(product.opinions ?? []));
     const clip = product.reviewVideo;
     if (clip !== undefined) {
       check(ids?.length === 1 && exact(clip, ["variantId","revision","market","videoId","channel","lang",
@@ -219,6 +220,18 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
       check(review.variantId === variant.id && validDate(review.observedAt) &&
         millisecondsLeft(envelope.asOf, review.observedAt) >= 0);
     }
+    for (const group of product.opinions ?? []) {
+      const votes = [group?.positive, group?.mixed, group?.negative];
+      check(group?.variantId === variant.id && typeof group.topic === "string" && typeof group.setting === "string" &&
+        Array.isArray(group.references) && votes.every(count => Number.isSafeInteger(count) && count >= 0) &&
+        group.references.length > 0 && votes.reduce((sum,count) => sum + count) === group.references.length);
+      for (const document of group.references) {
+        liveLink(document, envelope.displayUntil);
+        check(validDate(document.observedAt) && millisecondsLeft(envelope.asOf, document.observedAt) >= 0 &&
+          (document.summary === undefined || (typeof document.summary === "string" && document.summary.trim() &&
+            [...document.summary].length <= 256)));
+      }
+    }
     const types = new Set<string>();
     const connection = product.fields?.find(field => isConnection(field?.value?.kind));
     if (connection) {
@@ -228,7 +241,8 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
         (product.compatibility == null || product.compatibility.revision === revision) &&
         product.fields!.every(field => field?.value?.revision === revision) &&
         (product.editorial ?? []).every(text => text.revision === revision) &&
-        (product.reviews ?? []).every(review => review.revision === revision));
+        (product.reviews ?? []).every(review => review.revision === revision) &&
+        (product.opinions ?? []).every(group => group.revision === revision));
     }
     for (const field of product.fields ?? []) {
       check(field && Array.isArray(field.proofs) && field.proofs.length && field.value && typeof field.value.kind === "string");

@@ -1,8 +1,7 @@
 import { LocalTime } from "./Reading";
-import { useEffect, useState } from "react";
-import type { components } from "./catalog.generated";
+import { useEffect, useRef, useState } from "react";
 import { Gallery, Masthead, Specs, References } from "./CatalogViews";
-import { label, photos, type Field } from "./catalogDesign";
+import { label, money, photos, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
 import { browseUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
@@ -12,11 +11,36 @@ import { selection } from "./selection";
 import { homeMarket, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
-import { Comments } from "./Comments";
+import { Comments, useDrafts } from "./Comments";
+import { Story, VideoReview } from "./Story";
 import { data, useLoaderData } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
 import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery } from "./catalog";
+
+/** The compared models that are still in the catalog, and the address that shows them. */
+type Rest = { names: string[]; href: string };
+class Departed extends CatalogError {
+  readonly rest?: Rest;
+  constructor(rest?: Rest) { super(404); this.rest = rest; }
+}
+
+/** The catalog of the market in the address, when the address still names one. */
+function catalogOf(url: URL, lang = "") {
+  const market = new URLSearchParams(["market", "shipTo", "currency"].flatMap(key => url.searchParams.getAll(key).map(value => [key, value])));
+  try { return "/" + lang + "/catalog?" + publicQuery(parsePage(lang, market)); } catch { return undefined; }
+}
+
+/** The same page in the other language, with the words of the address as they came. A page with nothing to show still offers it. */
+const translated = (url: URL, lang?: string, id?: string) =>
+  (lang === "tr" ? "/en" : "/tr") + (id ? "/products/" + encodeURIComponent(id) : "/compare") + url.search;
+
+/** Why a page has nothing to show. A missing product is not an outage, so it is told apart. */
+function reason(error: unknown) {
+  const status = error instanceof CatalogError ? error.status : 503;
+  return { invalid: status === 422 || status === 400, missing: status === 404, rest: error instanceof Departed ? error.rest : undefined,
+    status: status === 422 ? 400 : [400,404,409].includes(status) ? status : 503 };
+}
 
 async function readDetails(origin: string, url: URL, { lang, id }: { lang?: string; id?: string }, signal: AbortSignal) {
   const search = url.searchParams;
@@ -31,7 +55,18 @@ async function readDetails(origin: string, url: URL, { lang, id }: { lang?: stri
   const client = catalog(origin);
   const back = "/" + lang + "/catalog?" + publicQuery(query);
   if (!id) {
-    const comparison = await client.compare(query, ids, signal);
+    const comparison = await client.compare(query, ids, signal).catch(async error => {
+      if (!(error instanceof CatalogError) || error.status !== 404) throw error;
+      // A chosen model is gone. Each one is asked for, so the page can name those that stayed.
+      const found = await Promise.all(ids.map(code => client.product(query, code, signal).then(row => row.data!.variant,
+        gone => { if (gone instanceof CatalogError && gone.status === 404) return null; throw gone; })));
+      const stay = found.filter(row => row !== null);
+      // Every model answers again. The comparison was only late.
+      if (stay.length === ids.length) throw new CatalogError(503);
+      const address = "/" + lang + "/compare?" + new URLSearchParams([...new URLSearchParams(publicQuery(query)), ...stay.map(row => ["id", row.id])]);
+      throw new Departed(stay.length ? { names: stay.map(row => row.brand + " " + row.model),
+        href: stay.length > 1 ? address : detailUrl(query, stay[0].id) } : undefined);
+    });
     const byModel = await Promise.all(ids.map(code => optionalSection(client.measurements(query, code, signal))));
     signal.throwIfAborted();
     return { ok: true as const, rows: comparison.data!, back, query, synthetic: comparison.synthetic,
@@ -54,8 +89,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     return await readDetails(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
   } catch (error) {
     request.signal.throwIfAborted();
-    const status = error instanceof CatalogError ? error.status : 503;
-    return data({ ok: false as const, invalid: status === 422 || status === 400 }, { status: status === 422 ? 400 : [400,404,409].includes(status) ? status : 503 });
+    const { status, ...why } = reason(error);
+    const url = new URL(request.url);
+    return data({ ok: false as const, ...why, back: catalogOf(url, params.lang), other: translated(url, params.lang, params.id) }, { status });
   }
 }
 
@@ -67,7 +103,9 @@ export default function Details({ params }: DetailProps) {
 
 function DetailPage({ params }: DetailProps) {
   const initial = useLoaderData<typeof loader>();
-  const { page, hidden } = useCatalog(initial, params, readDetails);
+  const drafts = useDrafts();
+  const { page, hidden, error } = useCatalog(initial, params, readDetails);
+  const why = !initial.ok ? initial : error === undefined ? null : reason(error);
   // Keep only the layout choice across grant changes in the same document.
   const [reserved, reserve] = useState(false);
   const hasPhoto = !!params.id && !hidden && !!page?.rows.some(row => photos(row).length);
@@ -76,7 +114,10 @@ function DetailPage({ params }: DetailProps) {
   }, [hasPhoto]);
   const [leaving, leave] = useDeparture();
   const tr = params.lang === "tr";
-  const back = page?.back ?? browseUrl(homeMarket(tr ? "tr" : "en"),{});
+  // A page that lost its product still leads back to the market it was opened for.
+  const market = useRef<string | undefined>(initial.ok ? undefined : initial.back);
+  if (page) market.current = page.back;
+  const back = market.current ?? browseUrl(homeMarket(tr ? "tr" : "en"),{});
   const query = page?.query;
   const ids = page?.rows.map(row => row.variant.id) ?? [];
   const comparison = (codes:string[], lang = query?.lang) => {
@@ -87,26 +128,34 @@ function DetailPage({ params }: DetailProps) {
   const other = tr ? "en" : "tr";
   const languageUrl = page && params.id ? detailUrl({...page.query,lang:other}, params.id) +
     (page.source ? "&sourceCurrency=" + page.source : "") : comparison(ids,other);
+  // The last address that worked serves while the page is lost. A page that never loaded uses its own address.
+  const speech = useRef<string | undefined>(initial.ok ? undefined : initial.other);
+  if (page) speech.current = languageUrl;
   const previews=page && <div className={params.id ? c.previews : c.links}>
     <a className={params.id ? m.inkLink : m.plainLink} href={workspaceUrl("research",page.query,ids)!}>{tr ? "Derin araştırma önizlemesi" : "Deep research preview"}</a>
     <a className={params.id ? m.inkLink : m.plainLink} href={workspaceUrl("assistant",page.query,ids)!}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>
   </div>;
   return <div className={s.site}>
-    <Masthead tr={tr}/>
+    <Masthead tr={tr} place="catalog" inside page={page?.query} other={speech.current}/>
     {(hidden || leaving) && <Pending tr={tr}/>}
     {!page && !hidden && <div className={s.wrap + " " + c.failure}>
       <h1>{params.id ? tr ? "Ürün ayrıntıları" : "Product details" : tr ? "Karşılaştırma" : "Comparison"}</h1>
-      <p role="alert">{params.id ? tr ? "Ürün bilgisi alınamadı." : "Product data unavailable." :
+      <p role="alert">{why?.missing ? params.id ? tr ? "Bu ürün katalogda yok." : "This product is not in the catalog." :
+          tr ? "Seçtiğin modellerden en az biri artık katalogda yok." : "At least one chosen model has left the catalog." :
+        params.id ? tr ? "Ürün bilgisi alınamadı." : "Product data unavailable." :
         !initial.ok && initial.invalid ? tr ? "Karşılaştırma için iki ile beş farklı model seç." : "Choose two to five different models to compare." :
         tr ? "Karşılaştırma alınamadı. Yeniden dene." : "Comparison unavailable. Try again."}</p>
-      <div className={c.links}><a href={back}>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
-        <button onClick={() => { leave(); location.reload(); }}>{tr ? "Tekrar dene" : "Try again"}</button></div>
+      {why?.rest && <p>{tr ? "Katalogda kalanlar: " : "Still in the catalog: "}{why.rest.names.join(", ")}</p>}
+      <div className={c.links}>
+        {why?.rest && <a href={why.rest.href}>{why.rest.names.length > 1 ? tr ? "Kalanları karşılaştır" : "Compare the rest" : tr ? "Kalan modeli aç" : "Open the remaining model"}</a>}
+        <a href={back}>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
+        {/* Asking again cannot bring a missing product back. */}
+        {!why?.missing && <button onClick={() => { leave(); location.reload(); }}>{tr ? "Tekrar dene" : "Try again"}</button>}</div>
     </div>}
     {page && <div className={s.wrap + " " + c.detail + (hidden || leaving ? "" : " " + m.ready)} hidden={hidden}>
     <div className={c.utility}>
       <a className={m.backLink} href={back}><Icon name="back" size={16}/>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
       <span>{page.query.market} / {page.query.shipTo} · {page.query.currency}</span>
-      <a className={m.plainLink} href={languageUrl} hrefLang={other} lang={other}>{tr ? "English" : "Türkçe"}</a>
     </div>
     {!params.id && <h1>{tr ? "Karşılaştırma" : "Comparison"} <span>({ids.length})</span></h1>}
     {page.synthetic && <p className={c.warning} role="note">{tr ? "Örnek ürün ve fiyat verileri." : "Sample products and prices."}</p>}
@@ -120,7 +169,7 @@ function DetailPage({ params }: DetailProps) {
       {params.id && !hidden && <Gallery product={row} tr={tr}/>}
       <div className={c.specifications}>
         <Specs product={row} tr={tr}/>
-        {row.lowestOffer && <div className={c.total}>{tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total"} {row.lowestTotal} {row.lowestOffer.currency} ({label("condition",row.lowestOffer.condition,tr)})
+        {row.lowestOffer && <div className={c.total}>{tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total"} {row.lowestTotal != null && money(row.lowestTotal,row.lowestOffer.currency,tr)} ({label("condition",row.lowestOffer.condition,tr)})
           <div>{tr ? "Kaynak" : "Source"} {row.lowestOffer.url ? <a href={row.lowestOffer.url} rel="noreferrer">{row.lowestOffer.source}</a>
             : row.lowestOffer.source} <LocalTime value={row.lowestOffer.observedAt} tr={tr}/></div>
         </div>}
@@ -151,16 +200,10 @@ function DetailPage({ params }: DetailProps) {
           page.readings[index]?.map((field,i) => <Measurement key={i} field={field} tr={tr} />)}
       </>}
       <p>{tr ? "Katalog kodu" : "Catalog ID"} {row.variant.id}</p>
-      {params.id && !hidden && !row.reviewVideo && <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>}
-      {params.id && !hidden && row.reviewVideo && <ReviewPlayer
-        key={[row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
-          row.reviewVideo.checkedAt].join(":")} clip={row.reviewVideo} tr={tr} />}
-      {row.editorial?.map(item => <p key={item.digest}>
-        {item.body}<br />{tr ? "Kaynak" : "Source"} <a href={item.url} rel="noreferrer">{item.source} {item.license}</a>
-      </p>)}
-      {row.reviews?.map(review => <p key={review.url}>
-        {review.category}<br />{tr ? "Kaynak" : "Source"} <a href={review.url} rel="noreferrer">{review.source} {review.license}</a>
-      </p>)}
+      <Story product={row} tr={tr}/>
+      {params.id && !hidden && <VideoReview tr={tr} clip={row.reviewVideo}
+        key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
+          row.reviewVideo.checkedAt].join(":")}/>}
       {row.compatibility?.results.map((test,i) => <p key={i}>
         {test.feature} {test.supported ? tr ? "Destekleniyor" : "Supported on" : tr ? "Desteklenmiyor" : "Unavailable on"} {Object.values(test.setup).join(" / ")}
         <br />{tr ? "Kaynaklar" : "Sources"} {test.proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
@@ -181,19 +224,24 @@ function DetailPage({ params }: DetailProps) {
           </form>
           {page.source && page.source !== page.query.currency && <p>{tr ? "Kur tahminleri fiyat takibinde kullanılmaz." : "Price watches exclude currency estimates."}</p>}
           {!page.offers ? <p role="status">{tr ? "Teklifler alınamadı." : "Offers unavailable."}</p> : !page.offers.length ? <p>{tr ? "Sonuç bulunamadı." : "No results."}</p> :
-          page.offers.map(({ source, section, quote, total, estimate, alertEligible }, i) => <p className={c.offer} key={i}>
-            {label("condition", quote.condition ?? "unknown", tr)} {tr ? {local:"Yerel",import:"İthal",other:"Diğer"}[section] : section} {quote.destination.market} / {quote.destination.shipTo} <LocalTime value={quote.observedAt} tr={tr}/>{" "}
-            {quote.price} {quote.destination.currency}{" "}
-            {total === null ? tr ? "Teslimat bedeli belirsiz" : "Delivery total unknown" : (tr ? "Teslimat dahil " : "Delivered total ") + total + " " + quote.destination.currency}
-            <br/>{tr ? "Stok" : "Stock"} {quote.stock ?? "?"} · {tr ? "Kargo" : "Shipping"} {quote.shipping ?? "?"} · {tr ? "Vergi" : "Tax"} {quote.tax ?? "?"} {quote.destination.currency}
+          page.offers.map(({ source, section, quote, total, estimate, alertEligible }, i) => {
+            const unknown = tr ? "belirtilmemiş" : "not stated";
+            const fee = (amount?: number | null) => amount == null ? unknown : money(amount,quote.destination.currency,tr);
+            return <p className={c.offer} key={i}>
+            <strong>{money(quote.price,quote.destination.currency,tr)}</strong> · {total === null ? tr ? "Teslimat bedeli belirsiz" : "Delivery total unknown" :
+              (tr ? "Teslimat dahil " : "Delivered total ") + money(total,quote.destination.currency,tr)}
+            <br/>{label("condition", quote.condition ?? "unknown", tr)} · {tr ? {local:"Yerel",import:"İthal",other:"Diğer"}[section] :
+              {local:"Local",import:"Import",other:"Other"}[section]} · {quote.destination.market} / {quote.destination.shipTo} · <LocalTime value={quote.observedAt} tr={tr}/>
+            <br/>{tr ? "Stok" : "Stock"} {quote.stock ?? unknown} · {tr ? "Kargo" : "Shipping"} {fee(quote.shipping)} · {tr ? "Vergi" : "Tax"} {fee(quote.tax)}
             <br/>{quote.deliveryConfirmed ? (tr ? "Teslimat doğrulandı" : "Delivery confirmed") : (tr ? "Teslimat teyitsiz" : "Delivery unconfirmed")}
             {" · "}{alertEligible ? (tr ? "Takibe uygun" : "Watch eligible") : (tr ? "Takibe uygun değil" : "Not watch eligible")}
             <br />{tr ? "Kaynak" : "Source"} {quote.url ? <a href={quote.url} rel="noreferrer">{source} {tr ? "ürün sayfası" : "product page"}</a> : source}
             {estimate && (estimate.rate && estimate.total != null ? <>
-              {(tr ? " Tahmini " : " Estimated ") + estimate.total + " " + estimate.currency + " "}
+              {(tr ? " · Tahmini " : " · Estimated ") + money(estimate.total,estimate.currency,tr) + " "}
               <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} <LocalTime value={estimate.rate.publishedAt} tr={tr}/></a>
-            </> : tr ? " Kur bilgisi yok" : " Conversion unavailable")}
-          </p>)}
+            </> : tr ? " · Kur bilgisi yok" : " · Conversion unavailable")}
+            </p>;
+          })}
       </section>
       <section className={page.measurements?.length===0 ? c.noReadings : undefined}><h2>{tr ? "Ölçümler" : "Measurements"}</h2>
       {!page.measurements ? <p role="status">{tr ? "Ölçümler alınamadı." : "Measurements unavailable."}</p> :
@@ -201,7 +249,7 @@ function DetailPage({ params }: DetailProps) {
           <Measurement key={i} field={field} tr={tr}/>)}
       </section>
     </>}
-    {params.id && !hidden && <Comments key={params.id} product={params.id} tr={tr}/>}
+    {params.id && !hidden && <Comments key={params.id} product={params.id} drafts={drafts} tr={tr}/>}
     </div>}
   </div>;
 }
@@ -234,28 +282,5 @@ function Measurement({ field, tr }: { field: Field; tr: boolean }) {
         {samples.map(p => <tr key={p.hz}><td>{p.hz}</td><td>{p.value}</td></tr>)}
       </tbody></table>
     </details>
-  </section>;
-}
-
-type Clip = NonNullable<components["schemas"]["Product"]["reviewVideo"]>;
-function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
-  const [open, play] = useState(false);
-  const [ready, setReady] = useState(false);
-  return <section aria-label={tr ? "Video incelemesi" : "Video review"}>
-    <h2>{tr ? "Video incelemesi" : "Video review"}</h2>
-    <p>{clip.channel} ({clip.lang}) <LocalTime value={clip.publishedAt} tr={tr}/></p>
-    <p>{tr ? "Yöntem" : "Review method"} {clip.method} · {tr ? "Açıklama" : "Disclosure"} {clip.disclosure}</p>
-    <p>{tr ? "Video izninin bitişi" : "Video approval expires"} <LocalTime value={clip.expiresAt} tr={tr}/>.</p>
-    <p>{tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube."}</p>
-    <button type="button" aria-expanded={open} onClick={() => { setReady(false); play(!open); }}>
-      {open ? tr ? "Oynatıcıyı kapat" : "Close player" : tr ? "Videoyu aç" : "Open video review"}
-    </button>
-    {open && !ready && <Pending tr={tr} compact/>}
-    {open && <iframe onLoad={() => setReady(true)} title={tr ? clip.channel + " incelemesi" : "Review by " + clip.channel} width="100%" height="270"
-      src={"https://www.youtube-nocookie.com/embed/" + clip.videoId}
-      referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowFullScreen />}
-    {open && <p>{tr ? "Video açılmazsa aşağıdaki bağlantıyı deneyin." : "If playback fails, try the source below."}</p>}
-    <p>{tr ? "Kaynak" : "Source"} <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
-      {clip.channel} · YouTube</a></p>
   </section>;
 }

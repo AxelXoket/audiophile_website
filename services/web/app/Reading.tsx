@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { catalog, displayTime, secureLink, type Page } from "./catalog";
 import { Pending } from "./Pending";
 import { watchDisplay } from "./display";
-import { detailUrl, label } from "./catalogDesign";
+import { detailUrl, label, money } from "./catalogDesign";
 import { publicId } from "./journey";
 import type { components } from "./accounts.generated";
 import c from "./studio.module.css";
@@ -10,7 +10,7 @@ import c from "./studio.module.css";
 type Evidence = components["schemas"]["CurrentEvidence"];
 type Target = { market: string; shipTo: string; currency: string };
 
-type Model = { id: string; page: Page; target?: Target; resolve?: boolean };
+type Model = { id: string; page: Page; target?: Target; resolve?: boolean; gone?: boolean };
 
 function useModel({ id, page, target, resolve = false }: Model) {
   const code = publicId(id);
@@ -32,7 +32,9 @@ function useModel({ id, page, target, resolve = false }: Model) {
 }
 
 export function ProductLink(props: Model) {
-  const { href, title } = useModel(props);
+  const { href, title } = useModel({ ...props, resolve:props.resolve && !props.gone });
+  // A model that left the catalog has no page and no name to read. Its code is all that is left of it.
+  if (props.gone) return <span data-gone>{props.id} <small>{props.page.lang === "tr" ? "Artık katalogda yok" : "No longer in the catalog"}</small></span>;
   return href ? <a href={href}>{title || props.id}</a> : <span>{props.id}</span>;
 }
 
@@ -42,23 +44,21 @@ export function SelectedModel({id,page}: Pick<Model,"page" | "id">) {
   return <span data-model={id}>{title ?? id}</span>;
 }
 
-function formatTimes(tr:boolean, timeZone?:string) {
+function formatTimes(tr:boolean, day:boolean, timeZone?:string) {
   return new Intl.DateTimeFormat(tr ? "tr-TR" : "en-GB", {
-    day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit",
-    hourCycle:"h23", timeZone, timeZoneName:"shortOffset"
+    day:"numeric", month:"short", year:"numeric", timeZone,
+    ...(!day && { hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZoneName:"shortOffset" })
   });
 }
 
-const clocks = {
-  tr:{ fallback:formatTimes(true,"UTC"), local:formatTimes(true) },
-  en:{ fallback:formatTimes(false,"UTC"), local:formatTimes(false) }
-};
+const clocks = [false,true].map(tr => [false,true].map(day => ({ fallback:formatTimes(tr,day,"UTC"), local:formatTimes(tr,day) })));
 
-export function LocalTime({ value,tr }: { value:string; tr:boolean }) {
+/** With `day` the hour is left out. The full time stays in the title. */
+export function LocalTime({ value,tr,day = false }: { value:string; tr:boolean; day?:boolean }) {
   // The first render is identical on the server and the client.
   const [local,setLocal] = useState(false);
   useEffect(() => setLocal(true), []);
-  const zone = clocks[tr ? "tr" : "en"];
+  const zone = clocks[+tr][+day];
   return <time dateTime={value} title={value}>{(local ? zone.local : zone.fallback).format(new Date(value))}</time>;
 }
 
@@ -74,7 +74,7 @@ export function Reading({ evidence, page }: { evidence: Evidence; page: Page }) 
     const { variantId, offer, facts, opinions, measurements, issueGroups } = item;
     return <article className={c.report} key={variantId}>
       <h3><ProductLink id={variantId} page={page} target={offer?.destination}/></h3>
-      {offer ? <p>{offer.total} {offer.destination.currency} · {label("condition", offer.condition ?? "unknown", tr)} · <LocalTime value={offer.observedAt} tr={tr}/>
+      {offer ? <p>{money(offer.total,offer.destination.currency,tr)} · {label("condition", offer.condition ?? "unknown", tr)} · <LocalTime value={offer.observedAt} tr={tr}/>
         {" "}{offer.url ? <a href={offer.url} rel="noreferrer">{offer.source}</a> : offer.source}</p> :
         <p>{tr ? "Uygun güncel teklif yok." : "No eligible current offer."}</p>}
       {facts.map((fact, i) => <p key={i}>{fact.kind} · {fact.label ?? fact.number} {fact.unit !== "category" && fact.unit}

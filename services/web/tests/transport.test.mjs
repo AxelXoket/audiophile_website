@@ -231,6 +231,24 @@ test("video approval binds playback to one market, variant and display window", 
     { publishedAt:"2026-12-19T09:59:01Z" }]) await assert.rejects(read(invalid), { status:502 });
 });
 
+test("opinion counts match their live documents", async () => {
+  const link = (path, fields) => ({ source:"forum", url:"https://forum.invalid/threads/"+path, license:"terms",
+    observedAt:"2026-12-19T09:00:00Z", expiresAt:"2026-12-19T10:02:00Z", ...fields });
+  const group = { variantId:variant.id, revision:"r.1", category:"community", topic:"comfort", setting:"glasses",
+    positive:1, mixed:1, negative:0, references:[link(1,{summary:"é".repeat(256)}),link(2)] };
+  const read = change => fixture({ data:{ ...product, opinions:[{ ...group, ...change }] } }).product(context, variant.id, signal);
+  assert.deepEqual((await read({})).data.opinions,[group]);
+  assert.equal((await fixture({ data:product }).product(context, variant.id, signal)).data.opinions,undefined);
+  for (const change of [{variantId:"other"},{topic:null},{setting:undefined},{positive:2},{positive:2,mixed:0,negative:-1,references:[link(1)]},
+    {positive:0.5,mixed:1.5},{references:undefined},{positive:0,mixed:0,references:[]},
+    ...[{url:"http://forum.invalid/threads/1"},{expiresAt:"2026-12-19T10:01:59Z"},{observedAt:"2026-12-19T10:00:01Z"},
+      {summary:" "},{summary:"x".repeat(257)},{summary:null},{license:""}].map(fields => ({references:[link(1,fields),link(2)]}))])
+    await assert.rejects(read(change),{status:502},JSON.stringify(change).slice(0,120));
+  await assert.rejects(fixture({ data:{ ...product, opinions:{} } }).product(context, variant.id, signal),{status:502});
+  await assert.rejects(readLinks(connection()).then(() => fixture({ data:[{ ...product, fields:[connection()], opinions:[{ ...group, revision:"r.2" }] }] })
+    .browse(context, signal)),{status:502});
+});
+
 function connection(kind = "device-plug", label = "3.5mm+4.4mm") {
   return { value: {kind, unit: "category", label, revision: "r.1", curve:null, number:null},
     proofs: ["a", "b"].map(source => ({
@@ -369,7 +387,7 @@ test("compatibility anchors measurements without connection fields",() => {
 test("other product evidence checks the same physical revision",() => {
   const same=[{value:{revision:"r.1"}}];
   const older={revision:"r.0"};
-  for (const proof of [{reviewVideo:older},{editorial:[older]},{reviews:[older]}]) {
+  for (const proof of [{reviewVideo:older},{editorial:[older]},{reviews:[older]},{opinions:[older]}]) {
     assert.throws(()=>matchedReadings({...product,...proof},same),{status:409});
   }
 });

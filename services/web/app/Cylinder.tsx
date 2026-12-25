@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isInEar, models } from "./illustrations";
+import { catalog, type Page } from "./catalog";
+import { findCard } from "./catalogDesign";
+import { Icon } from "./Icons";
+import { isInEar, models, type Model } from "./illustrations";
 import { Pending } from "./Pending";
+import { useDeparture } from "./Studio";
 import u from "./landing.module.css";
 
-type Model = typeof models[number];
+type Card = { href: string } | "absent" | "failed";
 // Read down the three curved bands. Adjacent models are 15 degrees apart.
 const tiers = [
   ["her9","hd599","wfc710n","silva","hd820","celestee","ft13","poet"],
@@ -43,8 +47,8 @@ function Airflow() {
   </svg>;
 }
 
-export function Artwork({ model, tr, track }: {
-  model: Model; tr: boolean;
+export function Artwork({ model, tr, track, active, named }: {
+  model: Model; tr: boolean; active?: boolean; named?: boolean;
   track?: (key:string, state:"ready" | "error") => void;
 }) {
   const orbit = !!track;
@@ -63,7 +67,8 @@ export function Artwork({ model, tr, track }: {
     view.observe(box.current!);
     return () => view.disconnect();
   }, [near]);
-  return <figure ref={box} data-art={model.key} data-pair={orbit && isInEar(model.key) || undefined} data-state={state} className={orbit ? u.piece : u.print}>
+  return <figure ref={box} data-art={model.key} data-pair={orbit && isInEar(model.key) || undefined} data-state={state} data-active={active || undefined} data-named={named || undefined}
+    className={orbit ? u.piece : u.print}>
     {near && <img src={model.src} alt={model.name} draggable={false} decoding="async"
       width={orbit ? 384 : 704} height={orbit ? 384 : 704}
       ref={el => { if (el?.complete) set(el.naturalWidth ? "ready" : "error"); }}
@@ -74,13 +79,15 @@ export function Artwork({ model, tr, track }: {
         <circle cx="21" cy="10" r="2"/>
       </svg>{!orbit && (tr ? "Görsel yüklenemedi." : "Illustration unavailable.")}</span>}
     {!orbit && state === "pending" && near && <Pending compact tr={tr}/>}
-    {!orbit && state === "ready" && <figcaption><a href={model.source} rel="noreferrer">
+    {!orbit && state !== "error" && <figcaption><a href={model.source} rel="noreferrer">
       {model.name}</a><small>{tr ? "Temsili görsel · Yapay zekâ" : "AI illustration"}</small></figcaption>}
   </figure>;
 }
 
-export function Cylinder({tr}:{tr:boolean}) {
-  const stage = useRef<HTMLDivElement>(null);
+export function Cylinder({ page }: { page: Page }) {
+  const { lang, market, shipTo, currency } = page;
+  const tr = lang === "tr";
+  const stage = useRef<HTMLDivElement>(null), title = useRef<HTMLButtonElement>(null);
   const [auto, setAuto] = useState(true);
   const [reduced, reduce] = useState(false);
   const [inView, show] = useState(false);
@@ -96,12 +103,20 @@ export function Cylinder({tr}:{tr:boolean}) {
   const turn = useRef(0);
   const current = useRef(0);
   const [front, setFront] = useState(0);
-  const pointed = orbitModels.findIndex(m => m.key === hover);
+  const [chosen, choose] = useState<string>();
+  const [opening, open] = useState(false);
+  const [named, focusName] = useState(false);
+  const [cards, file] = useState<Record<string,Card>>({});
+  const [leaving, leave] = useDeparture();
+  const picked = opening ? chosen : hover ?? chosen;
+  const pointed = orbitModels.findIndex(m => m.key === picked);
   const index = pointed >= 0 ? pointed : front;
   const model = orbitModels[index];
-  const drag = useRef<{id:number;x:number;y:number;angle:number} | null>(null);
+  const active = pointed >= 0 || named;
+  const card = active ? cards[model.key] : undefined;
+  const drag = useRef<{id:number;x:number;y:number;angle:number;key?:string;moved:boolean} | null>(null);
   const pressed = useRef<boolean | null>(null);
-  const playing = auto && !reduced && visible && inView && !hover && !listing && goal === null;
+  const playing = auto && !reduced && visible && inView && !picked && !listing && goal === null;
   function orient(value:number) {
     turn.current = value;
     const next = ((Math.round(value/slot) % orbitModels.length) + orbitModels.length) % orbitModels.length;
@@ -134,7 +149,41 @@ export function Cylinder({tr}:{tr:boolean}) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playing]);
+  function release() {
+    point(undefined);
+    choose(undefined);
+    open(false);
+  }
+  // Ask again on every press. A card can be withdrawn while this page stays open.
+  function openCard(key:string) {
+    setAuto(false);
+    change(null);
+    choose(key);
+    open(true);
+    file(({[key]:_,...rest}) => rest);
+  }
+  const sought = active && !card ? model : undefined;
+  useEffect(() => {
+    if (!sought) return;
+    const request = new AbortController();
+    // Sweeping the pointer across the drum must not query every model on the way.
+    const timer = setTimeout(async () => {
+      let result: Card;
+      try {
+        const href = await findCard(catalog(location.origin), {lang,market,shipTo,currency}, sought, request.signal);
+        result = href ? {href} : "absent";
+      } catch { result = "failed"; }
+      if (!request.signal.aborted) file(prev => ({...prev,[sought.key]:result}));
+    }, opening ? 0 : 160);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [sought,opening,lang,market,shipTo,currency]);
+  useEffect(() => {
+    if (!opening || !card) return;
+    open(false);
+    if (typeof card === "object") { leave(); location.assign(card.href); }
+  }, [opening,card]);
   function advance(amount:number) {
+    release();
     setAuto(false);
     change(pending => (pending ?? turn.current) + amount*slot);
   }
@@ -156,7 +205,10 @@ export function Cylinder({tr}:{tr:boolean}) {
     onKeyDown={e => {
       if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.target instanceof HTMLAnchorElement) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        e.preventDefault(); advance(e.key === "ArrowRight" ? 1 : -1);
+        e.preventDefault();
+        // The note belongs to the model that is about to leave.
+        if (title.current?.parentElement?.contains(e.target as Node)) title.current.focus();
+        advance(e.key === "ArrowRight" ? 1 : -1);
       }
     }}>
     <div ref={stage} className={u.drum} data-cylinder="" aria-hidden="true"
@@ -165,39 +217,64 @@ export function Cylinder({tr}:{tr:boolean}) {
           point(e.target.closest<HTMLElement>("[data-art]")?.dataset.art);
         }
       }}
-      onPointerLeave={() => point(undefined)}
+      onPointerLeave={() => { if (!drag.current) point(undefined); }}
       onPointerDown={e => {
         if (!e.isPrimary || e.button !== 0) return;
         change(null);
-        point(undefined);
-        drag.current = {id:e.pointerId,x:e.clientX,y:e.clientY,angle:turn.current};
+        drag.current = {id:e.pointerId,x:e.clientX,y:e.clientY,angle:turn.current,moved:false,
+          key:e.target instanceof Element ? e.target.closest<HTMLElement>("[data-art]")?.dataset.art : undefined};
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={e => {
         const d = drag.current;
         if (!d || e.pointerId !== d.id) return;
         const dx = e.clientX - d.x, dy = e.clientY - d.y;
-        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 5) {drag.current = null; return;}
-        if (Math.abs(dx) > 5) {setAuto(false); orient(d.angle+dx*142/e.currentTarget.clientWidth);}
+        // A finger drifts more than a mouse during a tap.
+        const slack = e.pointerType === "touch" ? 9 : 5;
+        if (!d.moved) {
+          if (Math.max(Math.abs(dx),Math.abs(dy)) <= slack) return;
+          if (Math.abs(dy) > Math.abs(dx)) { drag.current = null; return; }
+          d.moved = true;
+          release();
+          setAuto(false);
+        }
+        orient(d.angle+dx*142/e.currentTarget.clientWidth);
+      }}
+      onPointerUp={e => {
+        const d = drag.current;
+        if (d?.id === e.pointerId && !d.moved && d.key) openCard(d.key);
       }}
       onLostPointerCapture={() => {drag.current = null;}} onPointerCancel={() => {drag.current = null;}}>
       <Airflow/>
       {tiers.map((row,index) => <div key={index} data-tier={index} className={u.row}>
-        {row.map(model => <Artwork key={model.key} model={model} tr={tr} track={track}/>)}
+        {row.map(item => <Artwork key={item.key} model={item} tr={tr} track={track} active={active && item === model} named={item === model}/>)}
       </div>)}
     </div>
     {loading ? <div className={u.progress}><Pending compact tr={tr}/></div> :
       orbitModels.every(m => loaded[m.key] === "error") && <span role="status" className={u.progress}>
         {tr ? "Görseller yüklenemedi." : "Illustrations unavailable."}</span>}
     <div className={u.panel}>
-      <div className={u.identify} data-model={model.key}>
+      <div className={u.identify} data-model={model.key} aria-live={playing ? "off" : "polite"}
+        onFocus={() => focusName(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) focusName(false); }}>
         <span className={u.counter}><b>{String(index+1).padStart(2,"0")}</b><i/> {orbitModels.length}</span>
-        <span className={u.modelName} key={model.key}>{model.name}</span>
+        <button ref={title} type="button" className={u.name} data-card={typeof card === "object" ? "ready" : card}
+          title={tr ? "Katalog kartını aç" : "Open catalog card"}
+          onClick={() => openCard(model.key)}>
+          <span className={u.modelName} key={model.key}><small lang="en">{model.brand}</small> {model.model}
+            {model.option && <small> {model.option}</small>}<Icon name="arrow" size={18}/></span>
+        </button>
+        <div className={u.note}>
+          {opening || leaving ? <Pending compact tr={tr}/> :
+            card === "absent" ? <><span>{tr ? "Katalogda henüz yok." : "Not in the catalog yet."}</span>
+              <a href={model.source} rel="noreferrer">{tr ? "Üretici sayfası" : "Manufacturer page"}</a></> :
+            card === "failed" && <><span>{tr ? "Kataloğa ulaşılamadı." : "Catalog unavailable."}</span>
+              <button type="button" onClick={() => { title.current?.focus(); openCard(model.key); }}>{tr ? "Yeniden dene" : "Try again"}</button></>}
+        </div>
       </div>
       <div className={u.buttons}>
         {!reduced && <button type="button" aria-label={auto ? (tr ? "Dönüşü durdur" : "Pause rotation") : (tr ? "Dönüşü başlat" : "Play rotation")}
           onPointerDown={() => { pressed.current = auto; }} onPointerCancel={() => {pressed.current=null;}}
-          onClick={e => {change(null);setAuto(!(e.detail ? pressed.current ?? auto : auto));pressed.current=null;}}>
+          onClick={e => {change(null);release();setAuto(!(e.detail ? pressed.current ?? auto : auto));pressed.current=null;}}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d={auto ? "M4 2H6.6V14H4ZM9.4 2H12V14H9.4Z" : "M4 2L14 8L4 14Z"}/></svg>
         </button>}
         {[-1,1].map(dir => <button key={dir} type="button" onClick={() => advance(dir)}

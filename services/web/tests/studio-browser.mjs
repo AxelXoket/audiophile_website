@@ -121,6 +121,7 @@ async function localResponse(route) {
       me:{plan:role,csrfToken:"synthetic"}, membership:{plan:role,state:role==="free"?"none":"active",paidUntil:null,cadence:null},
       collection:[], "membership/sales":{available:false,prices:[]}, "preferences/chat-history":{save:false},
       notifications:[],watchlist:[],research:{items:[],allowance:null,next:null},
+      sessions:{items:[],hasMore:false},
       "comments/one":{items:[],next:null},"member-comments/one":{items:[],next:null,myName:null,remainingMs:55000}
     };
     if (method === "GET" && Object.hasOwn(values,key)) return route.fulfill({headers,json:values[key]});
@@ -184,7 +185,8 @@ async function report(paint) {
   }
   const contrast = [], layered = [];
   for (const element of document.querySelectorAll("main *")) {
-    if (!element.clientWidth || !element.clientHeight || !Array.from(element.childNodes).some(n=>n.nodeType===3 && n.textContent.trim())) continue;
+    // Links in a closed details box have a size but are never drawn, and their color stays mid-change.
+    if (!element.clientWidth || !element.clientHeight || !element.checkVisibility() || !Array.from(element.childNodes).some(n=>n.nodeType===3 && n.textContent.trim())) continue;
     let parent = element, base;
     while (parent && (base=lum(getComputedStyle(parent).backgroundColor)) === null) parent=parent.parentElement;
     const ink = lum(foreground(element));
@@ -1895,7 +1897,7 @@ async function inspectPaintOrder() {
 
 async function inspectMomentum() {
   for (const path of ["/account","/tr/login","/tr/collection","/tr/register","/tr"]) {
-    role=visitor(path,"guest");
+    role=visitor(path);
     const modes=["/tr","/tr/register"].includes(path) ? ["fling"] : ["untouched","settled","fling"];
     for (const theme of ["light","dark"]) for(const mode of modes) {
       const stem=mode+"-"+path.slice(1).replace("/","-")+"-"+theme;
@@ -2026,7 +2028,7 @@ async function matrix() {
     process.env.WEB_SMOKE ? ["/tr","/en/register","/en/research","/tr/collection","/en/products/one","/tr/compare"] : doors;
   for (const path of paths) {
     stage=path;
-    role = visitor(path,"guest");
+    role = visitor(path);
     await page.setViewportSize({width:1440,height:900});
     const count=identities.length;
     const response=await page.goto(address(path));
@@ -2179,6 +2181,7 @@ async function behavior() {
   role="bad";
   await page.goto(address("/en/account"));
   await page.getByText("Account unavailable",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Refresh",exact:true}).waitFor();
   assert.equal(await page.getByText("Signed in",{exact:true}).count(),0);
   await snapshot("invalid-scope");
   for (const plan of ["guest","free","premium"]) for (const route of ["research","assistant"]) {
@@ -2301,7 +2304,12 @@ async function behavior() {
   await snapshot("factor");
   stage="navigation";
   await page.goto(origin+"/en");
-  await page.evaluate(()=>navigation.addEventListener("navigate",event=>event.preventDefault(),{once:true}));
+  // The router records its first history entry as a navigation too. Stop the first one that leaves the document.
+  await page.evaluate(()=>navigation.addEventListener("navigate",function stop(event) {
+    if (event.destination.sameDocument) return;
+    navigation.removeEventListener("navigate",stop);
+    event.preventDefault();
+  }));
   await button("Open catalog").click();
   await settled();
   assert.equal(page.url(),origin+"/en");
@@ -2382,19 +2390,20 @@ async function behavior() {
   role="premium";
   const shifts=[];
   const views=[[1280,2],[320,2],[390,5],[768,5],[320,5],[1440,5]];
-  const exit=page.getByRole("button",{name:"Çıkış yap",exact:true});
-  const geometry=point=>exit.evaluate((signOut,point)=>{
+  // The link below the preview keeps the focus while the model names arrive above it.
+  const archive=page.getByRole("link",{name:"Önceki raporlar",exact:true});
+  const geometry=point=>archive.evaluate((link,point)=>{
     const box=node=>{
       const {top,left,height,width}=node.getBoundingClientRect();
       return {top,left,height,width};
     };
     const el=document.querySelector("[data-preview]");
     const field=box(el.querySelector("textarea")), send=box(el.querySelector("fieldset button"));
-    const target=box(signOut);
+    const target=box(link);
     const spot=point || {x:send.left+send.width/2,y:send.top+send.height/2};
     const hit=document.elementFromPoint(spot.x,spot.y);
     const names=[...el.querySelectorAll("[data-model]")];
-    return {field,send,target,spot,scroll:scrollY,width:innerWidth,focused:document.activeElement===signOut,
+    return {field,send,target,spot,scroll:scrollY,width:innerWidth,focused:document.activeElement===link,
       hit:hit?.localName,unsafe:!hit || !!hit.closest("button,a,input,textarea,select,[tabindex]"),
       overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
       clipped:names.some(item=>item.scrollWidth>item.clientWidth || item.scrollHeight>item.clientHeight)};
@@ -2420,7 +2429,7 @@ async function behavior() {
       console.log("selection route",doc.url(),page.url());
       assert.equal(doc.url(),target.split("#")[0]);
       assert.equal(page.url(),target);
-      await page.getByText("Oturum açık",{exact:true}).waitFor();
+      await archive.waitFor();
       const toggle=page.locator("header button[aria-pressed]");
       if(await toggle.getAttribute("aria-pressed")!==String(width<500)) await toggle.click();
       const deadline=AbortSignal.timeout(pageTimeout);
@@ -2435,7 +2444,7 @@ async function behavior() {
       console.log("fresh selection document",width,size,doc.status(),held);
       assert.deepEqual(held,ids.map(()=>1));
       await page.evaluate(()=>document.fonts.ready);
-      await exit.evaluate(el=>{el.scrollIntoView({block:"center"});el.focus({preventScroll:true});});
+      await archive.evaluate(el=>{el.scrollIntoView({block:"center"});el.focus({preventScroll:true});});
       const base=await geometry(null);
       assert.ok(base.focused && !base.unsafe);
       async function record(state) {
@@ -2464,7 +2473,7 @@ async function behavior() {
       const frame=shifts.at(-1).frame;
       if(!frame.unsafe) {
         await page.mouse.click(base.spot.x,base.spot.y);
-        assert.ok(await exit.isVisible());
+        assert.ok(await archive.isVisible());
       }
     } finally {
       fault="";

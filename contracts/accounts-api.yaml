@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.24.0
+  version: 1.26.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -1144,7 +1144,7 @@ components:
             required: [source, url, digest, position, observedAt, expiresAt, grantVersion, fieldVersion, license]
             properties:
               source: { type: string }
-              url: { type: string, format: uri, pattern: '^https://[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}$' }
+              url: { type: string, format: uri, pattern: '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$' }
               digest: { type: string, pattern: '^[a-f0-9]{64}$' }
               position: { enum: [positive, negative, mixed] }
               observedAt: { type: string, format: date-time }
@@ -1401,7 +1401,7 @@ components:
       properties:
         id: {"type":"string","format":"uuid"}
         parent: {"$ref":"#/components/schemas/ExportCursor"}
-        text: {"type":"string","minLength":1,"maxLength":2000}
+        text: {"type":["string","null"],"minLength":1,"maxLength":2000,"description":"Null marks a removed comment. Its replies keep their place."}
         createdAt: {"type":"string","format":"date-time"}
         likes: {"type":"integer","minimum":0}
         replies: {"type":"integer","minimum":0}
@@ -1412,11 +1412,11 @@ components:
       properties:
         id: {"type":"string","format":"uuid"}
         parent: {"$ref":"#/components/schemas/ExportCursor"}
-        text: {"type":"string","minLength":1,"maxLength":2000}
+        text: {"type":["string","null"],"minLength":1,"maxLength":2000,"description":"Null marks a removed comment. Its replies keep their place."}
         createdAt: {"type":"string","format":"date-time"}
         likes: {"type":"integer","minimum":0}
         replies: {"type":"integer","minimum":0}
-        name: {"type":"string","minLength":2,"maxLength":32}
+        name: {"type":["string","null"],"minLength":2,"maxLength":32,"description":"Null for a removed comment."}
         mine: {"type":"boolean"}
         liked: {"type":"boolean"}
     GuestThread:

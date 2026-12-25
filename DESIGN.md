@@ -4,15 +4,20 @@ This is the implementation brief for the catalog. [Brand](BRAND.md) defines colo
 
 ## Layout and navigation
 
-Keep one primary navigation destination, Catalog. Search, filters, saved items and account access are tools. Comparison belongs to a selection tray. Keep the wordmark usable without motion. The landing page uses its own search and discovery layout. Do not reuse the product grid as its design.
+Keep four destinations in the header: Home, Catalog, Collection and Premium. Language, account and theme sit on the opposite side as tools. Search and filters belong to the page. Comparison belongs to a selection tray. In the tray, the reference arrow and the removal of each chosen model are targets at least 44 px wide that never overlap. On a phone the tray is one row: the chosen models scroll sideways and the compare button stays in view. The tray shows each chosen model by its name, never by its catalog code. Keep the wordmark usable without motion.
+
+Mark the open destination with `aria-current="page"`. A page below a destination, such as a product or a price watch, marks its parent with `aria-current="true"`. The mark moves to the chosen item on the press and keeps that position in the next document. Draw the mark as the wordmark wave: 13 px high, as wide as the label, with 2 px bars every 5 px. The bars move only while the next document loads. Hover shows a thin line, and press and keyboard focus each keep a separate look. Return the mark when a navigation is cancelled, and keep it when a second press replaces the first. Under forced colors, draw the mark in the system highlight color. Sign-in and registration show only the wordmark, one way back, language and theme. The landing page uses its own search and discovery layout. Do not reuse the product grid as its design.
+
+From 1261 px up, the home lead never passes the right edge of the header, and it ends there whenever its column is narrower than 420 px. The spiral stops growing at 876 px, so the heading keeps its room on a wide screen. The wave beside the Turkish heading narrows before it passes that edge. Every header control keeps its focus outline inside the header. In the two-row header, a destination draws the outline inside its own 44 px box.
 
 | Range | Composition | Acceptance |
 | --- | --- | --- |
-| Above 1180 px | Four columns, content at 89.6% capped at 1536 px | Align the card baseline and header |
-| 921 to 1180 px | Three columns, 70 px header | Wrap controls before cutting off labels |
-| 761 to 920 px | Two columns, 70 px header | Restrict horizontal scroll to the comparison area |
-| 760 px and below | Compact 64 px header | Let filters collapse and preserve state |
-| 600 px and below | Compact two-column cards | Check 320 and 390 px, long titles and zoom |
+| Above 1180 px | Four columns, content at 89.6% capped at 1536 px, 78 px header | Align the card baseline and header |
+| 961 to 1180 px | Three columns, 70 px header, account shown as an icon | Wrap controls before cutting off labels |
+| 921 to 960 px | Three columns, 64 px header above a 48 px navigation row | Keep both rows free of overlap |
+| 761 to 920 px | Two columns, the same two header rows | Restrict horizontal scroll to the comparison area |
+| 760 px and below | The wordmark may take two lines | Let filters collapse and preserve state |
+| 600 px and below | Compact two-column cards, four navigation items spread across one row | Check 320 and 390 px, long titles and zoom |
 
 Read the card in this order. See the object, identify the manufacturer, read the full model, check fit and connection, then choose an action. Show the bookmark in a 44 px target and keep compare distinct. A press on either must not open the product. Give focus the same information as hover.
 
@@ -25,7 +30,7 @@ On a fine pointer, a single rim light sweeps clockwise while the card is hovered
 | `/tr/catalog` and `/en/catalog` | Search by exact code or words. Filter fit including on-ear. Save or compare. | Keep the query and reserve card space. Show a reset only for a real empty result. | A stale cursor restarts its page. Report a malformed filter response. Keep working results on a temporary filter outage. |
 | Product quick view and `/:lang/products/:id` | Show the same variant, full detail and source links. Switch products without losing the list. | Hide old media and facts before the first frame of a changed snapshot. Mark each unknown value explicitly. | Close on Escape and return focus. Hide a revoked image immediately. Offer retry on a transient error. |
 | `/:lang/compare` | Compare two to five exact variants. Preserve order and units. | Leave unknown cells marked. Offer removal or an explicit swap at six. | Explain an expired selection and refresh it. Never silently replace a column. |
-| `/account` and card bookmark | Free members and Premium members can save. Account changes invalidate previous work. | Disable only the pending action. Keep private responses out of shared caches. | On session loss, clear private state. A late save cannot announce success for another session. |
+| `/:lang/login`, account pages and card bookmark | A successful sign-in opens the home page, or the section chosen before it. Free members and Premium members can save. Account changes invalidate previous work. | Disable only the pending action. Keep private responses out of shared caches. | On session loss, clear private state. A late save cannot announce success for another session. |
 
 ### Product anatomy
 
@@ -41,6 +46,10 @@ On a fine pointer, a single rim light sweeps clockwise while the card is hovered
 Use one consistent aspect box and object scale across the grid and comparison. Fit the full silhouette with a safe margin. Never stretch a product. Target three independent views per exact variant, a clean hero, an alternate angle and a useful detail. A mobile resize, recolor or duplicate crop contributes no new angle. Prefer a verified native 1920 × 1080 source or portrait equivalent. With separate editing permission, a presentation copy may remove background, adjust tone or resize. Preserve color, material, logo geometry and original dimensions. A missing permission leaves the original unchanged. See [media decisions](docs/content.md).
 
 Signal a pending detail read with a crisp thin waveform. Keep the canvas at device scale and isolate soft glow behind the trace. Do not impose a minimum artificial wait. Use the existing easing curve for short changes, normally 220 to 450 ms. Prefer opacity and transform. Stop on close or hidden document. Reduced motion uses a static signal and immediate replacement. Do not animate an expired resource out. Remove it first.
+
+Let the next document fade in over the previous one while the header stays in place. Keep the header visible while the content below it loads. Reduced motion replaces the document at once. A browser without cross-document transitions opens the page normally.
+
+Until the session is known, show the loading signal under an unchanged header, not a member or guest layout. The home page and the header stay neutral until then. A member section gives a guest one invitation to sign in, so its header keeps the account label. Open a member section with its own list. Show a load button only when no read brought that list. When one part of the account answer is missing, name that part and offer another read. The request history keeps its button because the account service refuses an export from a sign-in older than five minutes. Report the session and offer sign-out on the account page only. On the home page, invite a visitor to create an account only after the service confirms that nobody is signed in. An old catalog page link restarts at the first page with a short notice, not an error.
 
 ### Interaction review
 

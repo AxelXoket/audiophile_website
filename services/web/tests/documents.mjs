@@ -62,7 +62,7 @@ for (const [name, path, hint, expected] of [
       assert.equal(fields.length, 1);
       assert.ok(fields[0].includes('value="' + value + '"'));
     }
-    for (const area of ["login", "register"]) assert.ok(html.includes('href="/' + expected + '/' + area + '"'));
+    for (const area of ["account", "collection"]) assert.ok(html.includes('href="/' + expected + '/' + area + '#'));
     assert.ok(html.includes(tr ? 'href="/en"' : 'href="/tr"'));
   });
 }
@@ -113,6 +113,27 @@ for (const status of [401, 403, 404, 409, 429, 500, 502, 503, 504]) {
 }
 
 const sections = { offers: "offers", measurements: "measurements" };
+for (const [path, status, lang, title, heading] of [
+  ["/", 200, "en", "The Audiophile Catalog", null],
+  ["/tr/login", 200, "tr", "Giriş yap \u00b7 The Audiophile Catalog", null],
+  ["/en/security", 200, "en", "Security \u00b7 The Audiophile Catalog", null],
+  ["/account", 200, "en", "Sign in \u00b7 The Audiophile Catalog", null],
+  ["/tr/yok", 404, "tr", "Sayfa bulunamadı \u00b7 The Audiophile Catalog", "Sayfa bulunamadı"],
+  ["/en/catalog/extra", 404, "en", "Page not found \u00b7 The Audiophile Catalog", "Page not found"],
+  ["/none", 404, "en", "Page not found \u00b7 The Audiophile Catalog", "Page not found"],
+  ["/de/login", 404, "en", "Page not found \u00b7 The Audiophile Catalog", "Page not found"],
+  ["/account/extra", 404, "en", "Page not found \u00b7 The Audiophile Catalog", "Page not found"]
+]) test("Tab title and status: " + path, async () => {
+  const render = createRequestHandler(build, "production");
+  const response = await render(new Request(origin + path, { headers: { "X-Document-Nonce": "a".repeat(32) } }));
+  assert.equal(response.status, status);
+  assert.match(response.headers.get("cache-control"), /\bno-store\b/);
+  const html = await response.text();
+  assert.equal(html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1], lang);
+  assert.deepEqual(html.split("</head>")[0].match(/<title>[^<]*<\/title>/g), ["<title>" + title + "</title>"]);
+  if (heading) assert.equal(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1], heading);
+});
+
 test("the product never requests or returns price history", async () => {
   let calls = 0;
   const result = await load("price-history", () => { calls++; return Response.json({}); });
@@ -212,6 +233,84 @@ for (const lang of ["tr","en"]) {
     });
   }
 }
+
+test("A product or a compared model that left the catalog is not called an outage", async () => {
+  const original = globalThis.fetch;
+  const previous = process.env.BFF_ORIGIN;
+  process.env.BFF_ORIGIN = origin;
+  const render = createRequestHandler(build,"production");
+  const context = "?market=DE&shipTo=FR&currency=EUR";
+  let here = [], down = [];
+  const read = async path => {
+    const result = await render(new Request(origin+path,{ headers:{"X-Document-Nonce":"B".repeat(32)} }));
+    const html = (await result.text()).split("</main>")[0].replaceAll("<!-- -->","");
+    const links = Object.fromEntries([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([,href,text]) => [text,href.replaceAll("&amp;","&")]));
+    return { status:result.status, html, links, again:/<button\b[^>]*>Try again<\/button>/.test(html) };
+  };
+  try {
+    // The comparison itself always answers 404. Each model answers for itself.
+    globalThis.fetch = async request => {
+      const asked = new URL(request.url), id = asked.pathname.split("/products/")[1];
+      if (down.includes(id)) return Response.json({}, {status:503});
+      return here.includes(id) ? Response.json({ ...envelope, context:{ ...envelope.context, lang:asked.searchParams.get("lang") }, data:{ variant:{ id, brand:"Example", model:id.toUpperCase() }, lowestTotal:null } }) :
+        Response.json({}, {status:404});
+    };
+    for (const [lang,copy] of [["en","This product is not in the catalog."],["tr","Bu ürün katalogda yok."]]) {
+      const page = await read("/"+lang+"/products/unit"+context);
+      assert.equal(page.status,404);
+      assert.ok(page.html.includes(copy));
+      assert.ok(!page.html.includes(lang === "tr" ? "Tekrar dene" : "Try again"));
+      // The way back keeps the market of the address.
+      const back = new URL(page.links[lang === "tr" ? "Kataloğa dön" : "Back to catalog"],origin);
+      assert.deepEqual([back.pathname,back.searchParams.get("market"),back.searchParams.get("shipTo"),back.searchParams.get("currency")],["/"+lang+"/catalog","DE","FR","EUR"]);
+      // The other language stays one press away, at the same address.
+      assert.equal(page.links[lang === "tr" ? "English" : "Türkçe"],"/"+(lang === "tr" ? "en" : "tr")+"/products/unit"+context);
+    }
+    here = ["a","c"];
+    let page = await read("/en/compare"+context+"&id=a&id=b&id=c");
+    assert.equal(page.status,404);
+    assert.ok(page.html.includes("At least one chosen model has left the catalog."));
+    assert.ok(page.html.includes("Still in the catalog: Example A, Example C<"));
+    const rest = new URL(page.links["Compare the rest"],origin);
+    assert.equal(rest.pathname,"/en/compare");
+    assert.deepEqual([rest.searchParams.getAll("id"),rest.searchParams.get("market"),rest.searchParams.get("shipTo"),rest.searchParams.get("currency")],[["a","c"],"DE","FR","EUR"]);
+    assert.ok(!page.again && page.links["Back to catalog"]);
+    assert.equal(page.links["Türkçe"],"/tr/compare"+context+"&id=a&id=b&id=c");
+    page = await read("/tr/compare"+context+"&id=a&id=b&id=c");
+    assert.equal(page.links["English"],"/en/compare"+context+"&id=a&id=b&id=c");
+    assert.ok(page.html.includes("Katalogda kalanlar: Example A, Example C<"));
+    assert.deepEqual(new URL(page.links["Kalanları karşılaştır"],origin).searchParams.getAll("id"),["a","c"]);
+
+    here = ["b"];
+    page = await read("/en/compare"+context+"&id=a&id=b");
+    assert.equal(page.status,404);
+    assert.ok(page.html.includes("Still in the catalog: Example B<"));
+    const one = new URL(page.links["Open the remaining model"],origin);
+    assert.deepEqual([one.pathname,one.searchParams.get("market")],["/en/products/b","DE"]);
+    assert.ok(!page.again && !("Compare the rest" in page.links));
+    page = await read("/tr/compare"+context+"&id=a&id=b");
+    assert.equal(new URL(page.links["Kalan modeli aç"],origin).pathname,"/tr/products/b");
+
+    here = [];
+    page = await read("/tr/compare"+context+"&id=a&id=b");
+    assert.equal(page.status,404);
+    assert.ok(page.html.includes("Seçtiğin modellerden en az biri artık katalogda yok."));
+    assert.ok(!page.html.includes("Katalogda kalanlar") && !("Kalanları karşılaştır" in page.links) && page.links["Kataloğa dön"]);
+
+    // Every model answers, so the comparison was only late. One model that cannot be asked proves nothing either.
+    for (const [present,broken] of [[["a","b"],[]],[["a"],["b"]]]) {
+      here = present; down = broken;
+      page = await read("/en/compare"+context+"&id=a&id=b");
+      assert.equal(page.status,503);
+      assert.ok(page.html.includes("Comparison unavailable. Try again.") && page.again);
+      assert.ok(!page.html.includes("Still in the catalog"));
+    }
+  } finally {
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.BFF_ORIGIN;
+    else process.env.BFF_ORIGIN = previous;
+  }
+});
 
 test("Separate invalid comparison selection from a service outage", async () => {
   const original = globalThis.fetch;

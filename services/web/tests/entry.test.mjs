@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registrationError, restoreCheckpoint } from "../app/access.ts";
-import { entryTarget, entryUrl, homeMarket, rememberGoogle, workspace } from "../app/journey.ts";
+import { lapsedCheckpoint, registrationError, restoreCheckpoint } from "../app/access.ts";
+import { entryTarget, entryUrl, homeMarket, mailConfirmed, pageTitle, rememberGoogle, sections, workspace } from "../app/journey.ts";
 
 const record = { username: "studio_1", email: "new@example.invalid" };
 const check = (password, overrides = {}) =>
@@ -34,9 +34,16 @@ test("Resume only an unexpired verification step", () => {
     assert.equal(restoreCheckpoint({ step,time },end-1),step);
     assert.equal(restoreCheckpoint({ step,time },end),undefined);
     assert.equal(restoreCheckpoint({ step,time },time-1),undefined);
+    // The same step is reported as run out from the first moment it can no longer be resumed.
+    assert.equal(lapsedCheckpoint({ step,time },end-1),undefined);
+    assert.equal(lapsedCheckpoint({ step,time },end),step);
+    assert.equal(lapsedCheckpoint({ step,time },end+86_400_000),step);
+    assert.equal(lapsedCheckpoint({ step,time },time-1),undefined);
   }
-  for (const invalid of [null, {}, {step:"login",time}, {step:"email",time:NaN}])
+  for (const invalid of [null, {}, {step:"login",time}, {step:"email",time:NaN}]) {
     assert.equal(restoreCheckpoint(invalid,time),undefined);
+    assert.equal(lapsedCheckpoint(invalid,time+86_400_000),undefined);
+  }
 });
 test("Keep public selection across login and registration without a return URL", () => {
   for (const lang of ["tr","en"]) for (const mode of ["login","register"]) {
@@ -50,6 +57,38 @@ test("Keep public selection across login and registration without a return URL",
     assert.equal(entryTarget(link.pathname,link.hash.replace("research","constructor")).invalid,true);
     assert.deepEqual(entryTarget(link.pathname,""),{area:"account",page:homeMarket(lang),ids:[]});
   }
+});
+
+test("every address has its own tab title", () => {
+  const site = "The Audiophile Catalog", dot = " \u00b7 ";
+  for (const path of ["/","/tr","/en","/tr/","/en/"]) assert.equal(pageTitle(path),site,path);
+  const named = { "/account":"Sign in", "/tr/login":"Giriş yap", "/en/login":"Sign in", "/tr/register":"Hesap oluştur", "/en/register":"Create account",
+    "/tr/catalog":"Katalog", "/en/catalog":"Catalog", "/tr/compare":"Karşılaştırma", "/en/compare":"Comparison",
+    "/tr/products/one":"Kulaklık", "/en/products/one":"Headphone" };
+  for (const [key,[turkish,english]] of Object.entries(sections)) Object.assign(named,{["/tr/"+key]:turkish,["/en/"+key]:english});
+  assert.equal(Object.keys(named).length,11+2*Object.keys(sections).length);
+  for (const [path,name] of Object.entries(named)) assert.equal(pageTitle(path),name+dot+site,path);
+  for (const path of ["/tr/yok","/tr/catalog/extra","/tr/products","/tr/products/one/two","/tr/login/extra","/tr/account/extra"])
+    assert.equal(pageTitle(path),"Sayfa bulunamadı"+dot+site,path);
+  for (const path of ["/en/none","/none","/account/extra","/accounts","/en/compare/extra"])
+    assert.equal(pageTitle(path),"Page not found"+dot+site,path);
+});
+
+test("a confirmed e-mail address is told once, and never without storage", () => {
+  let stored = null;
+  const tab = { getItem:()=>stored, setItem:(_,value)=>{stored=value;}, removeItem:()=>{stored=null;} };
+  assert.equal(mailConfirmed("consume",tab),false);
+  assert.equal(mailConfirmed("save",tab),true);
+  assert.equal(mailConfirmed("consume",tab),true);
+  assert.equal(stored,null);
+  assert.equal(mailConfirmed("consume",tab),false);
+  // A value that this page did not write is no note, and it is taken away.
+  stored = "true";
+  assert.equal(mailConfirmed("consume",tab),false);
+  assert.equal(stored,null);
+  const closed = { getItem() { throw new Error("closed"); }, setItem() { throw new Error("closed"); }, removeItem() { throw new Error("closed"); } };
+  assert.equal(mailConfirmed("save",closed),false);
+  assert.equal(mailConfirmed("consume",closed),false);
 });
 
 test("Google verification restores an explicit, recent choice only in its tab", () => {

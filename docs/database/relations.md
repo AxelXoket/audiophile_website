@@ -2,7 +2,7 @@
 
 [Design and regeneration](../../ddd.md)
 
-98 relations · 757 columns · Table count 67 · View count 31
+98 relations · 761 columns · Table count 67 · View count 31
 
 Required means the catalog marks a column NOT NULL. A view can return non-null values without this flag.
 
@@ -55,22 +55,21 @@ Table · Row security off
 | --- | --- | --- | --- |
 | `id` | `uuid` | yes | `uuidv7()` |
 | `variant` | `text` | yes |  |
-| `author` | `uuid` | yes |  |
+| `author` | `uuid` | no |  |
 | `parent` | `uuid` | no |  |
-| `body` | `text` | yes |  |
+| `body` | `text` | no |  |
 | `created` | `timestamp with time zone` | yes | `clock_timestamp()` |
 | `hidden` | `boolean` | yes | `false` |
 
 * `comment_author_fkey` `FOREIGN KEY (author) REFERENCES accounts.pen_name(member_id) ON DELETE CASCADE`
-* `comment_author_not_null` `NOT NULL author`
 * `comment_body_check` `CHECK ((((char_length(body) >= 1) AND (char_length(body) <= 2000)) AND (btrim(body) <> ''::text)))`
-* `comment_body_not_null` `NOT NULL body`
 * `comment_created_not_null` `NOT NULL created`
 * `comment_hidden_not_null` `NOT NULL hidden`
 * `comment_id_not_null` `NOT NULL id`
 * `comment_id_variant_key` `UNIQUE (id, variant)`
 * `comment_parent_variant_fkey` `FOREIGN KEY (parent, variant) REFERENCES accounts.comment(id, variant) ON DELETE SET NULL (parent)`
 * `comment_pkey` `PRIMARY KEY (id)`
+* `comment_removed` `CHECK ((((author IS NULL) = (body IS NULL)) AND ((body IS NOT NULL) OR (NOT hidden))))`
 * `comment_variant_not_null` `NOT NULL variant`
 * `CREATE INDEX comment_by_author ON accounts.comment USING btree (author, id DESC)`
 * `CREATE INDEX comment_by_thread ON accounts.comment USING btree (variant, parent, id DESC)`
@@ -1465,6 +1464,8 @@ View · Row security off
 | `license` | `text` | no |  |
 | `root_key` | `text` | no |  |
 | `revision` | `text` | no |  |
+| `summary_en` | `text` | no |  |
+| `summary_tr` | `text` | no |  |
 
 ### projection.current_text
 
@@ -1804,6 +1805,8 @@ Table · Row security off
 | `contributor` | `uuid` | no |  |
 | `original` | `uuid` | no |  |
 | `reviewed_at` | `timestamp with time zone` | no |  |
+| `summary_en` | `text` | no |  |
+| `summary_tr` | `text` | no |  |
 
 * `opinion_check` `CHECK ((((contributor IS NULL) = (original IS NULL)) AND ((original IS NULL) = (reviewed_at IS NULL))))`
 * `opinion_digest_check` `CHECK ((digest ~ '^[a-f0-9]{64}$'::text))`
@@ -1823,9 +1826,12 @@ Table · Row security off
 * `opinion_setting_not_null` `NOT NULL setting`
 * `opinion_source_field_fkey` `FOREIGN KEY (source, field) REFERENCES rights.field_grant(source, field)`
 * `opinion_source_not_null` `NOT NULL source`
+* `opinion_summary` `CHECK ((((summary_en IS NULL) = (summary_tr IS NULL)) AND ((summary_en IS NULL) OR (reviewed_at IS NOT NULL))))`
+* `opinion_summary_en_check` `CHECK ((((char_length(summary_en) >= 1) AND (char_length(summary_en) <= 256)) AND (summary_en = btrim(summary_en)) AND (summary_en !~ '[[:cntrl:]]'::text) AND (summary_en ~ '[A-Za-z]'::text)))`
+* `opinion_summary_tr_check` `CHECK ((((char_length(summary_tr) >= 1) AND (char_length(summary_tr) <= 256)) AND (summary_tr = btrim(summary_tr)) AND (summary_tr !~ '[[:cntrl:]]'::text) AND (summary_tr ~ '[A-Za-z]'::text)))`
 * `opinion_topic_check` `CHECK ((topic = ANY (ARRAY['bass'::text, 'vocals'::text, 'treble'::text, 'soundstage'::text, 'comfort'::text, 'isolation'::text, 'leakage'::text, 'durability'::text, 'firmware'::text, 'fit'::text, 'issue'::text])))`
 * `opinion_topic_not_null` `NOT NULL topic`
-* `opinion_url_check` `CHECK ((url ~ '^https://[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}$'::text))`
+* `opinion_url_check` `CHECK ((url ~ '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$'::text))`
 * `opinion_url_not_null` `NOT NULL url`
 * `CREATE UNIQUE INDEX opinion_id_hardware_version_source_field_digest_topic_setti_key ON projection.opinion USING btree (id, hardware_version, source, field, digest, topic, setting)`
 * `CREATE UNIQUE INDEX opinion_pkey ON projection.opinion USING btree (key)`

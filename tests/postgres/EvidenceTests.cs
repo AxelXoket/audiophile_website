@@ -23,12 +23,13 @@ public sealed partial class CatalogTests
         new(Unit, 1, value, name, 1, 1, sequence, $"https://{name}.invalid/product", new(name[0], 64), Now.AddMinutes(-1));
 
     private static async Task Permit(NpgsqlConnection rights, string name, string kind,
-        long version = 1, Usage flags = FieldAccess, string? root = null, string expiry = "1 day")
+        long version = 1, Usage flags = FieldAccess, string? root = null, string expiry = "1 day",
+        string? host = null)
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT rights.set_field($1,$2,1,$3,$4,$5,$6,'license-v1',clock_timestamp()+$7::interval)
             """, rights);
-        foreach (var value in new object[] { name, kind, version, (int)flags, root ?? name, name + ".invalid", expiry })
+        foreach (var value in new object[] { name, kind, version, (int)flags, root ?? name, host ?? name + ".invalid", expiry })
             cmd.Parameters.AddWithValue(value);
         await cmd.ExecuteNonQueryAsync(Cancel);
     }

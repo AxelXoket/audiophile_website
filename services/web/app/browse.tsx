@@ -1,17 +1,21 @@
 import { Pending } from "./Pending";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { data, useLoaderData } from "react-router";
 import type { Route } from "./+types/browse";
-import { createAccount, type Panel } from "./account";
+import type { Panel } from "./account";
+import { useAccount } from "./Studio";
 import { useCatalog } from "./useCatalog";
-import { entryUrl } from "./journey";
+import { entryUrl, homeMarket } from "./journey";
 import { capacity, distinguishTab, selection } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, type Page } from "./catalog";
-import { browseUrl, detailUrl, label, options } from "./catalogDesign";
+import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
-import { Connections, Lowest, Masthead, Modal, QuickView } from "./CatalogViews";
+import { useDrafts } from "./Comments";
+import { CardInside, Connections, Lowest, Masthead, Modal, QuickView } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
+import { SelectedModel } from "./Reading";
 import s from "./atelier.module.css";
 import m from "./motion.module.css";
 
@@ -52,44 +56,7 @@ function useLibrary() {
   const [panel, show] = useState<Panel>({ kind:"loading" });
   const [busy, wait] = useState(false);
   const [failed, fail] = useState(false);
-  const updates = useRef<BroadcastChannel | null>(null);
-  const controller = useRef<ReturnType<typeof createAccount> | null>(null);
-  useEffect(() => {
-    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("account-change") : null;
-    const saved = typeof BroadcastChannel === "function" ? new BroadcastChannel("catalog-saved") : null;
-    updates.current = saved;
-    const clear = () => {
-      controller.current?.clear();
-      controller.current = null;
-      wait(false);
-      fail(false);
-    };
-    const reset = () => {
-      clear();
-      if (document.hidden) return;
-      const next = createAccount(fetch, value => { if (next === controller.current) show(value); }, true);
-      controller.current = next;
-      void next.refresh();
-    };
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
-    if (channel) channel.onmessage = reset;
-    if (saved) saved.onmessage = reset;
-    document.addEventListener("visibilitychange", reset);
-    window.addEventListener("pagehide", clear);
-    window.addEventListener("pageshow", restore);
-    reset();
-    return () => {
-      channel?.close();
-      updates.current = null;
-      saved?.close();
-      document.removeEventListener("visibilitychange", reset);
-      window.removeEventListener("pagehide", clear);
-      window.removeEventListener("pageshow", restore);
-      const old = controller.current;
-      controller.current = null;
-      old?.clear();
-    };
-  }, []);
+  const { controller, saved } = useAccount(show, () => { wait(false); fail(false); });
   const collection = panel.kind === "member" ? panel.collection : null;
   const ids = new Set(collection?.map(item => item.variantId));
   const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
@@ -105,7 +72,7 @@ function useLibrary() {
     try {
       const changed = await api.setCollected(id, !ids.has(id));
       if (api !== controller.current) return;
-      if (changed) updates.current?.postMessage("refresh");
+      if (changed) saved.current?.postMessage("refresh");
       else fail(true);
     } catch { if (api === controller.current) fail(true); }
     finally { if (api === controller.current) wait(false); }
@@ -146,13 +113,16 @@ function Filters({ query, brands, forms, close }: {query: Page; brands: string[]
 }
 
 export default function Browse({ params }: Route.ComponentProps) {
-  const { page, hidden } = useCatalog(useLoaderData<typeof loader>(), params, readBrowse);
+  const { page, hidden, restart } = useCatalog(useLoaderData<typeof loader>(), params, readBrowse);
   const tr = params.lang === "tr";
   const [chosen, setChosen] = useState<string[]>([]);
   const [replacement, setReplacement] = useState("");
   const [list, setList] = useState(false);
   const [filters, setFilters] = useState(false);
-  const [current, inspect] = useState("");
+  const [current, view] = useState("");
+  const [opened, open] = useState("");
+  const drafts = useDrafts();
+  const grid = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const library = useLibrary();
   useEffect(() => {
@@ -167,7 +137,7 @@ export default function Browse({ params }: Route.ComponentProps) {
     } catch { /* A restricted tab keeps its selection in memory. */ }
     const focusSearch = (event: KeyboardEvent) => {
       if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey &&
-        !document.querySelector("dialog[open]") && document.activeElement !== input.current) {
+        !document.querySelector("dialog[open]") && !(event.target instanceof Element && event.target.closest("input,textarea,select"))) {
         event.preventDefault();
         input.current?.focus();
       }
@@ -175,6 +145,32 @@ export default function Browse({ params }: Route.ComponentProps) {
     window.addEventListener("keydown", focusSearch);
     return () => { channel?.close(); window.removeEventListener("keydown",focusSearch); };
   }, []);
+  // The list stays hidden until its first live read, so the browser cannot scroll to a linked card itself.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (hidden || !page || landed.current) return;
+    landed.current = true;
+    const card = location.hash.startsWith("#card-") && document.getElementById(location.hash.slice(1));
+    if (!card) return;
+    card.scrollIntoView({ block:"center" });
+    card.querySelector("a")?.focus({ preventScroll:true });
+  }, [hidden,page]);
+  // A page that glides past under a resting pointer must not get stuck in a card. Only a moved pointer lets the wheel in.
+  useEffect(() => {
+    const place = grid.current;
+    if (!place) return open("");
+    const moved = () => { place.dataset.pointer = "moved"; }, glide = () => { delete place.dataset.pointer; };
+    place.addEventListener("pointermove",moved);
+    window.addEventListener("scroll",glide,{passive:true});
+    return () => { place.removeEventListener("pointermove",moved); window.removeEventListener("scroll",glide); };
+  }, [!page]);
+  function inspect(id: string) { open(""); view(id); }
+  // A reader inside the card returns to its button. A pointer that only scrolled back leaves the focus alone.
+  function fold(id: string) {
+    const card = document.getElementById(cardAnchor(id)), held = card?.contains(document.activeElement);
+    flushSync(() => open(now => now === id ? "" : now));
+    if (held) card!.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll:true });
+  }
   function choose(ids: string[]) {
     try { selection(sessionStorage).save(ids); } catch { /* Storage disabled. */ }
     setChosen(ids);
@@ -185,16 +181,20 @@ export default function Browse({ params }: Route.ComponentProps) {
     else if (chosen.length === capacity) { inspect(""); setReplacement(id); }
     else choose([...chosen,id]);
   }
-  const waiting = hidden && <div className={s.site}><Pending tr={tr}/></div>;
-  if (!page && hidden) return waiting;
-  if (!page) return <div className={s.site}><div className={s.empty} role="alert">
-    {tr ? "Katalog alınamadı." : "Catalog unavailable."}<a href={"/" + params.lang}>{tr ? "Yeniden başla" : "Start over"}</a>
-  </div></div>;
+  const member = library.member || (library.busy ? undefined : false);
+  // An old page link restarts at the first page. That is not a failure.
+  if (!page) return <div className={s.site}><Masthead tr={tr} place="catalog" member={member} other={browseUrl(homeMarket(tr ? "en" : "tr"),{})}/>
+    {hidden ? <Pending tr={tr}/> : <div className={s.empty}>
+      <h1>{tr ? "Katalog" : "Catalog"}</h1>
+      <p role={restart ? "status" : "alert"}>{restart ? tr ? "Liste yenilendi. İlk sayfa açılıyor." : "The list has changed. Opening the first page." :
+        tr ? "Katalog alınamadı." : "Catalog unavailable."}</p>
+      <a href={restart || "/" + params.lang}>{restart ? tr ? "İlk sayfayı aç" : "Open the first page" : tr ? "Yeniden başla" : "Start over"}</a>
+    </div>}</div>;
   const { items, selection: query, destination } = page;
   const base = { ...destination, lang: query.lang };
+  // A chosen model on this page has its name at hand. One from another page is read by its code.
+  const names = new Map(items.map(row => [row.variant.id, row.variant.brand + " " + row.variant.model]));
   const clean = browseUrl(base,{});
-  const previewKey = JSON.stringify([current, query.lang, query.market, query.shipTo, query.currency,
-    page.versions.rightsVersion, page.versions.publicationVersion]);
   const index = items.findIndex(row => row.variant.id === current);
   const change = (step: number) => inspect(items[(index + step + items.length) % items.length].variant.id);
   const selected = ["brand","driver","enclosure","form","maxWeight","maxTotal","inStock","q"] as const;
@@ -221,8 +221,10 @@ export default function Browse({ params }: Route.ComponentProps) {
       <Icon name="save" fill={saved}/>
     </button>;
   }
-  return <>{waiting}<div className={s.site} hidden={hidden}>
-    <Masthead tr={tr}/>
+  return <div className={s.site}>
+    <Masthead tr={tr} place="catalog" page={base} other={browseUrl(query,{lang:tr ? "en" : "tr"})} member={member}/>
+    {hidden && <Pending tr={tr}/>}
+    <div className={s.rise} hidden={hidden}>
     <div className={s.banner}><div className={s.wrap}>
       <div className={s.intro}>
         <h1>{tr ? "Kulaklıklar" : "Headphones"}</h1>
@@ -259,6 +261,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         <div className={s.view}>{[false,true].map(value =>
           <button key={String(value)} aria-label={value ? tr ? "Liste" : "List" : tr ? "Izgara" : "Grid"}
             aria-pressed={list === value} onClick={() => {
+              open("");
               setList(value);
               try { sessionStorage.setItem("catalog.layout",value ? "list" : "grid"); } catch { /* Memory only. */ }
             }}><Icon name={value ? "list" : "grid"} size={17} fill={!value}/></button>)}</div>
@@ -283,10 +286,18 @@ export default function Browse({ params }: Route.ComponentProps) {
       {!items.length && <div className={s.empty}><h2>{tr ? "Eşleşme bulunamadı" : "No results"}</h2>
         {emptyReset && <a href={clean}>{tr ? "Tüm modeller" : "All models"}</a>}
       </div>}
-      <ul className={s.grid} data-list={list}>{items.map(item => {
+      <ul ref={grid} className={s.grid} data-list={list}>{items.map(item => {
         const {id,brand,model,form} = item.variant;
-        const picked = chosen.includes(id);
-        return <li key={id}><article className={s.tile}>
+        const picked = chosen.includes(id), inside = !list && opened === id;
+        // Escape closes the open card from its story and from the buttons under it alike.
+        return <li key={id} id={cardAnchor(id)}><article className={s.tile}
+          onKeyDown={event => { if (inside && event.key === "Escape") { event.preventDefault(); fold(id); } }}>
+          <CardInside id={id} name={brand + " " + model} query={query} versions={page.versions} drafts={drafts} open={inside}
+            change={now => {
+              // Another open card closes first, so a reader inside it returns to its button.
+              if (now && opened && opened !== id) fold(opened);
+              if (now) open(id); else fold(id);
+            }} expand={() => { fold(id); view(id); }}>
           <a className={s.title} href={detailUrl(query,id)}>
             <span className={s.brand} lang="en">{brand}</span><h2 className={s.model}>{model}</h2>
             <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
@@ -300,39 +311,51 @@ export default function Browse({ params }: Route.ComponentProps) {
             <Connections item={item} tr={tr}/>
             <ModelSources sources={item.identitySources} tr={tr}/>
           </div>
+          {!list && save(id,model)}
+          </CardInside>
           <div className={s.meta}>
-            <button onClick={() => inspect(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button>
+            {list ? <button type="button" onClick={() => inspect(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button> :
+              <button type="button" aria-expanded={inside} aria-controls={"story-" + id}
+                aria-label={(inside ? tr ? "Kapat " : "Close " : tr ? "Devamı " : "More ") + brand + " " + model}
+                onClick={() => inside ? fold(id) : open(id)}>
+                {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
               aria-label={(tr ? "Karşılaştır " : "Compare ") + model}/>
               <Icon name={picked ? "check" : "compare"} size={17}/><span>{picked ? tr ? "Seçildi" : "Selected" : tr ? "Karşılaştır" : "Compare"}</span>
             </label>
           </div>
-          {save(id,model)}
+          {/* A list row ends with the bookmark, so the keyboard reaches it last as the eye does. */}
+          {list && save(id,model)}
         </article></li>;
       })}</ul>
       {page.next && <a className={s.next + " " + m.nextLink} href={page.next}>{tr ? "Sonraki" : "Next"}<Icon name="arrow"/></a>}
-      <footer className={s.footer}><a className={m.inkLink} href={browseUrl(query,{lang:tr ? "en" : "tr"})} lang={tr ? "en" : "tr"}>{tr ? "English" : "Türkçe"}</a>
-        <span>{destination.market} / {destination.shipTo} · {destination.currency}</span>
+      <footer className={s.footer}><span>{destination.market} / {destination.shipTo} · {destination.currency}</span>
         <button className={m.topLink} onClick={() => scrollTo(0,0)}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
       </footer>
     </div>
     {chosen.length > 0 && <form className={s.dock} method="get" action={"/"+query.lang+"/compare"}>
       {Object.entries(destination).map(([name,value]) => <input type="hidden" key={name} name={name} value={value}/>)}
-      {chosen.map((id,i) => <div key={id}>
+      <div className={s.picks}>{chosen.map((id,i) => <div key={id}>
         <input type="hidden" name="id" value={id}/>
-        {i > 0 && <button type="button" aria-label={(tr ? "Referans yap " : "Use as reference ") + id}
-          onClick={() => choose([id,...chosen.filter(v => v !== id)])}><Icon name="back" size={14}/></button>}
-        <button type="button" onClick={() => replacement ? choose(chosen.with(i,replacement)) : toggle(id)}>
-          {replacement && (tr ? "Değiştir " : "Replace ")}{id}<Icon name={replacement ? "check" : "close"} size={14}/>
+        {i > 0 && <button type="button" aria-labelledby={"tray-lead-" + i + " tray-pick-" + i}
+          onClick={() => choose([id,...chosen.filter(v => v !== id)])}>
+          <span id={"tray-lead-" + i} hidden>{tr ? "Referans yap" : "Use as reference"}</span><Icon name="back" size={14}/></button>}
+        <button type="button" aria-labelledby={replacement ? undefined : "tray-drop-" + i + " tray-pick-" + i}
+          onClick={() => replacement ? choose(chosen.with(i,replacement)) : toggle(id)}>
+          {replacement ? tr ? "Değiştir " : "Replace " : <span id={"tray-drop-" + i} hidden>{tr ? "Çıkar" : "Remove"}</span>}
+          <span id={"tray-pick-" + i}>{names.get(id) ?? <SelectedModel id={id} page={base}/>}</span>
+          <Icon name={replacement ? "check" : "close"} size={14}/>
         </button>
-      </div>)}
-      {replacement ? <button type="button" onClick={() => setReplacement("")}>{tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel"}</button> :
-        <button className={s.primary} disabled={chosen.length < 2}>{tr ? "Karşılaştır" : "Compare products"}</button>}
+      </div>)}</div>
+      {/* The same button turns into the submit button and keeps the focus, so the cancel click must end here. */}
+      {replacement ? <button type="button" onClick={event => { event.preventDefault(); setReplacement(""); }}>{tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel"}</button> :
+        <button className={s.primary} disabled={chosen.length < 2}>
+          {chosen.length < 2 ? tr ? "Bir model daha seç" : "Choose one more" : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
     {filters && page.facets && <Filters query={query} {...page.facets} close={() => setFilters(false)}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => inspect("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
-        <QuickView key={previewKey} versions={page.versions} id={current} query={query} href={detailUrl(query,current)}>
+        <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>
           {save(current,items[index].variant.model)}
           <button aria-pressed={chosen.includes(current)} onClick={() => toggle(current)}>
             <Icon name={chosen.includes(current) ? "check" : "compare"}/>{tr ? "Karşılaştır" : "Compare"}
@@ -345,5 +368,6 @@ export default function Browse({ params }: Route.ComponentProps) {
         </div>}
       </div>
     </Modal>}
-  </div></>;
+    </div>
+  </div>;
 }

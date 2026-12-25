@@ -1,5 +1,26 @@
+import type { FormEvent } from "react";
 import { Signal } from "./Signal";
 import c from "./studio.module.css";
+
+/** The wait a server asked for, in words. */
+export function retryIn(seconds: number, tr: boolean) {
+  const minutes = Math.ceil(seconds / 60);
+  return seconds < 90 ? tr ? seconds + " saniye sonra dene." : "Retry in " + seconds + (seconds === 1 ? " second." : " seconds.") :
+    tr ? minutes + " dakika sonra dene." : "Retry in " + minutes + " minutes.";
+}
+
+/** A form's field refusals in the page's language. The browser would word them in its own. */
+export function refusals(tr: boolean, hint: (name: string) => string | undefined = () => undefined) {
+  return {
+    onInvalid(event: FormEvent<HTMLFormElement>) {
+      const field = event.target as HTMLInputElement;
+      field.setCustomValidity(field.validity.valueMissing ? tr ? "Bu alanı doldur." : "Fill in this field." :
+        hint(field.name) ?? (tr ? "Bu değer geçersiz." : "This value is not valid."));
+    },
+    // The next submit judges the new value afresh.
+    onInput(event: FormEvent<HTMLFormElement>) { (event.target as HTMLInputElement).setCustomValidity(""); }
+  };
+}
 
 export function Pending({ tr, compact = false, label }: { tr: boolean; compact?: boolean; label?: string }) {
   return <span className={compact ? c.pulse : c.wait} role="status" aria-live="polite">

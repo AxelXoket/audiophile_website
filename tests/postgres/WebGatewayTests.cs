@@ -27,6 +27,17 @@ public class WebGatewayTests
     [InlineData("/en/register?verify=invalid")]
     [InlineData("/tr/login?verify=google")]
     [InlineData("/en/login?email=private")]
+    [InlineData("/tr/catalog?email=fixture&token=private")]
+    [InlineData("/?utm_source=mail")]
+    [InlineData("/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY")]
+    [InlineData("/tr/catalog?q=a%26b%3Dc&utm_source=mail")]
+    [InlineData("/en/products/fixture?utm_source=mail&sourceCurrency=USD")]
+    [InlineData("/en/compare?id=a&ref=mail&id=b")]
+    [InlineData("/account?verify=fixture&utm_source=mail&factor=required")]
+    [InlineData("/account?verify=fixture&factor=required")]
+    [InlineData("/tr/catalog?Market=TR")]
+    [InlineData("/tr/catalog?q=%C3%A7ay+bah%C3%A7e&utm_source=mail")]
+    [InlineData("/tr/catalog?q=%FF&utm_source=mail")]
     [InlineData("style")]
     [InlineData("typeface")]
     [InlineData("cover")]
@@ -38,6 +49,7 @@ public class WebGatewayTests
     [InlineData("style-map")]
     [InlineData("catalog")]
     [InlineData("private-query")]
+    [InlineData("campaign-query")]
     [InlineData("private-body")]
     [InlineData("invalid-selection")]
     [InlineData("photo-frame")]
@@ -57,8 +69,23 @@ public class WebGatewayTests
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
         await using var server = builder.Build();
         bool entry = scenario.StartsWith('/');
-        bool invalidEntry = entry && scenario.Contains('?') && scenario is not
-            ("/tr/register?verify=google" or "/en/register?verify=google");
+        // A page address keeps only the words the page reads. Anything else answers with the clean address.
+        var clean = scenario switch {
+            "/tr/register?verify=google" or "/en/register?verify=google" or "/account?verify=fixture&factor=required" => scenario,
+            "/account?verify=fixture&utm_source=mail&factor=required" => "/account?verify=fixture&factor=required",
+            "/tr/catalog?q=%C3%A7ay+bah%C3%A7e&utm_source=mail" => "/tr/catalog?q=%C3%A7ay%20bah%C3%A7e",
+            // Bytes that are no text stay the three characters that were written.
+            "/tr/catalog?q=%FF&utm_source=mail" => "/tr/catalog?q=%25FF",
+            "/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY" => "/tr/catalog?market=TR&shipTo=TR&currency=TRY",
+            "/tr/catalog?q=a%26b%3Dc&utm_source=mail" => "/tr/catalog?q=a%26b%3Dc",
+            "/en/products/fixture?utm_source=mail&sourceCurrency=USD" => "/en/products/fixture?sourceCurrency=USD",
+            "/en/compare?id=a&ref=mail&id=b" => "/en/compare?id=a&id=b",
+            _ => scenario.Split('?')[0]
+        };
+        bool moved = entry && clean != scenario;
+        // Only the catalog, a product and a comparison pass their query on, and then the clean one.
+        var passed = clean.Contains('?') && new[] { "/catalog", "/products/", "/compare" }.Any(part => clean.Contains(part, StringComparison.Ordinal))
+            ? "?" + clean.Split('?')[1] : "";
         int calls = 0;
         bool leaked = false;
         server.Run(async context => {
@@ -66,8 +93,8 @@ public class WebGatewayTests
             leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For");
             if (entry)
             {
-                Assert.Equal(scenario.Split('?')[0], context.Request.Path.Value);
-                Assert.False(context.Request.QueryString.HasValue);
+                Assert.Equal(clean.Split('?')[0], context.Request.Path.Value);
+                Assert.Equal(passed, context.Request.QueryString.Value);
             }
             if (scenario.StartsWith("typeface", StringComparison.Ordinal) || scenario.StartsWith("cover", StringComparison.Ordinal))
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") || context.Request.QueryString.HasValue;
@@ -78,7 +105,7 @@ public class WebGatewayTests
             var result = scenario switch {
                 _ when entry || scenario == "document" => Results.Content("<html></html>", "text/html"),
                 "typeface" => Results.Bytes([1, 2, 3], "font/ttf"),
-                "cover" => Results.Bytes([4, 5, 6], "image/png"),
+                "cover" => Results.Bytes([4, 5, 6], "image/webp"),
                 "cover-wrong" or "typeface-wrong" => Results.Content("wrong asset", "text/html"),
                 "style" => Results.Content("/* fixture */", "text/css"),
                 "style-media" => Results.Content("not CSS", "text/javascript"),
@@ -94,7 +121,7 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "private-query" or "style" or "style-media" or "style-redirect";
+        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "style" or "style-media" or "style-redirect";
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
             routes: app => WebGateway.Map(app, render ? url : closed, render ? closed : url));
@@ -109,9 +136,10 @@ public class WebGatewayTests
             "style" or "style-media" or "style-redirect" => "/assets/main-1_a.css",
             "style-map" => "/assets/main-1_a.css.map",
             "typeface" or "typeface-wrong" => "/assets/plex-2_test55.ttf",
-            "cover" or "cover-wrong" => "/assets/hero-A_123456.png",
+            "cover" or "cover-wrong" => "/assets/hero-A_123456.webp",
             "unknown-font" => "/assets/other-2_test55.ttf",
-            "private-query" => "/tr/catalog?email=fixture&token=private",
+            "private-query" => "/api/v1/products?email=fixture&token=private",
+            "campaign-query" => "/api/v1/search?q=fixture&utm_source=mail",
             _ when scenario.StartsWith("photo-", StringComparison.Ordinal) =>
                 "/media/products/fixture/" + new string('a', 64) + ".jpg" + (scenario switch {
                     "photo-frame" => "?purpose=frame", "photo-extra" => "?purpose=frame&lang=tr",
@@ -125,20 +153,30 @@ public class WebGatewayTests
             "invalid-selection" => await client.PostAsJsonAsync("comparisons", new { ids = new[] {"a", "a"} }, ct),
             _ => await client.GetAsync(path, ct)
         };
-        var expected = invalidEntry ? 400 : scenario switch {
-            "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
+        var expected = moved ? 302 : scenario switch {
+            "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
             "missing" or "unknown-font" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
             "cover-wrong" or "typeface-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(invalidEntry || scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(moved || scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.False(response.Headers.Contains("Link"));
-        if (entry && !invalidEntry || scenario == "document")
+        using var arrived = moved ? await client.GetAsync(response.Headers.Location, ct) : null;
+        if (moved)
         {
-            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            // The answer names the clean address only, and that address opens the page.
+            Assert.Equal(clean, response.Headers.Location?.OriginalString);
+            Assert.Equal(0, response.Content.Headers.ContentLength);
+            Assert.Equal(200, (int)arrived!.StatusCode);
+            Assert.Equal(1, calls);
+            Assert.False(leaked);
+        }
+        if (entry || scenario == "document")
+        {
+            var policy = Assert.Single((arrived ?? response).Headers.GetValues("Content-Security-Policy"));
             Assert.Contains("font-src 'self'", policy.Split("; "));
             Assert.Contains("style-src 'self'", policy.Split("; "));
             Assert.DoesNotContain("unsafe-inline", policy);
@@ -146,7 +184,7 @@ public class WebGatewayTests
         }
         if (scenario is "cover" or "typeface")
         {
-            Assert.Equal(scenario == "cover" ? "image/png" : "font/ttf", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(scenario == "cover" ? "image/webp" : "font/ttf", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(scenario == "cover" ? new byte[] { 4, 5, 6 } : new byte[] { 1, 2, 3 },
                 await response.Content.ReadAsByteArrayAsync(ct));
         }

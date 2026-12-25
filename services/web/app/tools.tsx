@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { actions } from "./actions";
-import { label } from "./catalogDesign";
-import { Pending } from "./Pending";
+import { browseUrl, label, money } from "./catalogDesign";
+import { Pending, retryIn } from "./Pending";
 import { AccountError, watchTopics } from "./account";
 
 import { watchDisplay } from "./display";
@@ -9,6 +9,7 @@ import { watchDisplay } from "./display";
 import type { Workspace } from "./journey";
 import { LocalTime, ProductLink, Reading } from "./Reading";
 import c from "./studio.module.css";
+import m from "./motion.module.css";
 
 function amount(micros: number, tr: boolean) {
   return (micros / 1_000_000).toLocaleString(tr ? "tr-TR" : "en-GB", {
@@ -34,15 +35,15 @@ function Sale({ total, currency, source, condition, url, tr }: {
   total?: number | null; currency: string; source?: string | null; condition?: string | null; url?: string | null;
 }) {
   if (total == null || !source) return null;
-  return <> {total} {currency} ({label("condition", condition ?? "unknown", tr)}) {url
+  return <> · {money(total, currency, tr)} ({label("condition", condition ?? "unknown", tr)}) {url
     ? <a href={url} rel="noreferrer">{source}</a> : source}</>;
 }
 
 type Selection = { id:string; close?: () => void };
 
-export function AccountTools({ api, premium, target, dashboard, onUnread, reading }: {
+export function AccountTools({ api, premium, target, onUnread, reading, refused }: {
   reading: { current:{id:string; tag:string} | null };
-  api: Api; premium: boolean; target: Workspace; dashboard: boolean; onUnread: (count: number) => void
+  api: Api; premium: boolean; target: Workspace; onUnread: (count: number) => void; refused: (status: number) => void
 }) {
   const { area, ids, page: market } = target;
   const tr = market.lang === "tr";
@@ -61,6 +62,21 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
   const [job, setJob] = useState<Result<"job">>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState<typeof watchTopics[number]>("price");
+  // A section opens with its own list. Its button appears only when no read brought that list.
+  const [missing, setMissing] = useState(false);
+  // Unset until the confirmation has been opened once. After a cancel the first button takes the focus back.
+  const [erasing, setErasing] = useState<boolean>();
+  async function listed<T>(read: Promise<T>) {
+    try {
+      const rows = await read;
+      setMissing(false);
+      return rows;
+    } catch (error) {
+      setMissing(true);
+      throw error;
+    }
+  }
   const selected = useRef<Selection | null>(null);
   function clearJob() {
     reading.current = null;
@@ -82,15 +98,26 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
   }, [api,premium,reading]);
 
   function failed(error: unknown) {
+    // The page itself says what a refusal for an old sign-in asks for.
+    if (error instanceof AccountError && error.status === 403) return refused(403);
     if (api.signal.aborted) return;
     if (error instanceof AccountError) {
-      if (error.status === 429 && error.retryAfter) return setNotice(tr ? error.retryAfter + " saniye sonra dene." : "Retry in " + error.retryAfter + " seconds.");
+      if (error.status === 429 && error.retryAfter) return setNotice(retryIn(error.retryAfter, tr));
       if (error.status === 409) return setNotice(tr ? "Devam etmek için bölümü yenile." : "Refresh this section before continuing.");
       if (error.status === 404) return setNotice(tr ? "Bu kayda ulaşılamıyor." : "This record is unavailable.");
       if (error.status === 422) return setNotice(tr ? "Girilen değerleri kontrol et." : "Check the submitted values.");
     }
     setNotice(tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.");
   }
+
+  // A session that the server already closed cannot close the others or delete the account.
+  const exit = (mode: "all" | "erase") => run(async () => {
+    try { await api.leave(mode); }
+    catch (error) {
+      if (error instanceof AccountError && error.status === 401) refused(401);
+      throw error;
+    }
+  });
 
   async function run(action: () => Promise<void>) {
     if (busy || api.signal.aborted) return;
@@ -103,7 +130,7 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
 
   async function list(page: number) {
     setSessions(undefined);
-    setSessions(await api.sessions(page));
+    setSessions(await listed(api.sessions(page)));
     setPage(page);
   }
 
@@ -119,26 +146,28 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
       if (!(error instanceof AccountError && error.status === 404)) throw error;
     }
     if (selected.current?.id === id) clearJob();
-    setLibrary(undefined);
-    await requests(true);
+    await Promise.all([requests(true), library && loadLibrary()]);
   }
 
   const notificationSequence = useRef(0);
+  // Each section reads only its own list, so the other one cannot take it away.
   async function alerts() {
+    if (watch) {
+      setWatches(undefined);
+      return setWatches(await listed(api.watches()));
+    }
     const sequence = ++notificationSequence.current;
     setChecking(false);
-    setWatches(undefined);
     setNotes(undefined);
-    const [rows, notifications] = await Promise.all([api.watches(), api.notifications()]);
+    const notifications = await listed(api.notifications());
     if (api.signal.aborted || sequence !== notificationSequence.current) return;
-    setWatches(rows);
     setNotes(notifications);
     onUnread(notifications.filter(n => !n.read).length);
   }
 
   async function loadLibrary(before?: string) {
     setLibrary(undefined);
-    setLibrary(await api.library(before));
+    setLibrary(await listed(api.library(before)));
   }
 
   const [evidenceMissing, setEvidenceMissing] = useState(false);
@@ -193,19 +222,26 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
   }
 
   useEffect(() => {
-    if (!premium || dashboard) return;
+    // The request history stays behind its button. The export service refuses a sign-in older than five minutes.
+    if (area === "security") void run(() => list(1));
+  }, [api, area]);
+
+  useEffect(() => {
+    if (!premium) return;
     const sequence = ++notificationSequence.current;
     setChecking(true);
-    void api.notifications().then(rows => {
+    void (inbox ? listed(api.notifications()) : api.notifications()).then(rows => {
       if (sequence !== notificationSequence.current || api.signal.aborted) return;
       onUnread(rows.filter(n => !n.read).length);
       if (inbox) setNotes(rows);
     }).catch(error => { if (sequence === notificationSequence.current && inbox) failed(error); })
       .finally(() => { if (sequence === notificationSequence.current && !api.signal.aborted) setChecking(false); });
-    if (archive && !reading.current) void run(() => loadLibrary());
-    if (watch) void run(async () => setWatches(await api.watches()));
+    // An open report comes back first after a return to this tab.
+    if (archive && reading.current) setMissing(true);
+    else if (archive) void run(() => loadLibrary());
+    if (watch) void run(async () => setWatches(await listed(api.watches())));
     return () => { notificationSequence.current++; };
-  }, [api, premium, dashboard, inbox, watch, archive, onUnread]);
+  }, [api, premium, inbox, watch, archive, onUnread]);
 
   const waiting = job?.state === "Queued" || job?.state === "Running";
   const topicName = (value:typeof watchTopics[number]) => ({
@@ -216,22 +252,22 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
   })[value];
   return <>
     {(busy || checking || waiting) && <Pending tr={tr} compact/>}
-    {(dashboard || area === "security") && <div className={c.block}>
+    {area === "security" && <><div className={c.block}>
     <h2>{tr ? "Cihazlar ve oturumlar" : "Devices and sessions"}</h2>
-    <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>
+    {missing && <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>}
     {sessions && <>
       {!sessions.items.length && <p>{tr ? "Etkin oturum bulunamadı." : "No active sessions."}</p>}
       {sessions.items.map((row, index) => <p key={index}>
-        {row.current ? tr ? "Bu oturum" : "Current session" : tr ? "Diğer oturum" : "Other session"} {row.issuedAt ? <LocalTime value={row.issuedAt} tr={tr}/> : tr ? "Başlangıç bilinmiyor" : "Unknown start"} / <LocalTime value={row.expiresAt} tr={tr}/>
+        {row.current ? tr ? "Bu oturum" : "Current session" : tr ? "Diğer oturum" : "Other session"} · {row.issuedAt ? <>{tr ? "Başlangıç" : "Started"} <LocalTime value={row.issuedAt} tr={tr}/></> :
+          tr ? "Başlangıç bilinmiyor" : "Unknown start"} · {tr ? "Bitiş" : "Ends"} <LocalTime value={row.expiresAt} tr={tr}/>
       </p>)}
       {sessions.hasMore && <button disabled={busy} onClick={() => void run(() => list(page + 1))}>{tr ? "Sonraki oturumlar" : "Next sessions"}</button>}
     </>}
     <button disabled={busy} onClick={() => {
-      if (window.confirm(tr ? "Tüm oturumlar ve bekleyen girişler kapatılsın mı?" : "Sign out everywhere and close pending sign-ins?")) void run(() => api.leave("all"));
+      if (window.confirm(tr ? "Tüm oturumlar ve bekleyen girişler kapatılsın mı?" : "Sign out everywhere and close pending sign-ins?")) void exit("all");
     }}>{tr ? "Tüm oturumları kapat" : "Sign out everywhere"}</button>
-    <button className={c.danger} disabled={busy} onClick={() => {
-      if (window.confirm(tr ? "Hesap ve özel geçmiş kalıcı olarak silinsin mi?" : "Permanently delete this account and its private history?")) void run(() => api.leave("erase"));
-    }}>{tr ? "Hesabı sil" : "Delete account"}</button>
+    </div>
+    <div className={c.block}>
     <h2>{tr ? "İki adımlı doğrulama" : "Two-step verification"}</h2>
     <button disabled={busy} onClick={() => void run(async () => {
       setCodes([]);
@@ -246,6 +282,8 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
         setSecret("");
         setSessions(undefined);
         setCodes(recovery);
+        // Confirming signs out other sessions, so the list has changed.
+        await list(1);
       });
     }}>
       <p>{tr ? "Anahtarı doğrulayıcıya gir. Onaylayınca diğer oturumlar kapanır." : "Enter this key in your authenticator. Confirming signs out other sessions."}</p>
@@ -258,65 +296,83 @@ export function AccountTools({ api, premium, target, dashboard, onUnread, readin
       {codes.map((value, i) => <code key={i} data-recovery="">{value} </code>)}
       <button onClick={() => setCodes([])}>{tr ? "Kurtarma kodlarını gizle" : "Hide recovery codes"}</button>
     </>}
-    </div>}
-    {(dashboard || area === "history") && <div className={c.block}>
+    </div>
+    <div className={c.block}>
+    <h2>{tr ? "Hesabı sil" : "Delete account"}</h2>
+    <p>{tr ? "Hesabın ve şu veriler kalıcı olarak silinir:" : "Your account and this data are deleted for good:"}</p>
+    <ul>{(tr ? ["Oturumlar","Koleksiyon","Takipler ve bildirimler","Yorumlar ve beğeniler","Araştırma ve asistan istekleri","Premium üyelik ve kalan süresi"] :
+      ["Sessions","Collection","Watches and notifications","Comments and likes","Research and assistant requests","Premium membership and its remaining time"]
+    ).map(item => <li key={item}>{item}</li>)}</ul>
+    {erasing ? <>
+      <p role="alert">{tr ? "Bu işlem geri alınamaz." : "This cannot be undone."}</p>
+      <button className={c.danger} disabled={busy} onClick={() => void exit("erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</button>
+      <button autoFocus disabled={busy} onClick={() => setErasing(false)}>{tr ? "Vazgeç" : "Cancel"}</button>
+    </> : <button className={c.danger} autoFocus={erasing === false} disabled={busy} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
+    </div></>}
+    {archive && <div className={c.block}>
     <button disabled={busy} onClick={() => void run(() => requests(true))}>{tr ? "İstek geçmişi" : "Request history"}</button>
-    {history?.items.map(item => <p key={item.id}>{tr ? item.operation === "research" ? "Araştırma" : "Asistan" : item.operation} <LocalTime value={item.createdAt} tr={tr}/>
-      <button disabled={busy} onClick={() => void run(() => erase(item.id))}>{tr ? "İsteği sil" : "Delete request"}</button></p>)}
+    {!!history?.items.length && <ul>{history.items.map(item => <li key={item.id}>
+      <span>{(item.operation === "research" ? ["Araştırma","Research"] : ["Asistan","Assistant"])[tr ? 0 : 1]} · <LocalTime value={item.createdAt} tr={tr}/></span>
+      <button disabled={busy} onClick={() => void run(() => erase(item.id))}>{tr ? "İsteği sil" : "Delete request"}</button></li>)}</ul>}
     {history?.more && <button disabled={busy} onClick={() => void run(() => requests(false))}>{tr ? "Sonraki istekler" : "Next requests"}</button>}
     {history && !history.items.length && <p>{tr ? "Geçmiş boş." : "No requests."}</p>}
     </div>}
     {premium && <>
       {!!ids.length && <div className={c.links}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
-      {(dashboard || watch || inbox) && <div className={c.block}>
-      <button disabled={busy} onClick={() => void run(alerts)}>{tr ? "Takip ve bildirimleri getir" : "List watches and notifications"}</button>
-      {(dashboard || watch) && <>
-      <form onSubmit={event => {
+      {(watch || inbox) && <div className={c.block}>
+      {missing && <button disabled={busy} onClick={() => void run(alerts)}>{
+        watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</button>}
+      {watch && <>
+      {!ids.length ? <p>{tr ? "Takip için katalogdan bir model seç." : "Choose a model in the catalog to watch it."}{" "}
+        <a className={m.plainLink} href={browseUrl(market,{})}>{tr ? "Kataloğa git" : "Open catalog"}</a></p> : <form onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const field = (key: string) => String(form.get(key) ?? "").trim();
         void run(async () => {
           await api.saveWatch({ variantId: field("variant"), topic: field("topic") as typeof watchTopics[number],
             maximum: field("maximum") ? Number(field("maximum")) : null,
-            alternative: field("alternative") || null, seller: field("seller") || null,
+            alternative: null, seller: null,
             destination: { market: field("market").toUpperCase(), shipTo: field("shipTo").toUpperCase(),
               currency: field("currency").toUpperCase() } });
           await alerts();
         });
       }}>
-        <label>{tr ? "Takip edilen model" : "Watched variant"} <input name="variant" defaultValue={ids[0]} required /></label>
-        <label>{tr ? "Takip konusu" : "Watch topic"} <select name="topic">{watchTopics.map(t => <option key={t} value={t}>{topicName(t)}</option>)}</select></label>
-        <label>{tr ? "Pazar" : "Market"} <input name="market" defaultValue={market.market} required /></label>
-        <label>{tr ? "Teslimat ülkesi" : "Delivery country"} <input name="shipTo" defaultValue={market.shipTo} required /></label>
-        <label>{tr ? "Para birimi" : "Currency"} <input name="currency" defaultValue={market.currency} required /></label>
-        <label>{tr ? "Teslimat dahil en yüksek fiyat" : "Maximum delivered price"} <input name="maximum" type="number" step="0.0001" /></label>
-        <label>{tr ? "Satıcı" : "Seller"} <input name="seller" /></label>
-        <label>{tr ? "Alternatif" : "Alternative"} <input name="alternative" /></label>
+        <input type="hidden" name="variant" value={ids[0]} />
+        {/* An alternative needs a second model. This form has only the chosen one. */}
+        <label>{tr ? "Takip konusu" : "Watch topic"} <select name="topic" value={topic} onChange={event => setTopic(event.target.value as typeof topic)}>
+          {watchTopics.filter(t => t !== "alternative").map(t => <option key={t} value={t}>{topicName(t)}</option>)}</select></label>
+        {topic === "price" && <label>{tr ? "Teslimat dahil en yüksek fiyat" : "Maximum delivered price"}{" · " + market.currency} <input name="maximum" type="number" min="0.0001" max="1000000000" step="0.0001" inputMode="decimal" required /></label>}
+        <input type="hidden" name="market" value={market.market} />
+        <input type="hidden" name="shipTo" value={market.shipTo} />
+        <input type="hidden" name="currency" value={market.currency} />
         <button disabled={busy}>{tr ? "Takibi kaydet" : "Save watch"}</button>
-      </form>
+      </form>}
       {watches && !watches.length && <p>{tr ? "Henüz takip yok." : "No watches yet."}</p>}
-      {watches?.map(row => <p key={row.id}><ProductLink id={row.variantId} page={market} target={row.destination}/> · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} {topicName(row.topic)} {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"}
+      {!!watches?.length && <ul>{watches.map(row => <li key={row.id}>
+        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"}</span>
         <button disabled={busy} onClick={() => void run(async () => {
           await api.removeWatch(row.id);
           await alerts();
-        })}>{tr ? "Takibi kaldır" : "Remove watch"}</button></p>)}
+        })}>{tr ? "Takibi kaldır" : "Remove watch"}</button></li>)}</ul>}
       </>}
-      {(dashboard || inbox) && <>
+      {inbox && <>
       {notes && !notes.length && <p>{tr ? "Yeni bildirim yok." : "No notifications."}</p>}
-      {notes?.map(row => <p key={row.id}><ProductLink id={row.variantId} page={market} target={row.destination}/> · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} {topicName(row.topic)} {row.occurredAt}
+      {!!notes?.length && <ul>{notes.map(row => <li key={row.id}>
+        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)} · <LocalTime value={row.occurredAt} tr={tr}/>
         <Sale {...row.details} tr={tr} currency={row.destination.currency} />
-        {row.alternative && <>{" "}<ProductLink id={row.alternative} page={market} target={row.destination}/>
+        {row.alternative && <>{" "}<ProductLink id={row.alternative} page={market} target={row.destination} resolve/>
           <Sale tr={tr} currency={row.destination.currency} source={row.details.alternativeSource}
             condition={row.details.alternativeCondition} total={row.details.alternativeTotal} url={row.details.alternativeUrl} />
-        </>}
+        </>}</span>
         {!row.read && <button disabled={busy} onClick={() => void run(async () => {
           await api.markRead(row.id);
           await alerts();
-        })}>{tr ? "Okundu işaretle" : "Mark read"}</button>}</p>)}
+        })}>{tr ? "Okundu işaretle" : "Mark read"}</button>}</li>)}</ul>}
       </>}
       </div>}
-      {(dashboard || archive) && <div className={c.block}>
-      <button disabled={busy} onClick={() => void run(() => loadLibrary())}>{tr ? "Araştırma kütüphanesi" : "Research library"}</button>
+      {archive && <div className={c.block}>
+      <h2>{tr ? "Araştırma raporları" : "Research reports"}</h2>
+      {missing && <button disabled={busy} onClick={() => void run(() => loadLibrary())}>{tr ? "Araştırma kütüphanesi" : "Research library"}</button>}
       {library && !library.items.length && <p>{tr ? "Kütüphane boş." : "No reports yet."}</p>}
       {library && !library.allowance && <p>{tr ? "Bütçe alınamadı." : "Budget unavailable."}</p>}
       {library?.items.map(item => <p className={c.entry} key={item.id}>

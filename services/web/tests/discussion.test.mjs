@@ -27,6 +27,15 @@ test("reply pages reject the wrong parent, duplicate IDs and unstable counts", (
   for (const likes of [true,-1,0.5])
     assert.throws(() => readThread({ ...guest,items:[{ ...row,likes }] },false,null));
 });
+test("a removed comment keeps its place and carries nothing of its author", () => {
+  const empty = { ...row, text:null, likes:0 }, seen = { ...empty, name:null, mine:false, liked:false };
+  const thread = more => ({ ...member, items:[{ ...seen, ...more }] });
+  const open = { items:[empty], next:null };
+  assert.equal(readThread(open,false,null),open);
+  assert.equal(readThread(thread(),true,null).items[0].text,null);
+  for (const more of [{ name:"Audio" },{ mine:true },{ text:"" },{ text:"Good fit" }]) assert.throws(() => readThread(thread(more),true,null));
+  assert.throws(() => readThread({ ...open, items:[{ ...empty, name:null }] },false,null));
+});
 test("guests can read but cannot send a comment or like", async () => {
   const requests = [];
   const client = discussion("fixture", async url => {
@@ -105,6 +114,39 @@ test("member pages expire and reports use the active session", async () => {
     return new Response(null,{status:204,headers});
   },new AbortController().signal);
   await client.begin();
-  assert.equal(await client.write({method:"PUT",id,like:false,report:true}),true);
+  assert.equal(await client.write({method:"PUT",id,like:false,report:true}),"done");
   client.close();
+});
+
+test("a refused write names its reason and keeps the session", async () => {
+  let status = 0;
+  const client = discussion("fixture", async (url,init) => url.endsWith("/me") ? me() :
+    init.method === "GET" ? json(member) : new Response(null,{status,headers}),new AbortController().signal);
+  await client.begin();
+  for (const [code,reason] of [[201,"done"],[404,"gone"],[409,"name"],[429,"wait"]]) {
+    status = code;
+    assert.equal(await client.write({ method:"POST",body:{ text:"Draft" } }),reason);
+  }
+  // A comment answers 201 and every other write 204. Neither may pass for the other.
+  status = 204;
+  await assert.rejects(client.write({ method:"POST",body:{ text:"Draft" } }));
+  assert.equal(await client.write({ method:"DELETE",id,like:false }),"done");
+  status = 503;
+  await assert.rejects(client.write({ method:"POST",body:{ text:"Draft" } }));
+  assert.equal(client.closed,false);
+  assert.deepEqual(await client.list(null,null),member);
+});
+test("a deleted parent or cursor is not an outage", async () => {
+  let status = 404;
+  const client = discussion("fixture", async url => new Response(null,{status:url.endsWith("/me") ? 401 : status,headers}),
+    new AbortController().signal);
+  await client.begin();
+  for (status of [404,409]) {
+    assert.equal(await client.list(id,null),null);
+    assert.equal(await client.list(null,id),null);
+    await assert.rejects(client.list(null,null));
+  }
+  status = 503;
+  await assert.rejects(client.list(id,null));
+  assert.equal(client.closed,false);
 });

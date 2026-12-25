@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAccount, premiumVisible } from "../app/account.ts";
+import { accountMemory, createAccount, premiumVisible } from "../app/account.ts";
 
 const headers = { "Cache-Control": "private, no-store" };
 const ok = data => Response.json(data, {
@@ -10,7 +10,8 @@ const status = code => new Response(null, { status: code, headers });
 const base = "/api/v1";
 const time = Date.parse("2026-12-05T00:00:00Z");
 
-function fixture() {
+/** One panel. A second panel of the same page takes the memory of the first. */
+function fixture(memory = accountMemory()) {
   const calls = [];
   const state = {
     me: { plan: "free", csrfToken: "first" },
@@ -26,8 +27,8 @@ function fixture() {
     const answer = state[name];
     if (typeof answer === "function") return answer(init);
     return ok(answer);
-  }, view => history.push(view));
-  return { api, calls, state, history, view: () => history.at(-1) };
+  }, view => history.push(view), false, memory);
+  return { api, calls, state, history, memory, view: () => history.at(-1) };
 }
 
 test("an anonymous visit requests no private sections", async () => {
@@ -37,6 +38,108 @@ test("an anonymous visit requests no private sections", async () => {
   assert.deepEqual(f.history, [{ kind: "loading" }, { kind: "signed-out" }]);
   assert.deepEqual(f.calls.map(c => c.path), [base + "/me"]);
   assert.equal(await f.api.setCollected("first", true), false);
+});
+
+test("a member whose session the server closed is told so once", async () => {
+  const page = accountMemory(), gone = f => { f.state.me = () => status(401); return f; };
+  const first = fixture(page);
+  await first.api.refresh();
+  assert.equal(first.view().kind, "member");
+  // The reader returns to the tab. The page builds a new panel, and the server no longer knows the session.
+  const back = gone(fixture(page));
+  await back.api.refresh();
+  assert.deepEqual(back.view(), { kind: "signed-out", ended: true });
+  // From here on the reader is a guest like any other, on this panel and on the next.
+  await back.api.refresh();
+  assert.deepEqual(back.view(), { kind: "signed-out" });
+  const later = gone(fixture(page));
+  await later.api.refresh();
+  assert.deepEqual(later.view(), { kind: "signed-out" });
+  // An outage in between does not hide the reason.
+  await fixture(page).api.refresh();
+  const down = fixture(page);
+  down.state.me = () => status(503);
+  await down.api.refresh();
+  assert.deepEqual(down.view(), { kind: "unavailable" });
+  const after = gone(fixture(page));
+  await after.api.refresh();
+  assert.deepEqual(after.view(), { kind: "signed-out", ended: true });
+  // Another page has its own memory.
+  await fixture(page).api.refresh();
+  const other = gone(fixture());
+  await other.api.refresh();
+  assert.deepEqual(other.view(), { kind: "signed-out" });
+});
+
+test("a session refused before any member was shown is not an ended session", async () => {
+  const f = fixture();
+  f.state.collection = () => status(401);
+  await f.api.refresh();
+  assert.deepEqual(f.history.map(view => view.kind), ["loading", "signed-out"]);
+  assert.deepEqual(f.view(), { kind: "signed-out" });
+});
+
+test("an exit or a sign-in in another tab is no news on this page", async () => {
+  const name = "account-change-test-" + process.pid;
+  const here = new BroadcastChannel(name), elsewhere = new BroadcastChannel(name);
+  try {
+    const page = accountMemory(here);
+    await fixture(page).api.refresh();
+    const heard = new Promise(done => here.addEventListener("message", done, { once: true }));
+    elsewhere.postMessage("refresh");
+    await heard;
+    const back = fixture(page);
+    back.state.me = () => status(401);
+    await back.api.refresh();
+    assert.deepEqual(back.view(), { kind: "signed-out" });
+  } finally { here.close(); elsewhere.close(); }
+});
+
+test("a reader who asked to leave gets no notice of an ended session", async () => {
+  {
+    const f = fixture();
+    await f.api.refresh();
+    const session = f.api.session();
+    session.leaving(true);
+    session.end();
+    session.leaving(false);
+    assert.deepEqual(f.view(), { kind: "signed-out" });
+    // The next session on this page is a new one. Its end is news again.
+    await f.api.refresh();
+    assert.equal(f.view().kind, "member");
+    f.state.me = () => status(401);
+    await f.api.refresh();
+    assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
+  }
+  {
+    // The server may answer the exit itself with a refusal. That is no news to this reader either.
+    const f = fixture();
+    await f.api.refresh();
+    f.api.session().leaving(true);
+    f.state.export = () => status(401);
+    await assert.rejects(f.api.exportPage("collection"), {status:401});
+    assert.deepEqual(f.view(), { kind: "signed-out" });
+  }
+  {
+    // The panel reloads while the exit is on its way, and the reload is refused. The reader still chose to leave.
+    const f = fixture();
+    await f.api.refresh();
+    const session = f.api.session();
+    session.leaving(true);
+    f.state.me = () => status(401);
+    await session.recheck();
+    assert.deepEqual(f.view(), { kind: "signed-out" });
+    session.leaving(false);
+    assert.equal(f.memory.parting, false);
+  }
+  // A failed exit leaves the session open. A later refusal is then an ended session again.
+  const f = fixture();
+  await f.api.refresh();
+  const session = f.api.session();
+  session.leaving(true);
+  session.leaving(false);
+  session.end();
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
 });
 
 test("an impossible date cannot extend a paid period", async () => {
@@ -104,7 +207,7 @@ test("stale export requires a new session and a new write token", async () => {
   await f.api.refresh();
   f.state.export = () => status(403);
   await assert.rejects(f.api.exportPage("collection"), {status:403});
-  assert.deepEqual(f.view(), {kind:"signed-out"});
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
   await assert.rejects(f.api.exportPage("collection"), {status:401});
   f.state.me.csrfToken = "new";
   f.state.export = () => attachment({version:1, items:[], next:null, section:"collection"});
@@ -207,7 +310,7 @@ test("a 401 in any private response clears the whole panel", async () => {
   await f.api.refresh();
   f.state["preferences/chat-history"] = () => status(401);
   await f.api.refresh();
-  assert.deepEqual(f.view(), { kind: "signed-out" });
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
   assert.equal(await f.api.setHistory(true), false);
 });
 
@@ -383,7 +486,7 @@ for (const stage of ["me", "membership"]) {
     f.api.clear("signed-out");
     pending.resolve(ok(previous));
     assert.equal(await write, false);
-    assert.deepEqual(f.view(), { kind: "signed-out" });
+    assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
     assert.equal(await f.api.setCollected("b", true), false);
   });
 }
@@ -399,7 +502,7 @@ test("an interrupted access check suppresses the previous write failure", async 
   f.api.clear("signed-out");
   pending.resolve(ok({plan:"free", csrfToken:"old"}));
   assert.equal(await write, false);
-  assert.deepEqual(f.view(), {kind:"signed-out"});
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
 });
 
 test("a previous export abort cannot sign out the next session", async () => {
@@ -416,7 +519,7 @@ test("a previous export abort cannot sign out the next session", async () => {
   assert.equal(f.view().kind,"member");
   f.state.export = () => status(401);
   await assert.rejects(f.api.exportPage("collection"), {status:401});
-  assert.deepEqual(f.view(), {kind:"signed-out"});
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
 });
 
 test("a repeated export position is refused across intervening pages", async () => {

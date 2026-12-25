@@ -1,0 +1,94 @@
+import { Fragment, useState } from "react";
+import { parts, type Product } from "./catalogDesign";
+import { Pending } from "./Pending";
+import { LocalTime } from "./Reading";
+import c from "./studio.module.css";
+
+type Clip = NonNullable<Product["reviewVideo"]>;
+
+function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
+  const [open, play] = useState(false);
+  const [ready, setReady] = useState(false);
+  return <>
+    <p>{tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube."}</p>
+    <button type="button" aria-expanded={open} onClick={() => { setReady(false); play(!open); }}>
+      {open ? tr ? "Oynatıcıyı kapat" : "Close player" : tr ? "Videoyu aç" : "Open video review"}
+    </button>
+    {open && !ready && <Pending tr={tr} compact/>}
+    {open && <iframe onLoad={() => setReady(true)} title={tr ? clip.channel + " incelemesi" : "Review by " + clip.channel} width="100%" height="270"
+      src={"https://www.youtube-nocookie.com/embed/" + clip.videoId}
+      referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowFullScreen />}
+    {open && <p>{tr ? "Video açılmazsa aşağıdaki bağlantıyı deneyin." : "If playback fails, try the source below."}</p>}
+  </>;
+}
+
+const topics: Record<string, [string, string]> = {
+  bass:["Bas","Bass"], vocals:["Vokal","Vocals"], treble:["Tiz","Treble"], soundstage:["Sahne genişliği","Soundstage"],
+  comfort:["Konfor","Comfort"], isolation:["Yalıtım","Isolation"], leakage:["Ses sızıntısı","Sound leakage"],
+  durability:["Dayanıklılık","Durability"], firmware:["Yazılım","Firmware"], fit:["Oturuş","Fit"], issue:["Sorun","Issue"]
+};
+const settings: Record<string, [string, string]> = {
+  commute:["yolda","commuting"], studio:["stüdyoda","in the studio"], office:["ofiste","at the office"], home:["evde","at home"],
+  exercise:["sporda","exercising"], glasses:["gözlükle","with glasses"], "foam-tips":["köpük uçla","with foam tips"],
+  "silicone-tips":["silikon uçla","with silicone tips"], "stock-pads":["kendi pediyle","with stock pads"],
+  "replacement-pads":["farklı pedle","with other pads"], "long-term":["uzun kullanımda","long term"]
+};
+
+/** One line per topic: the counts, never a score. */
+function Tally({ groups, tr }: { groups: NonNullable<Product["opinions"]>; tr: boolean }) {
+  const word = (list: typeof topics, key: string) => list[key]?.[+!tr] ?? key;
+  return <ul className={c.tally}>{groups.map(group => <li key={[group.category,group.topic,group.setting].join()}>
+    <strong>{word(topics,group.topic)}</strong>{group.setting !== "unspecified" && " " + word(settings,group.setting)}
+    {" · "}{([[group.positive,"olumlu","positive"],[group.mixed,"karma","mixed"],[group.negative,"olumsuz","negative"]] as const)
+      .filter(([count]) => count).map(([count,...label]) => count + " " + label[+!tr]).join(", ")}
+    {" · "}{group.category === "expert" ? tr ? "uzman" : "expert" : tr ? "topluluk" : "community"}
+  </li>)}</ul>;
+}
+
+/** The description and the linked opinions of one product. A document appears once, however many topics it covers. */
+export function Story({ product: { editorial, reviews, opinions }, tr }: { product: Product; tr: boolean }) {
+  // A copy is not counted, but it keeps its link.
+  const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string }[] =
+    [...reviews ?? [],...opinions?.flatMap(({ category, references }) => references.map(item => ({ ...item, category }))) ?? []];
+  const documents = [...new Map(listed.map(item => [item.url,item])).values()];
+  return <>
+    {editorial?.map(item => {
+      const source = <>{tr ? "Kaynak" : "Source"} <a href={item.url} rel="noreferrer">{item.source} {item.license}</a></>;
+      const blocks = parts(item.body,item.lang);
+      // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
+      return blocks ? <Fragment key={item.digest}>
+        {blocks.map(([name,words]) => <p className={c.reading} key={name}><strong>{name}</strong><br />{words}</p>)}
+        <p className={c.reading}>{source}</p>
+      </Fragment> : <p className={c.reading} key={item.digest}>{item.body}<br />{source}</p>;
+    })}
+    {!!documents.length && <section aria-label={tr ? "Dinleyici görüşleri" : "Listener opinions"}>
+      <h3>{tr ? "Dinleyici görüşleri" : "Listener opinions"}</h3>
+      {opinions && <Tally groups={opinions} tr={tr}/>}
+      {documents.map(review => <p className={c.opinion} key={review.url}>
+        {review.summary && <>{review.summary}<br /></>}
+        {review.category === "expert" ? tr ? "Uzman incelemesi" : "Expert review" : tr ? "Topluluk görüşü" : "Community opinion"}
+        <br />{tr ? "Kaynak" : "Source"} <a href={review.url} rel="noreferrer">{review.source} {review.license}</a> <LocalTime value={review.observedAt} tr={tr}/>
+      </p>)}
+    </section>}
+  </>;
+}
+
+const terms: Record<string, string> = {
+  listening:"dinleme", measurement:"ölçüm", comparison:"karşılaştırma",
+  independent:"bağımsız", sample:"deneme ürünü", affiliate:"satış ortaklığı", sponsored:"sponsorlu", unknown:"bilinmiyor"
+};
+
+/** Pass `watch` where the page cannot host the player. YouTube needs at least 200 by 200 pixels. */
+export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string }) {
+  if (!clip) return <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>;
+  const term = (word: string) => tr ? terms[word] : word;
+  return <section aria-label={tr ? "Video incelemesi" : "Video review"}>
+    <h3>{tr ? "Video incelemesi" : "Video review"}</h3>
+    <p>{clip.channel} ({clip.lang}) <LocalTime value={clip.publishedAt} tr={tr}/></p>
+    <p>{tr ? "Yöntem" : "Review method"} {term(clip.method)} · {tr ? "İlişki" : "Disclosure"} {term(clip.disclosure)}</p>
+    <p>{tr ? "Video izninin bitişi" : "Video approval expires"} <LocalTime value={clip.expiresAt} tr={tr}/>.</p>
+    {watch ? <a href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr}/>}
+    <p>{tr ? "Kaynak" : "Source"} <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
+      {clip.channel} · YouTube</a></p>
+  </section>;
+}

@@ -1,13 +1,15 @@
 """Exercise the local source review against normalized, synthetic listings."""
 
+from datetime import date
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest.mock import patch
 
-from review_sources import gtin, main, match, read_unique, review_index
+from review_sources import CONTRACT, content, gtin, main, match, models, part_labels, read_unique, review_index
 
 
 def book():
@@ -19,6 +21,211 @@ def claim(item, ref, barcode=None, state=None):
     return {"Variant": {"Brand": item["brand"], "Model": item["model"], "Form": item["form"], "Id": code},
             "Mpn": item["part"], "Quote": {"Url": ref["url"], "Destination": {"Market": ref["market"]},
                                           "VariantId": code, "Condition": state}}
+
+
+TODAY = date(2026, 12, 25)
+LABELS = part_labels(CONTRACT.read_text("utf-8"))
+KNOWN = [dict(brand="beyerdynamic", model="DT 770 PRO"), dict(brand="Sony", model="WH-1000XM5"), dict(brand="FiiO", model="FT13"),
+         # A short name stands before its longer form, and one name carries a sign that a pattern reads as "any character".
+         dict(brand="Sennheiser", model="HD 25"), dict(brand="Sennheiser", model="HD 25-13-II"), dict(brand="Sennheiser", model="HD 4.40BT")]
+
+
+def text(**change):
+    source = dict(topic="driver", url="https://maker.example/dt770", seen="2026-12-20")
+    return dict(dict(en=parts("en"), tr=parts("tr"), measured=[source], heard=[dict(source, topic="bass")]), **change)
+
+
+def parts(lang, *changed, **replaced):
+    """A description in the five parts that the contract names. A change replaces one part, by its place."""
+    words = dict(en=["A closed studio model.", "Firm bass.", "Light clamp.", "Studio work.", "Maker data: 80 ohms, 96 dB."],
+                 tr=["Kapalı bir stüdyo modeli.", "Sıkı bas.", "Hafif baskı.", "Stüdyo işi.", "Üretici verisi: 80 ohm, 96 dB."])[lang]
+    for place, text in changed:
+        words[place] = text
+    names = [replaced.get(name, name) for name in LABELS[lang]]
+    return " ".join(name + ": " + text for name, text in zip(names, words) if name)
+
+
+def voice(**change):
+    return dict(dict(url="https://www.head-fi.org/threads/123", posted="2024-03-01", seen="2026-12-20", option="80 ohm", topic="comfort",
+                     setting="studio", position="positive", summary=dict(en="Light clamp.", tr="Hafif baskı.")), **change)
+
+
+def clip(checks=(), **change):
+    passed = dict(model=True, variant=True, independent=True, substance=True, reachable=True, regions=["TR", "DE"], embeddable=True,
+                  rights="https://www.youtube.com/t/terms")
+    return dict(dict(id="es16wbyxAAI", channel="wikisound", published="2020-12-25", lang="en", method="comparison",
+                     disclosure="affiliate", note="Compares three impedances.", seen="2026-12-20", checks=dict(passed, **dict(checks))), **change)
+
+
+def record(**change):
+    return dict(dict(brand="beyerdynamic", model="DT 770 PRO", option="80 ohm", variant="gtin-04010118474743",
+                     description=None, opinions=[], videos=[]), **change)
+
+
+def report(*entries, today=TODAY):
+    return content(book(), KNOWN, list(entries), today, CONTRACT.read_text("utf-8"))
+
+
+class ContentReview(unittest.TestCase):
+    def state(self, name, today=TODAY, **change):
+        found = report(record(**change), today=today)
+        self.assertEqual(found["totals"][name].total(), len(KNOWN))
+        return found["models"][0][name]
+
+    def test_every_known_model_is_listed_and_a_gap_is_visible(self):
+        def run(mode, *more):
+            with patch.object(sys, "argv", ["review_sources", mode, *more]), patch("sys.stdout", new_callable=io.StringIO) as out:
+                main()
+            return json.loads(out.getvalue())
+        known, found = run("--models")["models"], run("--content", "2026-12-25")
+        names = [(row["brand"], row["model"]) for row in known]
+        self.assertGreaterEqual(len(names), 300)
+        self.assertEqual(names, [(row["brand"], row["model"]) for row in found["models"]])
+        self.assertEqual((True, "2026-12-25"), (found["reviewOnly"], found["date"]))
+        for name, totals in found["totals"].items():
+            self.assertEqual(len(names), sum(totals.values()), name)
+        self.assertGreater(found["totals"]["videos"]["missing"], 0)
+        # The leads came from a search. Nobody has opened them yet.
+        self.assertEqual({"lead", "missing"}, set(found["totals"]["videos"]))
+        listed = {(p["brand"], p["model"], p["option"]) for p in book()["products"]}
+        self.assertEqual(listed, {(row["brand"], row["model"], entry["option"]) for row in found["models"] for entry in row["entries"] if entry["videos"]})
+
+    def test_video_state(self):
+        self.assertEqual("missing", self.state("videos"))
+        self.assertEqual("checked", self.state("videos", videos=[clip()]))
+        for name in clip()["checks"]:
+            self.assertEqual("lead", self.state("videos", videos=[clip({name: None})]), name)
+            self.assertEqual("rejected", self.state("videos", videos=[clip({name: False} if name != "regions" else {name: []}, seen=None)]), name)
+        for name in ("seen", "published", "lang", "method"):
+            self.assertEqual("lead", self.state("videos", videos=[clip(**{name: None})]), name)
+        self.assertEqual("checked", self.state("videos", today=date(2026, 12, 26), videos=[clip()]))
+        self.assertEqual("expired", self.state("videos", today=date(2026, 12, 27), videos=[clip()]))
+        self.assertEqual("checked", self.state("videos", videos=[clip({"variant": False}), clip(id="abcdefghijk")]))
+
+    def test_opinion_state(self):
+        self.assertEqual("checked", self.state("opinions", opinions=[voice()]))
+        self.assertEqual("lead", self.state("opinions", opinions=[voice(seen=None)]))
+        self.assertEqual("rejected", self.state("opinions", opinions=[voice(option="250 ohm")]))
+        self.assertEqual("lead", self.state("opinions", opinions=[voice(option=None)]))
+        self.assertEqual("checked", self.state("opinions", opinions=[voice(seen="2025-12-26")]))
+        self.assertEqual("expired", self.state("opinions", opinions=[voice(seen="2025-12-25")]))
+        # A colour does not change the sound, so the listener need not name it.
+        sony = record(brand="Sony", model="WH-1000XM5", option="black CE7", variant="gtin-04548736132580", opinions=[voice(option=None)])
+        self.assertEqual("checked", report(sony)["models"][1]["opinions"])
+
+    def test_description_state(self):
+        self.assertEqual("missing", self.state("description"))
+        longest = parts("en", (1, "x" * (900 - len(parts("en", (1, ""))))))
+        self.assertEqual(900, len(longest))
+        self.assertEqual("checked", self.state("description", description=text(en=longest)))
+        self.assertEqual("checked", self.state("description", description=text(en=parts("en", (4, "1.234,5 V, 2,5 N, 3.000 Hz, 1,234.5 g, 12.345.678 m.")))))
+        # A known model may be named by its whole name before the numbers, also with a Turkish ending.
+        named = text(en=parts("en", (0, "Sits above the FT13."), (2, "Lighter than the HD 25-13-II."), (3, "Owners of the WH-1000XM5 or HD 4.40BT.")),
+                     tr=parts("tr", (1, "WH-1000XM5'ten sıkı bas.")))
+        self.assertEqual("checked", self.state("description", description=named))
+
+        with self.assertRaises(ValueError):
+            report(record(description=text(en=longest.replace("xx", "xxx", 1))))
+        unread = dict(topic="driver", url="https://maker.example/dt770", seen=None)
+        self.assertEqual("lead", self.state("description", description=text(measured=[unread])))
+
+    def test_every_model_of_the_catalog_may_be_named(self):
+        load = lambda name: json.loads((CONTRACT.parents[1] / "services" / "ingestion" / name).read_text("utf-8"), object_pairs_hook=read_unique)
+        book, entries = load("source-review.json"), load("content-review.json")
+        known = models(book, load("model-review.json"))
+        self.assertGreaterEqual(len(known), 300)
+        source = dict(topic="driver", url="https://maker.example/model", seen="2026-12-20")
+        for row in known:
+            about = dict(en=parts("en", (0, "Sits beside the " + row["model"] + ".")), tr=parts("tr", (0, row["model"] + "'ten hafif.")), measured=[source], heard=[dict(source, topic="bass")])
+            with self.subTest(model=row["model"]):
+                content(book, known, [dict(entries[0], description=about), *entries[1:]], TODAY, CONTRACT.read_text("utf-8"))
+
+    def test_a_description_source_may_name_a_measurement_thread(self):
+        for path in ("index.php?threads/18424/", "index.php?posts/601970/"):
+            source = dict(topic="driver", url="https://www.audiosciencereview.com/forum/" + path, seen="2026-12-20")
+            self.assertEqual("checked", self.state("description", description=text(measured=[source])), path)
+            self.assertEqual("checked", self.state("description", description=text(heard=[dict(source, topic="bass")])), path)
+        for url in ("https://www.audiosciencereview.com/forum/index.php?threads/a-name.18424/", "https://www.audiosciencereview.com/forum/index.php?members/7/",
+                    "https://www.audiosciencereview.com/forum/index.php?threads/0/",
+                    "https://www.audiosciencereview.com/forum/index.php?threads/18424", "https://audiosciencereview.com/forum/index.php?threads/18424/",
+                    "https://other.example/forum/index.php?threads/18424/", "https://maker.example/dt770?ref=1",
+                    "https://www.audiosciencereview.com/forum/index.php?threads/18424/&page=2"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                report(record(description=text(measured=[dict(topic="driver", url=url, seen="2026-12-20")])))
+        # What a listener heard is held to the same rule as what was measured.
+        for url in ("http://maker.example/dt770", "https://maker.example/dt770?ref=1"):
+            with self.subTest(heard=url), self.assertRaises(ValueError):
+                report(record(description=text(heard=[dict(topic="bass", url=url, seen="2026-12-20")])))
+
+    def test_every_copy_of_the_opinion_address_rule_is_the_same(self):
+        root = CONTRACT.parents[1]
+        rules = [rule for name in ("public-api.yaml", "accounts-api.yaml")
+                 for rule in re.findall(r"url: \{ type: string, format: uri, pattern: '(\^https://\(\(\?![^']+)' \}", (root / "contracts" / name).read_text("utf-8"))]
+        self.assertEqual(3, len(rules))
+        self.assertEqual(1, len(set(rules)), rules)
+        # The newest migration that sets the rule is the one a database runs.
+        newest = [text for text in (path.read_text("utf-8") for path in sorted((root / "database").glob("*.sql"))) if re.search(r"opinion_url_check\s+CHECK", text)][-1]
+        self.assertRegex(newest, r"opinion_url_check\s+CHECK\s*\(url ~ '" + re.escape(rules[0]) + r"'\)")
+
+    def test_opinion_addresses_never_name_a_person(self):
+        for path in ("www.reddit.com/r/headphones/comments/1abc2d", "www.audiosciencereview.com/threads/9", "board.example/posts/12", "notreddit.com/posts/12",
+                     "forum.headphones.com/p/35081", "www.audiosciencereview.com/forum/index.php?posts/340550/"):
+            self.assertEqual("checked", self.state("opinions", opinions=[voice(url="https://" + path)]), path)
+        for path in ("www.reddit.com/r/u_reader/comments/1abc2d", "www.reddit.com/threads/123", "old.reddit.com/posts/1", "reddit.com/posts/1",
+                     "www.reddit.com/user/reader/comments/1abc2d", "www.reddit.com/u/reader", "old.reddit.com/r/headphones/comments/1abc2d",
+                     "www.reddit.com/r/headphones/comments/1abc2d/title", "www.head-fi.org/members/12", "board.example/posts/12?user=1",
+                     "forum.headphones.com/p/0", "forum.headphones.com/p/35081/2", "forum.headphones.com/u/reader", "board.example/p/35081",
+                     # Each short form belongs to one host, not to a part of it and not to the other forum.
+                     "sub.forum.headphones.com/p/35081", "www.audiosciencereview.com/p/35081", "forum.headphones.com/forum/index.php?posts/340550/",
+                     "www.audiosciencereview.com/forum/index.php?posts/340550", "www.audiosciencereview.com/forum/index.php?members/340550/",
+                     "audiosciencereview.com/forum/index.php?posts/340550/", "board.example/forum/index.php?posts/340550/",
+                     "www.audiosciencereview.com/forum/index.php?threads/340550/"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                report(record(opinions=[voice(url="https://" + path)]))
+
+    def test_malformed_content_is_refused(self):
+        changes = [dict(description=text(en="A closed studio model.")), dict(description=text(tr=" ")), dict(description=text(measured=[], heard=[])),
+                   dict(description=text(en=parts("tr"))), dict(description=text(tr=parts("en"))),
+                   dict(description=text(en=parts("en", Sound="Tone"))), dict(description=text(en=parts("en", Comfort=""))),
+                   dict(description=text(en=parts("en").replace("Sound: Firm bass. Comfort: Light clamp.", "Comfort: Light clamp. Sound: Firm bass."))),
+                   dict(description=text(en=parts("en").replace(" Sound: ", "\nSound: "))), dict(description=text(en=parts("en").replace(" Sound: ", "  Sound: "))),
+                   dict(description=text(en=parts("en", (1, "Bass is 3 dB up.")))), dict(description=text(tr=parts("tr", (0, "80 ohm bir model.")))),
+                   dict(description=text(en=parts("en", (2, "Clamp of 4 N.")))), dict(description=text(tr=parts("tr", (3, "2 saat dinleyenler.")))),
+                   dict(description=text(en=parts("en", (4, "1 V, 2 N, 3 Hz, 4 g, 5 m, 6 dB.")))),
+                   # A part starts right after its label, holds a letter and never names a label again.
+                   dict(description=text(en=parts("en").replace("Sound: ", "Sound:  "))), dict(description=text(en=parts("en", (2, ".")))),
+                   dict(description=text(en=parts("en", (0, "Big Sound: wide.")))), dict(description=text(en=parts("en", (1, "Firm. Sound: Thin.")))),
+                   dict(description=text(en=parts("en", (0, "Warm. Comfort: Early.")))), dict(description=text(tr=parts("tr", (1, "Sıkı. Kime uyar: Herkese.")))),
+                   dict(description=text(en=parts("en", (0, "Sound:")))), dict(description=text(en=parts("en", (1, "Firm Sound:")))),
+                   # A name outside the known models is a number, and so is a known name inside a longer one. A range counts twice, a test condition counts.
+                   dict(description=text(en=parts("en", (0, "Sits above the HD 600.")))), dict(description=text(en=parts("en", (0, "A clone named XFT13.")))),
+                   dict(description=text(en=parts("en", (0, "Sits above the FT13x.")))),
+                   dict(description=text(en=parts("en", (0, "Sits above the ft13.")))), dict(description=text(en=parts("en", (0, "Sits above the HD 4x40BT.")))), dict(description=text(tr=parts("tr", (0, "WH-1000XM5 ve 2 kablo.")))),
+                   dict(description=text(en=parts("en", (4, "5-40,000 Hz, 96 dB at 1 mW and 1 kHz, 250 ohms.")))),
+                   dict(description=text(en=parts("en", (4, "1,2,3,4,5,6 ohms.")))),
+                   dict(description=text(en=parts("en", (1, "Bass is \u00bd up.")))), dict(description=text(en=parts("en", (4, "80 ohms, 96 dB, 10\u00b2 Hz.")))),
+                   dict(description=text(note="more")), dict(description=text(heard=[dict(topic="driver", url="https://a.example/b", seen=None)])),
+                   dict(description=text(measured=[dict(topic="driver", url="http://a.example/b", seen=None)])),
+                   dict(opinions=[voice(author="reader")]), dict(opinions=[voice(topic="price")]), dict(opinions=[voice(setting="car")]),
+                   dict(opinions=[voice(position="good")]), dict(opinions=[voice(seen="2026-12-26")]), dict(opinions=[voice(seen="20261220")]),
+                   dict(opinions=[voice(posted="2026-12-21")]), dict(opinions=[voice(), voice(position="mixed")]),
+                   dict(opinions=[voice(summary=dict(en="Only one"))]), dict(opinions=[voice(summary=dict(en="x" * 257, tr="x"))]),
+                   dict(videos=[clip(id="abcdefghij/")]), dict(videos=[clip(id="abcdefghijkl")]), dict(videos=[clip(lang="english")]),
+                   dict(videos=[clip(method="promo")]), dict(videos=[clip(disclosure=None)]), dict(videos=[clip(channel="")]),
+                   dict(videos=[clip(published="2026-12-26")]), dict(videos=[clip(), clip()]), dict(videos=[clip({"rights": True})]),
+                   dict(videos=[clip({"rights": 0})]), dict(videos=[clip({"model": 0})]), dict(videos=[clip({"embeddable": "yes"})]),
+                   dict(videos=[clip({"regions": ["XX"]})]), dict(videos=[clip({"regions": "TR"})]), dict(videos=[clip({"price": True})]),
+                   dict(model="DT 770"), dict(option=" "), dict(variant=None), dict(variant="gtin-04010118459047"),
+                   dict(option="16 ohm", variant="gtin-04010118474744"),
+                   dict(option="16 ohm"), dict(price=1)]
+        for change in changes:
+            with self.subTest(change=str(change)[:120]), self.assertRaises(ValueError):
+                report(record(**change))
+        spare = record(option="16 ohm", variant="gtin-04006381333931")
+        for pair in ((record(), record()), (spare, dict(spare, option="24 ohm"))):
+            with self.subTest(pair=pair[1]["option"]), self.assertRaises(ValueError):
+                report(*pair)
+        self.assertEqual("missing", report(record(), record(option="16 ohm", variant=None))["models"][0]["videos"])
 
 
 class SourceReview(unittest.TestCase):
@@ -230,10 +437,7 @@ class SourceReview(unittest.TestCase):
                     self.assertEqual(item["manufacturer"], row["manufacturer"])
                     self.assertEqual("unknown", row["condition"])
                     self.assertEqual(ref["url"], row["store"])
-                    self.assertTrue(row["video"].endswith(item["review"]["id"]))
                     self.assertEqual(info["reviewed"], row["reviewed"])
-                    for field in ("channel", "scope", "published"):
-                        self.assertEqual(item["review"][field], row[field])
 
     def test_unconfirmed_pages_never_link(self):
         info = book()

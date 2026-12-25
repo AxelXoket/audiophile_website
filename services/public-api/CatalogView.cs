@@ -161,6 +161,10 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         if (video != null) LimitDisplay(video.ExpiresAt);
         var reviews = search ? [] : snapshot.Reviews.Where(r => r.VariantId == variant.Id &&
             r.ObservedAt <= now && now < r.ExpiresAt).ToArray();
+        // The counts belong to the whole group, so one closed document closes the group until the next read.
+        var opinions = search ? [] : snapshot.Opinions.Where(g => g.VariantId == variant.Id &&
+            g.References.All(r => r.ObservedAt <= now && now < r.ExpiresAt)).ToArray();
+        foreach (var source in opinions.SelectMany(g => g.References)) LimitDisplay(source.ExpiresAt);
         foreach (var item in text) LimitDisplay(item.ExpiresAt);
         foreach (var review in reviews) LimitDisplay(review.ExpiresAt);
         return new(variant, type, total, info,
@@ -170,6 +174,10 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             IdentitySources = sources.Length == 0 ? null : sources,
             Gallery = angles.Length == 0 ? null : angles.Select(p => p.Info).ToArray(),
             Editorial = text.Length == 0 ? null : text,
+            Opinions = opinions.Length == 0 ? null : opinions.Select(g => new OpinionSummary(g.VariantId, g.Revision,
+                g.Category, g.Topic, g.Setting, g.Positive, g.Mixed, g.Negative, g.References.Select(r =>
+                    new OpinionLink(r.Source, r.Url, r.License, r.ObservedAt, r.ExpiresAt,
+                        context.Lang == "tr" ? r.SummaryTr : r.SummaryEn)).ToArray())).ToArray(),
             LowestOffer = lowest == null ? null : new(lowest.Source, lowest.Quote.ObservedAt,
                 lowest.Quote.Destination.Currency, lowest.Quote.Condition ?? "unknown", lowest.Quote.Url)
         };
@@ -177,6 +185,12 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
 }
 
 public sealed record OfferOrigin(string Source, DateTimeOffset ObservedAt, string Currency, string Condition, string? Url);
+
+public sealed record OpinionLink(string Source, string Url, string License, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Summary);
+
+public sealed record OpinionSummary(string VariantId, string Revision, string Category, string Topic, string Setting,
+    int Positive, int Mixed, int Negative, OpinionLink[] References);
 
 public sealed record Product(Variant Variant, string FormLabel, decimal? LowestTotal, PhotoInfo? Photo,
     PublishedField[] Fields, ReviewReference[] Reviews, DeviceSupport? Compatibility)
@@ -189,6 +203,8 @@ public sealed record Product(Variant Variant, string FormLabel, decimal? LowestT
     public PhotoInfo[]? Gallery { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CatalogText[]? Editorial { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OpinionSummary[]? Opinions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OfferOrigin? LowestOffer { get; init; }
 }

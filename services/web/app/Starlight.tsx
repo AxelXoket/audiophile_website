@@ -1,20 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import susvara from "./assets/collection/susvara-unveiled/hero.png";
+import { features as collection } from "./illustrations";
 import { Pending } from "./Pending";
 import f from "./starlight.module.css";
 
-import elite from "./assets/sky/elite/hero.png";
-import sennheiser from "./assets/sky/hd660s2/hero.png";
-import stellia from "./assets/sky/stellia/hero.png";
-import lcd from "./assets/sky/lcd3/hero.png";
-
-const collection = [
-  { src: susvara, brand: "HiFiMAN", model: "SUSVARA UNVEILED", source: "https://eu.hifiman.com/products/susvara-unveiled" },
-  { src: elite, brand: "Meze Audio", model: "Elite", source: "https://mezeaudio.com/pages/elite" },
-  { src: sennheiser, brand: "Sennheiser", model: "HD 660S2", source: "https://uk.sennheiser-hearing.com/collections/all-products/products/hd-660s2" },
-  { src: stellia, brand: "Focal", model: "Stellia", source: "https://www.focal.com/products/stellia" },
-  { src: lcd, brand: "Audeze", model: "LCD-3", source: "https://www.audeze.com/products/lcd-3" }
-];
 const period = 15_000;
 
 // Prepaint two matching periods. Only the compositor moves them while visible.
@@ -126,6 +114,8 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
   const [due, advance] = useState(false);
   const [loaded, decoded] = useState<number>();
   const [failures, exclude] = useState<number[]>([]);
+  // The drawing that just gave way. It fades out while the next one fades in.
+  const [gone, part] = useState<number>();
   const current = collection[index];
   const available = collection.map((_, n) => (n + index + 1) % collection.length)
     .filter(n => n !== index && !failures.includes(n));
@@ -173,10 +163,21 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
   useEffect(() => {
     if (!playing || !due || next === undefined || loaded !== next) return;
     clock.current = { index: next, elapsed: 0 };
+    part(index);
     select(next);
     decoded(undefined);
     advance(false);
   }, [playing, due, loaded, index, next, clock]);
+
+  useEffect(() => {
+    if (gone === undefined) return;
+    const timer = window.setTimeout(() => {
+      part(undefined);
+      // With two drawings the one that left is also the next one. It stays in place and is known to be decoded.
+      if (gone === next) decoded(gone);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [gone, next]);
 
   // Do not strand the cycle on an unavailable preview.
   useEffect(() => {
@@ -226,10 +227,10 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
     <div className={f.art} data-portrait="">
       {collection.map((product, n) => {
         const front = n === index;
-        if (failures.includes(n) || !(front || (n === next && (playing || loaded === n)))) return null;
+        if (failures.includes(n) || !(front || n === gone || (n === next && (playing || loaded === n)))) return null;
         return <img key={product.model} src={product.src} alt={front ? name : ""} aria-hidden={!front}
           width={1254} height={1254} decoding="async" draggable={false}
-          data-layer={front && state === "ready" ? "current" : "queued"}
+          data-layer={front && state === "ready" ? "current" : n === gone ? "leaving" : "queued"}
           onError={() => failed(n)}
           onLoad={event => {
             const image = event.currentTarget;

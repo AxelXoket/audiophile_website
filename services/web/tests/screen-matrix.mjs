@@ -100,11 +100,20 @@ export async function returnHome(page,audit) {
   return state;
 }
 
-export function visitor(path,legacy="premium") {
-  if(path==="/account") return legacy;
+// A member never stays on the fixed account address, so only a guest sees it.
+export function visitor(path) {
+  if(path==="/account") return "guest";
   const page=path.split("/")[2];
   if(!page || ["catalog","products","compare"].includes(page)) return "public";
   return ["login","register"].includes(page)?"guest":"premium";
+}
+
+/** Wait for the first line that a member page draws only after the session answer. */
+export function memberReady(page,tr) {
+  return page.getByText(tr ?
+    /^(Oturum açık|Katalogdan ekle|Verilerini indir|Cihazlar ve oturumlar|İstek geçmişi|Önceki raporlar|Üyeliği incele|Kataloğa git|Takibi kaydet|Yeni bildirim yok\.|Okundu işaretle|Üyeliğim)$/ :
+    /^(Signed in|Add from catalog|Download your data|Devices and sessions|Request history|Previous reports|View membership|Open catalog|Save watch|No notifications\.|Mark read|Membership)$/
+  ).first().waitFor();
 }
 
 export async function checkAccount(page,path,role) {
@@ -112,17 +121,16 @@ export async function checkAccount(page,path,role) {
   const tr=path.startsWith("/tr/");
   const signed=role!=="guest";
   const plan=role==="premium"?"Premium":tr?"Ücretsiz":"Free";
-  const expected=signed ? tr?"Oturum açık":"Signed in" : tr?"Oturum kapalı":"Signed out";
-  await page.getByText(expected,{exact:true}).waitFor();
-  const status=page.locator("output + small");
   const section=path.split("/")[2] || "account";
-  if(signed && ["account","premium"].includes(section)) {
+  const entry=!signed && ["account","login","register"].includes(section);
+  const identity=page.getByText(signed ? tr?"Oturum açık":"Signed in" : tr?"Oturum kapalı":"Signed out",{exact:true});
+  // Only the account page reports the session, and a guest sees that line on the shared /account address alone.
+  if(signed) await memberReady(page,tr);
+  else if(entry) await page.locator("input[name=password]").waitFor();
+  else await page.getByRole("link",{name:tr?"Hesap oluştur":"Create account",exact:true}).waitFor();
+  assert.equal(await identity.count(),(signed ? section==="account" : path==="/account")?1:0,"session line");
+  if(signed && ["account","premium"].includes(section))
     await page.locator("h2 + p").filter({hasText:new RegExp("^"+plan+"$")}).waitFor();
-  } else if(signed) {
-    assert.equal(await status.innerText(),plan);
-  } else {
-    assert.equal(await status.count(),0);
-  }
   const preview=["research","assistant"].includes(section);
   const restricted=["watches","notifications"].includes(section);
   if (preview || restricted) {
@@ -131,7 +139,7 @@ export async function checkAccount(page,path,role) {
     if(preview)
       assert.equal(await link(tr?"Önceki raporlar":"Previous reports").isVisible(),role==="premium","archive link");
     if(section==="watches")
-      assert.equal(await page.locator("input[name=variant]").isVisible(),role==="premium","watch form");
+      assert.equal(await page.getByRole("link",{name:tr?"Kataloğa git":"Open catalog",exact:true}).isVisible(),role==="premium","watch start");
   }
   if (section==="notifications") {
     const empty=page.getByText(tr?"Yeni bildirim yok.":"No notifications.",{exact:true});

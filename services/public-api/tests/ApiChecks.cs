@@ -95,6 +95,30 @@ public static class ApiChecks
             That(!JsonSerializer.SerializeToNode(Read(active))!.AsObject().ContainsKey("Editorial"));
             return Task.CompletedTask;
         });
+        await Case("opinion_groups", () =>
+        {
+            var active = source.Read(clock.Now);
+            var variant = active.Variants[0];
+            OpinionDocument Voice(int minutes) => new("forum", "https://forum.invalid/threads/" + minutes, "terms",
+                clock.Now.AddHours(-1), clock.Now.AddMinutes(minutes), "Light clamp.", "Hafif baskı.");
+            var comfort = new OpinionGroup(variant.Id, "v1", "community", "comfort", "office", 1, 1, 0, [Voice(3), Voice(9)]);
+            var bass = comfort with { Topic = "bass", Mixed = 0, References = [Voice(9)] };
+            var snapshot = active with { Opinions = [comfort, bass, bass with { VariantId = active.Variants[1].Id }] };
+            (OpinionSummary[]?, DateTimeOffset) Read(DateTimeOffset now, string lang = "en", bool search = false)
+            {
+                var view = new CatalogView(snapshot, new(lang, "DE", "FR", "EUR"), now, search);
+                return (view.Product(variant, []).Opinions, view.DisplayUntil);
+            }
+            var (groups, until) = Read(clock.Now);
+            That(groups is [{ Topic: "comfort", Positive: 1, Mixed: 1, References: [{ Summary: "Light clamp." }, _] }, { Topic: "bass" }]);
+            That(until == clock.Now.AddMinutes(3));
+            That(Read(clock.Now, "tr").Item1![1].References[0].Summary == "Hafif baskı.");
+            // The counts would be wrong without the expired document, so its group closes. The other group stays.
+            That(Read(clock.Now.AddMinutes(3)).Item1 is [{ Topic: "bass" }]);
+            That(Read(clock.Now.AddMinutes(9)).Item1 == null);
+            That(Read(clock.Now, search: true).Item1 == null);
+            return Task.CompletedTask;
+        });
         await Case("read_scope_pages", () => Capture("products", true, false, true));
         await Case("read_scope_search", () => Capture("search", true, false, true));
         await Case("read_scope_filters", () => Capture("filters", true, false, false));

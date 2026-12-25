@@ -9,7 +9,9 @@ type ReadPath = Extract<keyof paths, "/api/v1/me" | "/api/v1/collection" |
   "/api/v1/membership" | "/api/v1/membership/sales" | "/api/v1/preferences/chat-history">;
 
 export type Panel =
-  | { kind: "loading" | "signed-out" | "unavailable" }
+  | { kind: "loading" | "unavailable" }
+  // `ended` marks a member whose session the server closed. A guest and a reader who signed out carry no mark.
+  | { kind: "signed-out"; ended?: true }
   | {
       kind: "member";
       period: Period | null;
@@ -235,7 +237,20 @@ async function json(response: Response): Promise<unknown> {
   return response.json();
 }
 
-export function createAccount(send: typeof fetch, render: (view: Panel) => void, collectionOnly = false) {
+/**
+ * What a page remembers about its reader between panels. A return to the tab builds a new panel,
+ * and the reason for a refusal must outlive the old one. An exit or a sign-in in another tab is no news here.
+ */
+export function accountMemory(changes?: BroadcastChannel) {
+  const memory = { seen: false, parting: false };
+  changes?.addEventListener("message", () => { memory.seen = false; });
+  return memory;
+}
+const page = accountMemory(typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("account-change") : undefined);
+
+export function createAccount(send: typeof fetch, show: (view: Panel) => void, collectionOnly = false, memory = page) {
+  // A member on the screen is what a later refusal can end.
+  const render = (view: Panel) => { if (view.kind === "member") memory.seen = true; show(view); };
   let scope = new AbortController();
   let token = "";
   let binding = "";
@@ -251,7 +266,9 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void,
     token = "";
     binding = "";
     writing = reserved = false;
-    render({ kind });
+    const ended = kind === "signed-out" && memory.seen && !memory.parting;
+    if (kind === "signed-out") memory.seen = false;
+    render(ended ? { kind: "signed-out", ended } : { kind });
   }
 
   async function request(signal: AbortSignal, path: string, method = "GET", body?: object, key?: string) {
@@ -421,6 +438,8 @@ export function createAccount(send: typeof fetch, render: (view: Panel) => void,
       },
       recheck: () => signal.aborted ? Promise.resolve(false) : refresh(true),
       end: () => { if (!signal.aborted) clear("signed-out"); },
+      // A reader on the way out needs no notice that the session is over. The mark always comes off, also after a reload of the panel.
+      leaving: (value: boolean) => { if (!value || !signal.aborted) memory.parting = value; },
       history: async (restart: boolean) => {
         signal.throwIfAborted();
         if (restart) historyPages.clear();

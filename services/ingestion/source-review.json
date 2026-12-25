@@ -191,13 +191,7 @@
           "proof": "page",
           "gtin": "4010118474743"
         }
-      ],
-      "review": {
-        "id": "es16wbyxAAI",
-        "channel": "wikisound",
-        "published": "2020-12-25",
-        "scope": "Comparison of three impedances. The channel also sells these models."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -215,13 +209,7 @@
           "proof": "page",
           "gtin": "4010118459047"
         }
-      ],
-      "review": {
-        "id": "es16wbyxAAI",
-        "channel": "wikisound",
-        "published": "2020-12-25",
-        "scope": "Comparison of three impedances. The channel also sells these models."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -239,13 +227,7 @@
           "proof": "page",
           "gtin": "4010118483660"
         }
-      ],
-      "review": {
-        "id": "es16wbyxAAI",
-        "channel": "wikisound",
-        "published": "2020-12-25",
-        "scope": "Comparison of three impedances. The channel also sells these models."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -263,13 +245,7 @@
           "proof": "page",
           "gtin": "4010118490972"
         }
-      ],
-      "review": {
-        "id": "xSsW3Lq5Y5M",
-        "channel": "Auriculares Argentina",
-        "published": "2020-11-30",
-        "scope": "Review and measurements of the 250 ohm model."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -294,13 +270,7 @@
           "proof": "page",
           "gtin": "4010118459030"
         }
-      ],
-      "review": {
-        "id": "kyzua0fZhzA",
-        "channel": "HEADPHONES",
-        "published": "2025-02-08",
-        "scope": "250 ohm measurement demonstration. Listening verdict not established."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -346,13 +316,7 @@
           "proof": "page",
           "gtin": "4010118737701"
         }
-      ],
-      "review": {
-        "id": "Xq7pnOFbhYs",
-        "channel": "The Headphone Show",
-        "published": "2021-12-02",
-        "scope": "Comparison of closed and open PRO X models. Retail links."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -412,13 +376,7 @@
           "proof": "page",
           "gtin": "4010118729904"
         }
-      ],
-      "review": {
-        "id": "Xq7pnOFbhYs",
-        "channel": "The Headphone Show",
-        "published": "2021-12-02",
-        "scope": "Comparison of closed and open PRO X models. Retail links."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -442,13 +400,7 @@
           "proof": "page",
           "gtin": "4044155249545"
         }
-      ],
-      "review": {
-        "id": "DNLKR1Yd0ac",
-        "channel": "The Headphone Show",
-        "published": "2023-06-23",
-        "scope": "Comfort, design and performance. Check the tested revision."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -472,13 +424,7 @@
           "code": "508825",
           "proof": "search"
         }
-      ],
-      "review": {
-        "id": "c2Es9S9tXTY",
-        "channel": "InnerFidelity",
-        "published": "2013-03-13",
-        "scope": "Historical HD 580, 600 and 650 measurements. Verify the revision separately."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -517,13 +463,7 @@
           "proof": "page",
           "gtin": "4260752331098"
         }
-      ],
-      "review": {
-        "id": "wcLybffXE9A",
-        "channel": "The Headphone Show",
-        "published": "2023-01-22",
-        "scope": "Compares the IE 200 and IE 600. Retail links."
-      }
+      ]
     },
     {
       "brand": "Audio-Technica",
@@ -575,13 +515,7 @@
           "proof": "page",
           "gtin": "4961310125431"
         }
-      ],
-      "review": {
-        "id": "GAi6jsO5gzA",
-        "channel": "askdrtk",
-        "published": "2022-04-12",
-        "scope": "Covers studio monitoring and casual listening. Check wired version."
-      }
+      ]
     },
     {
       "brand": "JBL",
@@ -605,13 +539,7 @@
           "proof": "page",
           "gtin": "6925281964725"
         }
-      ],
-      "review": {
-        "id": "JoPoG5cEfDU",
-        "channel": "HardReset.Info",
-        "published": "2025-04-28",
-        "scope": "Microphone demonstration in several environments. Partial coverage."
-      }
+      ]
     },
     {
       "brand": "Sony",
@@ -629,13 +557,7 @@
           "proof": "page",
           "gtin": "4548736132580"
         }
-      ],
-      "review": {
-        "id": "6WTHBCZBt_E",
-        "channel": "This is Tech Today",
-        "published": null,
-        "scope": "Comparison with XM4, AirPods Max and QC45. Confirm upload date."
-      }
+      ]
     },
     {
       "brand": "Apple",
@@ -659,13 +581,7 @@
           "proof": "page",
           "gtin": "195950543711"
         }
-      ],
-      "review": {
-        "id": "j-d0H_5lAfQ",
-        "channel": "The Headphone Show",
-        "published": "2025-09-26",
-        "scope": "Comparison against Pro 2, including measurements. Confirm regional hardware."
-      }
+      ]
     },
     {
       "brand": "AKG",
@@ -690,13 +606,7 @@
           "proof": "page",
           "gtin": "9002761040722"
         }
-      ],
-      "review": {
-        "id": "DXNdqD4MzFQ",
-        "channel": "metal571",
-        "published": "2019-12-21",
-        "scope": "Compares both wired models. Exclude Bluetooth editions."
-      }
+      ]
     },
     {
       "brand": "AKG",
@@ -721,13 +631,7 @@
           "proof": "page",
           "gtin": "9002761021219"
         }
-      ],
-      "review": {
-        "id": "lcUlxMLqD9c",
-        "channel": "askdrtk",
-        "published": "2023-09-07",
-        "scope": "Covers imaging and studio use. Check commercial disclosures."
-      }
+      ]
     },
     {
       "brand": "AKG",
@@ -745,13 +649,7 @@
           "gtin": "9002761040715",
           "proof": "page"
         }
-      ],
-      "review": {
-        "id": "DXNdqD4MzFQ",
-        "channel": "metal571",
-        "published": "2019-12-21",
-        "scope": "Compares both wired models. Exclude Bluetooth editions."
-      }
+      ]
     },
     {
       "brand": "Shure",
@@ -776,13 +674,7 @@
           "proof": "page",
           "gtin": "042406196918"
         }
-      ],
-      "review": {
-        "id": "f6sdES4KN1U",
-        "channel": "Musician Wave",
-        "published": "2023-03-12",
-        "scope": "Personal use review. Check cable and edition before approval."
-      }
+      ]
     },
     {
       "brand": "Shure",
@@ -809,13 +701,7 @@
           "gtin": "042406196970",
           "hold": "conflicting-barcode"
         }
-      ],
-      "review": {
-        "id": "f6sdES4KN1U",
-        "channel": "Musician Wave",
-        "published": "2023-03-12",
-        "scope": "Personal use review. Check cable and edition before approval."
-      }
+      ]
     },
     {
       "brand": "Audio-Technica",
@@ -847,13 +733,7 @@
           "proof": "page",
           "gtin": "4961310125424"
         }
-      ],
-      "review": {
-        "id": "jjkDInbbC2c",
-        "channel": "askdrtk",
-        "published": "2021-06-29",
-        "scope": "Studio use and listening. Check commercial disclosures."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -905,13 +785,7 @@
           "proof": "page",
           "gtin": "4010118001550"
         }
-      ],
-      "review": {
-        "id": "Oo5ko9DEvco",
-        "channel": "The Headphone Show",
-        "published": "2024-12-08",
-        "scope": "Build, listening and bench measurements. Review the exact unit and current embedding rights."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -935,13 +809,7 @@
           "proof": "page",
           "gtin": "4260752330374"
         }
-      ],
-      "review": {
-        "id": "NQBVKmsaq10",
-        "channel": "DMS",
-        "published": "2023-02-19",
-        "scope": "HD 660S2 listening commentary. Verify the exact unit and distribution restrictions."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -958,13 +826,7 @@
           "code": "506911",
           "proof": "page"
         }
-      ],
-      "review": {
-        "id": "kCKJPa4BDfI",
-        "channel": "The Headphone Show",
-        "published": "2021-05-11",
-        "scope": "Build, tonality, technical performance and conclusion. Verify the S edition and current rights."
-      }
+      ]
     },
     {
       "brand": "Shure",
@@ -981,13 +843,7 @@
           "code": "SRH1540-BK",
           "proof": "page"
         }
-      ],
-      "review": {
-        "id": "fL99sguzQTs",
-        "channel": "InnerFidelity",
-        "published": "2014-04-11",
-        "scope": "Earlier SRH1540 review. Confirm the hardware revision before attaching it to the BK code."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -1012,13 +868,7 @@
           "proof": "page",
           "gtin": "4260752332750"
         }
-      ],
-      "review": {
-        "id": "ZSDLg-YSp1c",
-        "channel": "The Headphone Show",
-        "published": "2024-06-06",
-        "scope": "Fit, listening impressions and measurements."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -1036,13 +886,7 @@
           "proof": "page",
           "gtin": "4260752333498"
         }
-      ],
-      "review": {
-        "id": "MUbFBdy4PnU",
-        "channel": "The Headphone Show",
-        "published": "2025-03-18",
-        "scope": "Three reviewers discuss the open-back model."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -1060,13 +904,7 @@
           "proof": "page",
           "gtin": "4260752330459"
         }
-      ],
-      "review": {
-        "id": "Md76iKLARrA",
-        "channel": "The Headphone Show",
-        "published": "2022-12-11",
-        "scope": "Family review of noise cancellation. Check the white revision."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -1084,13 +922,7 @@
           "proof": "page",
           "gtin": "4260752330435"
         }
-      ],
-      "review": {
-        "id": "Md76iKLARrA",
-        "channel": "The Headphone Show",
-        "published": "2022-12-11",
-        "scope": "Family review of noise cancellation. Check the black revision."
-      }
+      ]
     },
     {
       "brand": "Sennheiser",
@@ -1108,13 +940,7 @@
           "proof": "page",
           "gtin": "4044155207552"
         }
-      ],
-      "review": {
-        "id": "qeCSjweOdgI",
-        "channel": "Digital Trends",
-        "published": "2017-07-01",
-        "scope": "Hands-on review of isolation and fit. Verify the current revision."
-      }
+      ]
     },
     {
       "brand": "Audio-Technica",
@@ -1139,13 +965,7 @@
           "proof": "page",
           "gtin": "4961310125417"
         }
-      ],
-      "review": {
-        "id": "AqjfmEoRuN0",
-        "channel": "askdrtk",
-        "published": "2022-07-20",
-        "scope": "Studio monitoring and critical listening. Check the wired model."
-      }
+      ]
     },
     {
       "brand": "beyerdynamic",
@@ -1163,13 +983,7 @@
           "proof": "page",
           "gtin": "4010118008528"
         }
-      ],
-      "review": {
-        "id": "x8MhZgXwRpI",
-        "channel": "The Headphone Show",
-        "published": "2025-06-27",
-        "scope": "Studio listening review. Distinguish the PRO X from the 250 ohm PRO."
-      }
+      ]
     },
     {
       "brand": "Austrian Audio",
@@ -1187,13 +1001,7 @@
           "proof": "page",
           "gtin": "810019100260"
         }
-      ],
-      "review": {
-        "id": "EEGnb4_G7eE",
-        "channel": "Produce Like A Pro",
-        "published": "2021-07-20",
-        "scope": "Mixing and studio use. Check commercial disclosures."
-      }
+      ]
     },
     {
       "brand": "Austrian Audio",
@@ -1211,13 +1019,7 @@
           "proof": "page",
           "gtin": "810019100123"
         }
-      ],
-      "review": {
-        "id": "q-hZZMxokUY",
-        "channel": "Porta.Fi",
-        "published": "2022-09-17",
-        "scope": "Full-size closed-back headphone review. Check the exact model."
-      }
+      ]
     },
     {
       "brand": "Austrian Audio",
@@ -1235,13 +1037,7 @@
           "proof": "page",
           "gtin": "9120097810861"
         }
-      ],
-      "review": {
-        "id": "zlnCacTXSm4",
-        "channel": "Ejim",
-        "published": "2025-05-19",
-        "scope": "Closed-back headphone review. Check language and market coverage."
-      }
+      ]
     }
   ]
 }

@@ -71,7 +71,7 @@ const launch={executablePath:process.env.WEB_TEST_BROWSER,headless:true,
     "--host-resolver-rules=MAP * ~NOTFOUND"]};
 const browser=await chromium.launch(launch);
 const dataset={origin, render, samplePhotos, pack, asOf, displayUntil};
-const rejected=[], failed=new Set();
+const rejected=[], failed=new Set(), quiet={"Cache-Control":"private, no-store"};
 const requireState=(ok,name)=>{if (!ok) failed.add(name);};
 try {
   for (const [width,height] of [[1440,850],[768,850],[844,390],[768,320],[390,850],[320,850]]){
@@ -80,7 +80,7 @@ try {
     page.on("pageerror",err=>rejected.push(err.name));
     page.setDefaultTimeout(5000);
     await page.clock.install();
-    let version=1, denied=false, gate, hideFirst=false, brokenImage=false;
+    let version=1, denied=false, absent=false, gate, hideFirst=false, brokenImage=false;
     const renew=width===1440 || width===320;
     const pictures=renew || height===320;
     const bytes=new Map();
@@ -94,7 +94,8 @@ try {
           if (u.href===url) return route.fulfill({contentType:"text/html",body:html});
           if (/^\/assets\/[\w.-]+$/.test(path))
             return route.fulfill({path:fileURLToPath(new URL("../build/client"+path,import.meta.url))});
-          if (path==="/api/v1/me") return route.fulfill({status:401});
+          if (path==="/api/v1/me") return route.fulfill({status:401,headers:quiet});
+          if (/^\/api\/v1\/comments\/(one|two)$/.test(path)) return route.fulfill({headers:quiet,json:{items:[],next:null}});
           if (path==="/media/failure.jpg") {
             brokenImage=true;
             return route.fulfill({status:503});
@@ -109,7 +110,7 @@ try {
             if (hideFirst) response.data.fields[0].proofs.shift();
             if (pictures && id==="one" && seq===1)
               Object.assign(response.data,{photo:photos[0],gallery:photos.slice(1)});
-            return denied?route.fulfill({status:503}):route.fulfill({json:response});
+            return absent?route.fulfill({status:404}):denied?route.fulfill({status:503}):route.fulfill({json:response});
           }
         }
         rejected.push(path);
@@ -196,6 +197,23 @@ try {
           return r.top>=b.top&&r.bottom<=b.bottom&&el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
         }),"visible pager");
       }
+      // The window keeps its size while the next model loads. A second press at the same point lands on the button, not behind the window.
+      {
+        const hold=Promise.withResolvers();
+        const at=await next.evaluate(el=>{const r=el.getBoundingClientRect();
+          return {x:r.left+r.width/2,y:r.top+r.height/2,height:el.closest("dialog").getBoundingClientRect().height};});
+        gate=hold.promise;
+        await page.mouse.click(at.x,at.y);
+        await dialog.getByRole("status",{name:"Loading"}).waitFor();
+        const waiting=await next.evaluate((el,at)=>({hit:el.contains(document.elementFromPoint(at.x,at.y)),
+          grown:Math.round(el.closest("dialog").getBoundingClientRect().height-at.height)}),at);
+        assert.deepEqual(waiting,{hit:true,grown:0},"loading "+width+"x"+height);
+        await page.mouse.click(at.x,at.y);
+        hold.resolve();gate=undefined;
+        await dialog.getByRole("heading",{name:"one",exact:true}).waitFor();
+        assert.equal(await page.getByRole("dialog").count(),1,"the window stays open at "+width+"x"+height);
+        assert.equal(Math.round(await dialog.evaluate(el=>el.getBoundingClientRect().height)-at.height),0,"loaded "+width+"x"+height);
+      }
       const pane=dialog.getByRole("region",{name:"Product information"});
       if(await pane.count()){
         await pane.focus();
@@ -219,11 +237,28 @@ try {
         requireState(await retained.evaluate(a=>a===document.activeElement),"retained source");
         await first.focus();
         // A failed detail recheck must also work without a list version change.
+        const tall=()=>dialog.evaluate(el=>Math.round(el.getBoundingClientRect().height));
+        const loaded=await tall();
         denied=true;
         await page.clock.fastForward(15100);
         await dialog.getByRole("alert").waitFor();
         assert.equal(await dialog.locator("dl,figure").count(),0);
+        assert.equal(await tall(),loaded,"a failed product keeps the size of the window");
         requireState(await ownsFocus(),"focus after error");
+        // Asking again stays in the window and brings the product back.
+        denied=false;
+        const here=page.url();
+        await dialog.getByRole("button",{name:"Retry",exact:true}).click();
+        await end.waitFor();
+        assert.equal(page.url(),here);
+        requireState(await ownsFocus(),"focus after retry");
+        // A product that left the catalog says so and offers no second try.
+        absent=true;
+        await page.clock.fastForward(15100);
+        await dialog.getByRole("alert").getByText("This product is not in the catalog.").waitFor();
+        assert.equal(await dialog.getByRole("button",{name:"Retry",exact:true}).count(),0);
+        assert.equal(await tall(),loaded,"a missing product keeps the size of the window");
+        requireState(await ownsFocus(),"focus after a missing product");
       }
       await page.keyboard.press("Escape");
       assert.ok(await open.evaluate(el=>el===document.activeElement));

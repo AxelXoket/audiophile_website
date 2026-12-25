@@ -1,25 +1,87 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SelectedModel } from "./Reading";
 import { Crest, Icon } from "./Icons";
+import { createAccount, type Panel } from "./account";
 import { entryUrl, sections, workspaceUrl, type Workspace } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 
 export function useDeparture() {
   const [pending, setPending] = useState(false);
+  const press = useRef<{ attempt?: Event } | null>(null);
   useEffect(() => {
-    const clear = () => setPending(false);
+    const attempt = (event: Event) => { if (press.current) press.current.attempt = event; };
+    const clear = () => {
+      // A new press cancels the navigation before it, and the page is still leaving. Only a stopped attempt of its own counts.
+      if (!press.current || press.current.attempt?.defaultPrevented) setPending(false);
+    };
     const navigation = (window as Window & { navigation?:EventTarget }).navigation;
+    navigation?.addEventListener("navigate", attempt);
     navigation?.addEventListener("navigateerror", clear);
     window.addEventListener("pageshow", clear);
     window.addEventListener("pagehide", clear);
     return () => {
+      navigation?.removeEventListener("navigate", attempt);
       navigation?.removeEventListener("navigateerror", clear);
       window.removeEventListener("pageshow", clear);
       window.removeEventListener("pagehide", clear);
     };
   }, []);
-  return [pending, () => setPending(true)] as const;
+  return [pending, () => {
+    press.current = {};
+    setTimeout(() => { press.current = null; });
+    setPending(true);
+  }] as const;
+}
+
+/** Read the session and the collection while the page is visible, and again after a change in another tab. */
+export function useAccount(show: (view: Panel) => void, stop?: () => void) {
+  const controller = useRef<ReturnType<typeof createAccount> | null>(null);
+  const saved = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    const channels = typeof BroadcastChannel === "undefined" ? [] :
+      ["catalog-saved","account-change"].map(name => new BroadcastChannel(name));
+    saved.current = channels[0] ?? null;
+    const clear = () => {
+      controller.current?.clear();
+      controller.current = null;
+      stop?.();
+    };
+    const reset = () => {
+      clear();
+      if (document.hidden) return;
+      const next = createAccount(fetch, view => { if (next === controller.current) show(view); }, true);
+      controller.current = next;
+      void next.refresh();
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
+    for (const channel of channels) channel.onmessage = reset;
+    document.addEventListener("visibilitychange", reset);
+    window.addEventListener("pagehide", clear);
+    window.addEventListener("pageshow", restore);
+    reset();
+    return () => {
+      for (const channel of channels) channel.close();
+      saved.current = null;
+      document.removeEventListener("visibilitychange", reset);
+      window.removeEventListener("pagehide", clear);
+      window.removeEventListener("pageshow", restore);
+      const old = controller.current;
+      controller.current = null;
+      old?.clear();
+    };
+  }, []);
+  return { controller, saved };
+}
+
+/** The home page needs only the session and the number of saved models. A missing value means no answer. */
+export function useMember() {
+  const [state, show] = useState<{ member?: boolean; saved?: number }>({});
+  useAccount(view => show(last =>
+    // A guest has nothing to hide, so that offer stays in place during the next read.
+    view.kind === "loading" ? last.member ? {} : last :
+    view.kind === "member" ? { member:true, saved:view.collection?.length } : { member:view.kind === "signed-out" ? false : undefined }));
+  return state;
 }
 
 // Decorative driver assembly. It carries no model or measurement data.
@@ -109,10 +171,11 @@ export function Plans({ target }: {target:Workspace}) {
   </>;
 }
 
-export function Guest({ target }: {target:Workspace}) {
+/** `reason` says why a member sees this again, in place of the invitation. */
+export function Guest({ target, reason }: {target:Workspace; reason?:string}) {
   const tr = target.page.lang === "tr";
   return <div className={c.guest}>
-    <p>{tr ? "Kişisel alanına erişmek için giriş yap." : "Sign in to access your account."}</p>
+    <p role={reason ? "status" : undefined}>{reason || (tr ? "Kişisel alanına erişmek için giriş yap." : "Sign in to access your account.")}</p>
     <div className={c.links}>
       <a className={m.nextLink} href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"} <Icon name="arrow"/></a>
       <a className={m.plainLink} href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>

@@ -14,7 +14,7 @@ A seller may include `itemCondition` on an offer. Use the HTTPS Schema.org ident
 
 ## Store and review candidates
 
-[Source review](source-review.json) lists manufacturer records, sales pages in Türkiye, Germany, the United Kingdom, the Netherlands, Spain, Italy, Singapore, South Africa, the United States, Brazil, Canada and Australia and one video lead per variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
+[Source review](source-review.json) lists manufacturer records, sales pages in Türkiye, Germany, the United Kingdom, the Netherlands, Spain, Italy, Singapore, South Africa, the United States, Brazil, Canada and Australia for each variant. Include established headphone lines with identifiable hardware. A documented entry model can qualify. Exclude anonymous, disposable and unsupported product lines. Price alone does not determine eligibility.
 
 Run these commands from the repository root with Python 3.14. The first lists references, the second reads a normalized `FeedDocument` on standard input and the third tests the join.
 
@@ -23,6 +23,25 @@ python -B services/ingestion/review_sources.py
 python -B services/ingestion/review_sources.py --claims < reviewed-feed.json
 python -B services/ingestion/test_review_sources.py
 ```
+
+### Descriptions, opinions and videos
+
+[Content review](content-review.json) records the sources of a description, the linked opinions and the video leads for each researched option. Run `python -B services/ingestion/review_sources.py --content 2026-12-25` for the state of every known model on that date. The date cannot precede a recorded one. A model without a record is listed as `missing`. The file and the report publish nothing. A description is one line of five labelled parts in the order of `x-parts` in the [public contract](../../contracts/public-api.yaml): character, sound, comfort, who it suits, measured. It has at most 900 characters. Numbers appear only in the last part, five at most, with maker data and independent measurement named apart. A part starts right after its label, holds a letter and never names a label again. A number may group thousands and carry one decimal part, so `2,5`, `3.000` and `1.234,5` count once each. A range counts twice and a test condition counts. The first four parts may name a known model by its whole name as the maker spells it. Any other digit there is refused, so a model outside the catalog is described without its name. A measurement that follows a name ending in a number, as in a name and then `ohm`, passes the file, as does an unlisted model whose name extends a known one. Both are caught in reading. Numbers written as words pass the file and are caught in reading. A source of a description may be a thread or post address of `www.audiosciencereview.com`. No other source carries a query. Record a post of that forum or of `forum.headphones.com` in its short form, so one post has one address. The file does not refuse the longer form on those hosts.
+
+Only this record holds a text to the five parts. The database and the public contract accept any description of up to 1400 characters, and the page shows a text in another form as one paragraph. A published text carries one address without a query, so a measurement thread can be a source here and cannot be the published address.
+
+| State | Condition |
+| --- | --- |
+| `missing` | No record |
+| `lead` | A check has no answer or nobody opened the source |
+| `rejected` | A check failed or the opinion describes another option |
+| `checked` | Every check passed for this exact option |
+| `expired` | A video check is 7 days old or an opinion check is 365 days old |
+
+- Leave a check at `null` until the page has been opened. A site that refuses access stays a lead.
+- `rights` holds the address of the terms that permit the use. `regions` lists the markets where the video plays.
+- When impedance identifies an option, an opinion without a stated impedance stays a lead.
+- Opinion addresses, topics and settings come from the [public contract](../../contracts/public-api.yaml).
 
 For the daily [regional review](../../worker/README.md#regional-references), run `python -B services/ingestion/review_sources.py --routes`. The output contains only pairs with an exact product code and a barcode confirmed for that seller. It preserves the manufacturer spelling of each part number. Each row has two mandatory public reference links and no price, grant, credentials or feed endpoint. Never borrow a barcode from a different store. If stores disagree, mark every reference for that variant with `conflicting-barcode` until the discrepancy is resolved. Keep other variants eligible. A directory match cannot certify a merchant, a condition or a price.
 

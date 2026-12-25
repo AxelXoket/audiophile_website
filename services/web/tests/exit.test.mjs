@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAccount } from "../app/account.ts";
+import { accountMemory, createAccount } from "../app/account.ts";
 import { actions } from "../app/actions.ts";
 
 for (const expired of [true,false]) test("exit stays bound to the displayed account, expired=" + expired, async () => {
@@ -17,7 +17,7 @@ for (const expired of [true,false]) test("exit stays bound to the displayed acco
     }
     return Response.json(path === "/api/v1/collection" ? [{variantId:"item", available:true}] : {}, {headers});
   };
-  const controller = createAccount(send, next => state = next);
+  const controller = createAccount(send, next => state = next, false, accountMemory());
   await controller.refresh();
   assert.equal(state.collection.length, 1);
   changed = true;
@@ -28,4 +28,24 @@ for (const expired of [true,false]) test("exit stays bound to the displayed acco
   }
   assert.deepEqual(state, { kind: "signed-out" });
   assert.deepEqual(writes, ["first"]);
+});
+
+test("a failed exit keeps the notice for a session that ends later", async () => {
+  const headers = { "Cache-Control": "private, no-store" };
+  let state, over = false;
+  const send = async path => {
+    const status = code => new Response(null, { status: code, headers });
+    if (path === "/api/v1/logout") return status(503);
+    if (over) return status(401);
+    if (path === "/api/v1/me") return Response.json({ plan: "free", csrfToken: "first" }, {headers: { ...headers, "X-Session-Scope": "A".repeat(64) }});
+    return Response.json(path === "/api/v1/collection" ? [] : {}, {headers});
+  };
+  const controller = createAccount(send, next => state = next, false, accountMemory());
+  await controller.refresh();
+  await assert.rejects(actions(controller.session()).leave("current"), {status:503});
+  assert.equal(state.kind, "member");
+  // The next refusal arrives on the same panel, with no reload in between.
+  over = true;
+  await assert.rejects(controller.exportPage("collection"), {status:401});
+  assert.deepEqual(state, { kind: "signed-out", ended: true });
 });
