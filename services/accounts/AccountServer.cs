@@ -39,7 +39,6 @@ public static class AccountServer
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<AccessSecurity>();
         services.AddSingleton<RegistrationMail>();
-        services.AddHostedService(sp => sp.GetRequiredService<RegistrationMail>());
         services.AddHttpClient("access", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(8);
@@ -99,11 +98,13 @@ public static class AccountServer
             });
     }
 
+    /// <summary>The key under which the identity of a Google subject is kept.</summary>
+    internal static byte[] GoogleKey(string subject) => SHA256.HashData(Encoding.UTF8.GetBytes(Issuer + "/" + subject));
+
     private static async Task Register(TicketReceivedContext context)
     {
         var subject = context.Principal?.FindFirstValue("sub");
-        // A first Google sign-in opens an account, so none completes while new accounts are closed. A sign-in that
-        // started before the service closed them ends here.
+        // Google opens with the registration. A sign-in that started before the service closed it ends here.
         if (!context.HttpContext.RequestServices.GetRequiredService<AccessOptions>().Registration ||
             string.IsNullOrWhiteSpace(subject) || subject.Length > 255 ||
             context.Properties?.Items.TryGetValue("started", out var marker) != true ||
@@ -115,13 +116,14 @@ public static class AccountServer
         }
 
         context.HandleResponse();
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes(Issuer + "/" + subject));
+        var key = GoogleKey(subject);
         var result = context.Properties.Items.TryGetValue("registerLanguage", out var language)
-            ? await AccessEndpoints.RegisterGoogle(context.HttpContext, key, started,
+            ? await AccessEndpoints.RegisterGoogle(context.HttpContext, key,
                 context.Properties.Items.ContainsKey("web") ? language ?? "" : "")
             : await AccessEndpoints.Begin(context.HttpContext, key, null,
                 context.Properties.Items.ContainsKey("remember"), started,
-                context.Properties.Items.ContainsKey("web"));
+                context.Properties.Items.ContainsKey("web"),
+                language: context.Properties.Items.TryGetValue("language", out var page) ? page : null);
         await result.ExecuteAsync(context.HttpContext);
     }
 
@@ -129,7 +131,7 @@ public static class AccountServer
     {
         var app = builder.Build();
         var origin = app.Services.GetRequiredService<Uri>();
-        // Google sign-in is offered only while new accounts open: its first sign-in is a registration.
+        // Google sign-in is offered only while new accounts open.
         bool google = app.Services.GetRequiredService<AccessOptions>().Registration &&
             app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthenticationOptions>>()
                 .Value.Schemes.Any(s => s.Name == Google);

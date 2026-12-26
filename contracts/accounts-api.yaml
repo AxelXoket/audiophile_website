@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.31.0
+  version: 1.32.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -114,7 +114,7 @@ paths:
                 required: [csrfToken, google, registration]
                 properties:
                   csrfToken: { type: string }
-                  google: { type: boolean, description: False while new accounts are closed. A first Google sign-in opens an account. }
+                  google: { type: boolean, description: False while new accounts are closed. }
                   registration: { type: boolean, description: Whether the service opens new accounts. Closed unless it is configured open. }
                   challengeSiteKey: { type: string, minLength: 1, description: Public key for a Google sign-in challenge when configured. }
   /auth/register:
@@ -138,27 +138,29 @@ paths:
                 language: { type: string, enum: [tr, en], default: en, description: Language of the verification message. }
                 adult: { type: boolean, const: true, description: The visitor states an age of 18 or more. The statement is not stored. }
       responses:
-        '202': { description: "Generic receipt. The pending registration is bound to this browser for thirty minutes. A delivered code is valid for ten minutes. Each browser has a pending registration of its own, and the first one confirmed gets the account." }
+        '202': { description: "The pending registration is bound to this browser for thirty minutes. A delivered code is valid for ten minutes. Each browser has a pending registration of its own, and the first one confirmed gets the account." }
         '400': { description: The body is not valid JSON. }
         '403': { $ref: '#/components/responses/Challenge' }
         '404': { description: New accounts are closed. The service has no registration route. }
+        '409': { $ref: '#/components/responses/AccountAnswer' }
         '413': { description: The request body exceeds 16384 bytes. }
         '415': { description: Send JSON. }
         '422': { description: Invalid registration fields. }
         '429': { $ref: '#/components/responses/Spaced' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '503': { $ref: '#/components/responses/AccountAnswer' }
   /auth/register/resend:
     post:
       operationId: resendEmailVerification
       security: []
       parameters: [{ $ref: '#/components/parameters/Csrf' }]
       responses:
-        '202': { description: "Generic receipt. A new code replaces the earlier one, starts its five tries again and is valid for ten minutes. The thirty minutes of the pending registration do not start again. One address is mailed at most once in 60 seconds and gets four registration messages in ten minutes, new codes included. Requests without a challenge get three of them. After that this request answers 429 until the window ends, and the registration form with a solved challenge brings the fourth. The answer and its cookie are the same whether or not a message is sent." }
+        '202': { description: "A new code replaces the earlier one, starts its five tries again and is valid for ten minutes. The thirty minutes of the pending registration do not start again. One address is mailed at most once in 60 seconds and gets four registration messages in ten minutes, new codes included. Requests without a challenge get three of them. After that this request answers 429 until the window ends, and the registration form with a solved challenge brings the fourth." }
         '401': { description: "No pending registration in this browser, or its thirty minutes have passed. Send the registration again." }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: New accounts are closed. The service has no registration route. }
+        '409': { $ref: '#/components/responses/AccountAnswer' }
         '429': { $ref: '#/components/responses/Spaced' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '503': { $ref: '#/components/responses/AccountAnswer' }
   /auth/verify-email:
     post:
       operationId: verifyEmail
@@ -178,6 +180,7 @@ paths:
         '400': { description: The body is not valid JSON. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/AccountAnswer' }
         '404': { description: New accounts are closed. The service has no registration route. }
         '413': { description: The request body exceeds 16384 bytes. }
         '415': { description: Send JSON. }
@@ -224,14 +227,15 @@ paths:
                 language: { type: string, enum: [tr, en], description: Language of the message. }
                 captcha: { type: string, maxLength: 2048 }
       responses:
-        '202': { description: "Generic receipt for every well-formed address. A code is mailed only to an address that signs in with a password. It is bound to this browser, valid for ten minutes and good for five tries. One address is mailed at most once in 60 seconds and gets four reset messages in ten minutes, counted apart from the messages of a registration. The answer and its cookie are the same for a registered, an unknown and a Google address, and whether or not a message is sent." }
+        '202': { description: "A code is mailed to the address of an account that signs in with a password. It is bound to this browser, valid for ten minutes and good for five tries. One address is mailed at most once in 60 seconds and gets four reset messages in ten minutes, counted apart from the messages of a registration." }
         '400': { description: The body is not valid JSON. }
         '403': { $ref: '#/components/responses/Challenge' }
+        '404': { $ref: '#/components/responses/AccountAnswer' }
         '413': { description: The request body exceeds 16384 bytes. }
         '415': { description: Send JSON. }
         '422': { description: Malformed address or unknown language. }
         '429': { $ref: '#/components/responses/Spaced' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '503': { $ref: '#/components/responses/AccountAnswer' }
   /auth/password/reset:
     post:
       operationId: resetPassword
@@ -364,6 +368,11 @@ paths:
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
                 adult: { type: boolean, description: Register only. The visitor states an age of 18 or more. The statement is not stored. }
+                language:
+                  type: string
+                  enum: [tr, en]
+                  default: en
+                  description: Sign-in only. The login page that a web sign-in with an unregistered identity returns to.
                 registerLanguage:
                   type: string
                   enum: [tr, en]
@@ -383,7 +392,7 @@ paths:
                 captcha: { type: string, maxLength: 2048 }
       responses:
         '302': { description: Continue to Google or return to the matching web form for human verification. }
-        '422': { description: Invalid registration language or missing web gateway or age statement. }
+        '422': { description: Invalid language or missing web gateway or age statement. }
         '403': { $ref: '#/components/responses/Challenge' }
         '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -413,9 +422,9 @@ paths:
         - { in: query, name: code, schema: { type: string } }
         - { in: query, name: error, schema: { type: string } }
       responses:
-        '302': { description: "Return to /api/v1/me or /account#signed-in after sign-in. Web registration returns to the selected login page with #registered and no session. A web factor challenge returns to /account?factor=required before a session is issued." }
+        '302': { description: "Return to /api/v1/me or /account#signed-in after sign-in. A web sign-in with an unregistered identity opens no account and returns to /tr/login#unregistered or /en/login#unregistered. Web registration returns to the selected login page with #registered and no session. A web factor challenge returns to /account?factor=required before a session is issued." }
         '202': { $ref: '#/components/responses/SecondFactor' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '401': { $ref: '#/components/responses/AccountAnswer' }
         '404': { description: Google sign-in is disabled. The callback has no handler and returns an empty body. }
         '503': { $ref: '#/components/responses/Unavailable' }
   /api/v1/preferences/chat-history:
@@ -919,7 +928,7 @@ components:
       headers:
         Retry-After: { required: true, schema: { type: integer, enum: [1, 600] } }
     Spaced:
-      description: This browser asked for a message to the same address less than 60 seconds ago, a limit was reached, or the server is busy. The wait is the rest of the 60 seconds, 600 seconds at a limit and 1 second when busy. It says nothing about an account.
+      description: The address was mailed less than 60 seconds ago, a limit was reached, or the server is busy. The wait is the rest of the 60 seconds, 60 seconds when another browser asked, 600 seconds at a limit and 1 second when busy.
       headers:
         Retry-After: { required: true, schema: { type: integer, minimum: 1, maximum: 600 } }
     Challenge:
@@ -934,7 +943,7 @@ components:
             properties:
               next: { const: authenticator }
     AccountAnswer:
-      description: The code names the reason. Without a code, try again.
+      description: The code names the reason. Sign-in answers account_not_found or password_wrong, a reset account_not_found, a registration username_taken or email_taken. After mail_failed no message left and it can be asked for again at once, but a new code that failed to leave has already replaced the earlier one. Without a code, try again.
       content:
         application/problem+json:
           schema:
@@ -943,7 +952,7 @@ components:
             properties:
               status: { type: integer }
               title: { type: string }
-              code: { type: string, enum: [account_not_found, password_wrong] }
+              code: { type: string, enum: [account_not_found, password_wrong, username_taken, email_taken, mail_failed] }
     Unauthenticated: { description: Sign in again. }
     Forbidden: { description: Missing Premium access or invalid anti-forgery token. }
     Unavailable: { description: Operation unavailable. }

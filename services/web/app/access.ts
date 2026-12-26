@@ -13,7 +13,7 @@ const answers = {
   "/auth/verify-email": [204, "login"], "/auth/password/reset": [204, "login"]
 } as const;
 /** The refusals that the page explains in its own words. Any other one is only a status. */
-const reasons = ["account_not_found", "password_wrong"] as const;
+const reasons = ["account_not_found", "password_wrong", "username_taken", "email_taken", "mail_failed"] as const;
 export type Reason = typeof reasons[number];
 export class Refusal extends AccountError {
   readonly reason?: Reason;
@@ -34,8 +34,8 @@ export function broadcast() {
   }
 }
 
-async function privateFetch(send: typeof fetch, path: string, signal: AbortSignal, init?: RequestInit) {
-  const res = await send(path, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+async function privateFetch(send: typeof fetch, path: string, signal: AbortSignal, init?: RequestInit, patience = 12000) {
+  const res = await send(path, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
     mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error" });
   signal.throwIfAborted();
   if (!res.headers.get("cache-control")?.split(",").some(v => v.trim().toLowerCase() === "no-store"))
@@ -68,9 +68,12 @@ export async function signInOptions(send: typeof fetch, signal: AbortSignal) {
 // Never retry a credential submission or a one-time code implicitly.
 export async function authenticate(send: typeof fetch, action: Operation, signal: AbortSignal, navigate = false) {
   const token = await preflight(send, "/auth/session", signal);
+  const done = Object.hasOwn(answers, action.path) && answers[action.path as keyof typeof answers];
   const res = await privateFetch(send, action.path, signal, { method: "POST",
     headers: { "X-CSRF-Token": token, ...(action.body && { "Content-Type": "application/json" }) },
-    body: action.body && JSON.stringify(action.body) });
+    body: action.body && JSON.stringify(action.body) },
+    // A 202 comes after the mail has left. The server takes up to 18 seconds for that.
+    done && done[0] === 202 ? 20000 : undefined);
   if (!res.ok) {
     const error = res.headers.get("content-type")?.split(";")[0] === "application/problem+json" ? await res.json().catch(() => null) : null;
     signal.throwIfAborted();
@@ -79,7 +82,6 @@ export async function authenticate(send: typeof fetch, action: Operation, signal
       return { next: "captcha", action: error.action as string, siteKey: error.siteKey as string } as const;
     throw new Refusal(res.status, res.headers.get("retry-after"), error?.code);
   }
-  const done = Object.hasOwn(answers, action.path) && answers[action.path as keyof typeof answers];
   if (done && res.status === done[0]) return { next: done[1] };
   if (action.path === "/auth/login" && res.status === 202) {
     const value = await res.json();

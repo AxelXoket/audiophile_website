@@ -162,6 +162,16 @@ test("a refusal carries the reason of the server, and only a known one", async (
     [refuse(code("anything else")), undefined], [refuse(code("password_wrong"), "application/json"), undefined], [refuse("{"), undefined]])
     await assert.rejects(authenticate(send, login, signal), { status: 401, reason });
 });
+test("a request that sends a mail waits longer than any other", async t => {
+  const waits = t.mock.method(AbortSignal, "timeout").mock;
+  const send = async path => path === "/auth/session" ? json({ csrfToken: "before" }) : new Response(null, { status: 503, headers });
+  for (const [path, wait] of [["/auth/register", 20000], ["/auth/register/resend", 20000], ["/auth/password/forgot", 20000],
+    ["/auth/login", 12000], ["/auth/verify-email", 12000], ["/auth/password/reset", 12000]]) {
+    waits.resetCalls();
+    await assert.rejects(authenticate(send, { path, body: {} }, signal), { status: 503 });
+    assert.deepEqual(waits.calls.map(call => call.arguments[0]), [12000, wait], path);
+  }
+});
 test("temporary errors never replay credentials", async () => {
   const calls = [];
   await assert.rejects(authenticate(authFixture(() => json({}, 429), calls), login, signal), { status: 429 });

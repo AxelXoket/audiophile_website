@@ -60,6 +60,21 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
     internal static IResult Told(int status, string code) =>
         Results.Problem(statusCode: status, extensions: new Dictionary<string, object?> { ["code"] = code });
 
+    // Whether a member signs in with the username or the email address of this key.
+    private async Task<bool> Known(byte[] key, CancellationToken ct)
+    {
+        await using var cmd = database.CreateCommand("SELECT EXISTS(SELECT FROM accounts.lookup($1))");
+        cmd.Parameters.AddWithValue(key);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
+    internal Task<bool> Known(string mail, CancellationToken ct) => Known(Index("email", mail), ct);
+
+    // The reason why nobody can register with this username and address any more, or nothing. The address goes first:
+    // whoever has confirmed this registration on another device has an account and only signs in.
+    internal async Task<IResult?> Taken(byte[] name, string mail, CancellationToken ct) =>
+        await Known(mail, ct) ? Told(409, "email_taken") : await Known(name, ct) ? Told(409, "username_taken") : null;
+
     // A reached limit names the whole ten-minute window of accounts.hit, the same for the network and the
     // identifier limit. A busy server asks for a second. A second message to one address names the rest of its
     // minute.
@@ -100,7 +115,7 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         if (count == int.MaxValue) return Results.Problem(statusCode: 503);
         if (count > (mail ? 12 : 60)) return Limited(http);
         // Anyone may give any name or address, so each asking is counted and only asks for a challenge. Spend counts
-        // what goes on. A new code has no challenge and spends one of the four registration messages of its address.
+        // what goes on.
         int identity = login == null || !challenge ? 0 : await Hit((mail ? "mail" : action) + "/seen", login, ct);
         bool suspect = edge ? headers["X-Network-Risk"].ToString() != "clear" :
             headers.ContainsKey("Forwarded") || headers.ContainsKey("Via") ||
@@ -113,8 +128,7 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
             // Requests without a challenge spend three of the four messages at most. The fourth is kept for a
             // request that solved one, so an address cannot be used up without a challenge. A request with no
             // place for an answer waits out the window.
-            if (!mail || await Hit(action + "/open", login!, ct) <= 3)
-                return mail ? await Spend(http, action, login!) : null;
+            if (!mail || await Hit(action + "/open", login!, ct) <= 3) return null;
             if (!challenge) return Limited(http);
         }
 
@@ -146,11 +160,13 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
             !time.TryGetDateTimeOffset(out var issued) ||
             (clock.GetUtcNow() - issued).TotalSeconds is < 0 or >= 300 ||
             await Hit("captcha", token, ct) != 1) return Required();
-        return mail ? await Spend(http, action, login!) : null;
+        return null;
     }
 
-    // One of the twenty password checks of a name, or of the four messages of an address, in a window. A request that
-    // is refused for a missing challenge spends none, so nobody is kept out by requests that solve nothing.
+    // One of the twenty password checks of a name, or of the four messages of an address, in a window. A missing
+    // challenge, a taken name and an unknown address are refused before and spend none, so nobody is kept out by
+    // requests that solve nothing. A request that then comes too early, finds the server busy or fails to leave has
+    // spent one.
     internal async Task<IResult?> Spend(HttpContext http, string action, string name) =>
         await Hit(action + "/spent", name, http.RequestAborted) > (action == "login" ? 20 : 4) ? Limited(http) : null;
 

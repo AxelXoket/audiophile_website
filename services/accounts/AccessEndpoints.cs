@@ -67,7 +67,8 @@ internal static class AccessEndpoints
             {
                 var form = await http.Request.ReadFormAsync(http.RequestAborted);
                 if (form["captcha"].Count > 1 || form["captcha"].ToString().Length > 2048 ||
-                    form["web"].Count > 1 || form["remember"].Count > 1)
+                    form["web"].Count > 1 || form["remember"].Count > 1 ||
+                    form.TryGetValue("language", out var page) && (page.Count != 1 || page[0] is not ("en" or "tr")))
                     return Results.Problem(statusCode: 422);
                 var web = form["web"] == "true" && http.Items.ContainsKey(typeof(WebGateway));
                 string? language = null;
@@ -77,7 +78,7 @@ internal static class AccessEndpoints
                         return Results.Problem(statusCode: 422);
                     language = languages[0];
                 }
-                return await Google(http, access, google, form["remember"] == "true", form["captcha"], web, language);
+                return await Google(http, access, google, form["remember"] == "true", form["captcha"], web, language, page);
             }
             if (!http.Request.HasJsonContentType()) return Results.Problem(statusCode: 415);
             var input = await http.Request.ReadFromJsonAsync<GoogleLogin>(http.RequestAborted);
@@ -99,7 +100,7 @@ internal static class AccessEndpoints
     }
 
     private static async Task<IResult> Google(HttpContext http, AccessSecurity access, bool enabled,
-        bool remember, string? captcha, bool web = false, string? registerLanguage = null)
+        bool remember, string? captcha, bool web = false, string? registerLanguage = null, string? language = null)
     {
         if (!enabled) return Results.Problem(statusCode: 503);
         if (await access.Check(http, "google", captcha) is { } denied)
@@ -114,46 +115,43 @@ internal static class AccessEndpoints
         if (web) properties.Items["web"] = "1";
         properties.Items["started"] = started.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (registerLanguage != null) properties.Items["registerLanguage"] = registerLanguage;
-        else if (remember) properties.Items["remember"] = "1";
+        else
+        {
+            if (remember) properties.Items["remember"] = "1";
+            properties.Items["language"] = language ?? "en";
+        }
         return Results.Challenge(properties, ["Google"]);
     }
 
-    // The existing role can create an identity only through start_session. No credential
-    // leaves this transaction. A pre-existing factor challenge is rolled back as well.
-    internal static async Task<IResult> RegisterGoogle(HttpContext http, byte[] subject, long started, string language)
+    // Opens the account and no session. The visitor signs in next.
+    internal static async Task<IResult> RegisterGoogle(HttpContext http, byte[] subject, string language)
     {
         if (language is not ("tr" or "en"))
             return Results.Problem(statusCode: 401);
-        var ct = http.RequestAborted;
-        var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
-        await using var connection = await data.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
-        var digest = AccountSession.Digest(AccessSecurity.RandomToken());
-        await using var create = new NpgsqlCommand(
-            "SELECT accounts.start_session($1,NULL,$2,false,NULL,$3) WHERE row_security_active('accounts.collection')",
-            connection, transaction);
+        await using var create = http.RequestServices.GetRequiredService<NpgsqlDataSource>().CreateCommand(
+            "SELECT accounts.register_google($1) WHERE row_security_active('accounts.collection')");
         create.Parameters.AddWithValue(subject);
-        create.Parameters.AddWithValue(digest);
-        create.Parameters.AddWithValue(started);
-        var result = await create.ExecuteScalarAsync(ct);
-        if (result is "factor") await transaction.RollbackAsync(ct);
-        else if (result is "signed")
-        {
-            await using var close = new NpgsqlCommand("SELECT accounts.sign_out($1)", connection, transaction);
-            close.Parameters.AddWithValue(digest);
-            if (await close.ExecuteScalarAsync(ct) is not true) return Results.Problem(statusCode: 503);
-            await transaction.CommitAsync(ct);
-        }
-        else return Results.Problem(statusCode: result is "invalid" ? 401 : 503);
+        if (await create.ExecuteScalarAsync(http.RequestAborted) is not true) return Results.Problem(statusCode: 503);
         return Results.Redirect("/" + language + "/login#registered");
     }
 
-    private static void Pending(HttpContext http, string name, string value, int minutes, int seconds = 0) =>
+    private static void Pending(HttpContext http, string name, string value, int seconds) =>
         http.Response.Cookies.Append(name, value, new CookieOptions
         {
             Path = "/", HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict,
-            MaxAge = TimeSpan.FromSeconds(minutes * 60 + seconds)
+            MaxAge = TimeSpan.FromSeconds(seconds)
         });
+
+    private static IResult Unsent => AccessSecurity.Told(503, "mail_failed");
+
+    // Tells the browser what became of its message. Only one that has a code to enter gets a receipt.
+    private static IResult Answer(HttpContext http, string cookie, RegistrationMail.Posted posted)
+    {
+        if (posted.Early) return AccessSecurity.Limited(http, RegistrationMail.Gap);
+        if (posted.Receipt == null) return Unsent;
+        Pending(http, cookie, posted.Receipt, posted.Seconds);
+        return Results.Accepted();
+    }
 
     private static byte[]? Ticket(HttpContext http, string name) =>
         http.Request.Cookies[name] is { Length: 64 } token ? AccountSession.Digest(token) : null;
@@ -194,39 +192,51 @@ internal static class AccessEndpoints
         if (delivery.RegisterWait(http.Request.Cookies[Registration], name, mail) is > 0 and var seconds)
             return AccessSecurity.Limited(http, seconds);
         if (await access.Check(http, "register", input.Captcha, mail) is { } denied) return denied;
-        if (!access.MailEnabled) return Results.Problem(statusCode: 503);
+        if (!access.MailEnabled) return Unsent;
+        if (await access.Taken(access.Index("username", name), mail, ct) is { } taken) return taken;
+        if (await access.Spend(http, "register", mail) is { } spent) return spent;
         var hash = await access.Password(password, null, ct);
         if (hash == null) return AccessSecurity.Limited(http, 1);
-        var receipt = delivery.Enqueue(name, mail, hash, input.Language ?? "en", http.Request.Cookies[Registration]);
-        if (receipt == null) return Results.Problem(statusCode: 503);
-        Pending(http, Registration, receipt, 30);
-        return Results.Accepted();
+        return Answer(http, Registration,
+            await delivery.Register(name, mail, hash, input.Language ?? "en", http.Request.Cookies[Registration]));
     }
 
-    // The answer depends on the cookie and on the counts alone. Whether a row still waits is found out later.
-    private static async Task<IResult> Resend(HttpContext http, AccessSecurity access, RegistrationMail delivery)
+    // Somebody may have confirmed the name or the address in another browser meanwhile. No code can end this
+    // registration then, so its receipt goes and the visitor fills in the form again.
+    private static async Task<IResult?> Ended(HttpContext http, AccessSecurity access, RegistrationMail.Waiting waiting,
+        CancellationToken ct)
+    {
+        var taken = await access.Taken(Convert.FromHexString(waiting.Name), waiting.Mail, ct);
+        if (taken != null) Pending(http, Registration, "", 0);
+        return taken;
+    }
+
+    private static async Task<IResult> Resend(HttpContext http, AccessSecurity access, RegistrationMail delivery,
+        CancellationToken ct)
     {
         if (delivery.Pending(http.Request.Cookies[Registration]) is not { } waiting)
             return Results.Problem(statusCode: 401);
         if (delivery.Wait(waiting.Sent) is > 0 and var seconds) return AccessSecurity.Limited(http, seconds);
         if (await access.Check(http, "register", null, waiting.Mail, challenge: false) is { } denied) return denied;
-        if (!access.MailEnabled || delivery.Renew(waiting) is not { } next) return Results.Problem(statusCode: 503);
-        Pending(http, Registration, next.Receipt, 0, next.Seconds);
-        return Results.Accepted();
+        if (!access.MailEnabled) return Unsent;
+        if (await Ended(http, access, waiting, ct) is { } ended) return ended;
+        if (await access.Spend(http, "register", waiting.Mail) is { } spent) return spent;
+        return Answer(http, Registration, await delivery.Renew(waiting));
     }
 
+    // Nobody is mailed at an address without a password account. A Google account keeps no address.
     private static async Task<IResult> Forgot(Forgotten input, HttpContext http, AccessSecurity access,
-        RegistrationMail delivery)
+        RegistrationMail delivery, CancellationToken ct)
     {
         var mail = input.Email?.Trim().ToLowerInvariant() ?? "";
         if (!ValidMail(mail) || input.Language is not ("tr" or "en")) return Results.Problem(statusCode: 422);
         if (delivery.ResetWait(http.Request.Cookies[Reset], mail) is > 0 and var seconds)
             return AccessSecurity.Limited(http, seconds);
         if (await access.Check(http, "forgot", input.Captcha, mail) is { } denied) return denied;
-        if (!access.MailEnabled || delivery.Forget(mail, input.Language) is not { } receipt)
-            return Results.Problem(statusCode: 503);
-        Pending(http, Reset, receipt, 10);
-        return Results.Accepted();
+        if (!access.MailEnabled) return Unsent;
+        if (!await access.Known(mail, ct)) return AccessSecurity.Told(404, "account_not_found");
+        if (await access.Spend(http, "forgot", mail) is { } spent) return spent;
+        return Answer(http, Reset, await delivery.Forget(mail, input.Language));
     }
 
     // The code is judged before the new password is hashed, so a wrong code costs the service no hash.
@@ -266,11 +276,13 @@ internal static class AccessEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Confirm(Proof input, HttpContext http, RegistrationMail delivery, CancellationToken ct)
+    private static async Task<IResult> Confirm(Proof input, HttpContext http, AccessSecurity access, RegistrationMail delivery,
+        CancellationToken ct)
     {
-        if (input.Code is not { Length: 8 } code ||
-            !await delivery.Confirm(http.Request.Cookies[Registration], code, ct))
-            return Results.Problem(statusCode: 401);
+        var receipt = http.Request.Cookies[Registration];
+        if (input.Code is not { Length: 8 } code || !await delivery.Confirm(receipt, code, ct))
+            return delivery.Pending(receipt) is { } waiting && await Ended(http, access, waiting, ct) is { } ended
+                ? ended : Results.Problem(statusCode: 401);
         Pending(http, Registration, "", 0);
         return Results.NoContent();
     }
@@ -312,7 +324,7 @@ internal static class AccessEndpoints
     // member's, so a password that was replaced meanwhile opens nothing. A sign-in without a password keeps the
     // older form of the function, which refuses a member who has one.
     internal static async Task<IResult> Begin(HttpContext http, byte[]? subject, Guid? member, bool remember, long started,
-        bool web = false, string? hash = null)
+        bool web = false, string? hash = null, string? language = null)
     {
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         var token = AccessSecurity.RandomToken();
@@ -328,9 +340,13 @@ internal static class AccessEndpoints
         if (hash != null) cmd.Parameters.AddWithValue(hash);
         var result = await cmd.ExecuteScalarAsync(http.RequestAborted);
         if (result is "invalid") return Results.Problem(statusCode: 401);
+        // Only a Google identity can be unknown here. Its account is opened by the registration form.
+        if (result is "unknown")
+            return web && language is "tr" or "en" ? Results.Redirect("/" + language + "/login#unregistered")
+                : AccessSecurity.Told(401, "account_not_found");
         if (result is "factor")
         {
-            Pending(http, Challenge, token, 5);
+            Pending(http, Challenge, token, 300);
             if (web) return Results.Redirect("/account?factor=required");
             return Results.Json(new { next = "authenticator" }, statusCode: 202);
         }

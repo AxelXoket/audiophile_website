@@ -314,22 +314,26 @@ const refusal = (status,code) => ({status,headers:quiet,contentType:"application
 const human = {status:403,headers:quiet,contentType:"application/problem+json",body:JSON.stringify({code:"captcha_required",action:"forgot",siteKey:"test"})};
 const secret = {email:forms.register.email,password:forms.register.password,code:"abcd efgh"};
 const said = {
-  tr:{forgot:"Parolamı unuttum",address:"Parolanı sıfırla",fresh:"Yeni parola belirle",mailed:"E-posta kayıtlıysa kod gönderildi.",
+  tr:{forgot:"Parolamı unuttum",address:"Parolanı sıfırla",fresh:"Yeni parola belirle",mailed:"E-postana gelen sekiz karakterli kodu gir.",
     changed:"Parolan değişti. Giriş yap.",again:"Yeni kod gönder",resent:"Yeni kod gönderildi.",google:"Google ile kaydolduysan Google ile giriş yap.",
     wrong:"Kod yanlış ya da süresi dolmuş. Yeni kod iste.",refused:"Bu parola olmaz. Adından ve e-postandan farklı, daha zor bir parola seç.",
     failed:"İşlem tamamlanamadı. Yeniden dene.",length:"Kod sekiz karakter olmalı.",short:"15-256 karakter ve en az iki farklı karakter kullan.",
     differ:"Parolalar eşleşmiyor.",spent:"Deneme hakkın doldu. Yeni kod iste.",change:"Adresi değiştir",back:"Girişe dön",verify:"E-postanı doğrula",enter:"Giriş yap",old:"Formu yeniden gönder.",
     mail:"Geçerli bir e-posta adresi gir.",ten:"10 dakika sonra dene.",soon:"45 saniye sonra dene.",
     show:"Göster: ",secret:"Parola",copy:"Parolayı doğrula",next:"Yeni parola",nextCopy:"Yeni parolayı doğrula",
-    denied:"Giriş bilgilerini kontrol et.",unknown:"Bu e-posta ya da kullanıcı adıyla hesap bulunamadı.",mistyped:"Parola yanlış.",create:"Hesap oluştur",fill:"Bu alanı doldur.",typed:"Yazdığın adres"},
-  en:{forgot:"Forgot password",address:"Reset your password",fresh:"Set a new password",mailed:"If the email is registered, a code was sent.",
+    denied:"Giriş bilgilerini kontrol et.",unknown:"Bu e-posta ya da kullanıcı adıyla hesap bulunamadı.",mistyped:"Parola yanlış.",
+    nobody:"Bu e-postayla hesap bulunamadı.",named:"Bu kullanıcı adı alınmış.",known:"Bu e-postayla bir hesap var. Giriş yap.",unsent:"Kodu gönderemedik. Yeniden dene.",
+    stranger:"Bu Google hesabıyla kayıt yok.",invite:"Hesap oluştur.",create:"Hesap oluştur",fill:"Bu alanı doldur.",typed:"Yazdığın adres"},
+  en:{forgot:"Forgot password",address:"Reset your password",fresh:"Set a new password",mailed:"Enter the eight-character code from your email.",
     changed:"Password changed. Sign in.",again:"Send a new code",resent:"A new code was sent.",google:"If you signed up with Google, sign in with Google.",
     wrong:"The code is wrong or expired. Ask for a new code.",refused:"Not this password. Choose a harder one, unlike your name and email.",
     failed:"Request failed. Try again.",length:"The code has eight characters.",short:"Use 15-256 characters with at least two different characters.",
     differ:"Passwords do not match.",spent:"No tries left. Ask for a new code.",change:"Change address",back:"Back to sign in",verify:"Verify your email",enter:"Sign in",old:"Submit the form again.",
     mail:"Enter a valid email address.",ten:"Retry in 10 minutes.",soon:"Retry in 45 seconds.",
     show:"Show: ",secret:"Password",copy:"Confirm password",next:"New password",nextCopy:"Confirm new password",
-    denied:"Check your sign-in details.",unknown:"No account has this email or username.",mistyped:"Wrong password.",create:"Create account",fill:"Fill in this field.",typed:"Address you entered"}
+    denied:"Check your sign-in details.",unknown:"No account has this email or username.",mistyped:"Wrong password.",
+    nobody:"No account has this email.",named:"This username is taken.",known:"This email has an account. Sign in.",unsent:"We could not send the code. Try again.",
+    stranger:"This Google account is not registered here.",invite:"Create an account.",create:"Create account",fill:"Fill in this field.",typed:"Address you entered"}
 };
 const heading = (page,name) => page.getByRole("heading",{name,exact:true,level:1}).waitFor();
 const focused = page => page.evaluate(() => { const node = document.activeElement;
@@ -462,9 +466,8 @@ for (const lang of ["tr","en"]) {
     await page.keyboard.press("Enter");
     await heading(page,w.fresh);
     await page.getByText(w.mailed,{exact:true}).waitFor();
-    // The step shows the address that was typed, under the line that is the same for every address.
+    // The step shows the address that was typed.
     assert.equal(await page.getByText(w.typed+" · "+secret.email,{exact:true}).count(),1);
-    await page.getByText(w.google,{exact:true}).waitFor();
     assert.equal(await focused(page),"code");
     assert.deepEqual(JSON.parse(sent[0].body),{email:secret.email,language:lang});
     assert.deepEqual(await page.locator("main form input").evaluateAll(fields => fields.map(field => [field.name,field.autocomplete])),
@@ -791,30 +794,76 @@ for (const lang of ["tr","en"]) {
     }
     await ctx.close();
   });
-  check("the screen after the address step is the same for every address, "+lang,async () => {
-    // What the card shows, without the seconds that run on the button and without the address that the reader typed.
-    const card = page => page.locator("main h1").evaluate(node => {
-      const copy = node.parentElement.cloneNode(true);
-      for (const part of copy.querySelectorAll("button span[aria-hidden],[translate=no]")) part.textContent = "";
-      return copy.outerHTML;
-    });
-    const shown = [];
-    for (const [email,reply] of [["listener@example.invalid",202],["nobody@example.invalid",202],["google.member@example.invalid",202],["listener@example.invalid",limit(600)]]) {
-      const {ctx,page} = await flow(lang,"login",{"/auth/password/forgot":reply});
-      await page.getByRole("link",{name:w.forgot,exact:true}).click();
-      await page.locator("input[name=email]").fill(email);
-      await page.locator("button[type=submit]:enabled").click();
-      await (reply === 202 ? heading(page,w.fresh) : page.getByRole("status").filter({hasText:w.ten}).waitFor());
-      shown.push(await card(page));
-      await ctx.close();
-    }
-    assert.ok(shown[0].includes(w.mailed) && shown[0].includes(w.typed));
-    assert.equal(shown[1],shown[0]);
-    assert.equal(shown[2],shown[0]);
-    // The comparison sees a card that says something else.
-    assert.notEqual(shown[3],shown[0]);
+  check("a registration says what is taken and when no code went out, "+lang,async () => {
+    const first = [refusal(409,"username_taken"),refusal(409,"email_taken"),refusal(503,"mail_failed"),202], later = [refusal(503,"mail_failed"),refusal(409,"email_taken")];
+    const {ctx,page,sent} = await flow(lang,"register",{"/auth/verify-email":refusal(409,"username_taken"),"/auth/register":count => first[Math.min(count,first.length)-1],"/auth/register/resend":count => later[count-1]},true);
+    await fill(page,"register");
+    await refuses(page,"register",[["username",w.named],["email",w.known]]);
+    // Nothing was sent, so the form stays as it is and its button is open at once.
+    await page.locator("button[type=submit]:enabled").click();
+    await page.getByRole("status").filter({hasText:w.unsent}).waitFor();
+    assert.equal(await page.locator("input[name=email]").inputValue(),forms.register.email);
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    // A new code that did not go out may be asked for again without a wait.
+    await page.clock.fastForward(61_000);
+    const again = page.getByRole("button",{name:w.again});
+    await again.click();
+    await page.getByRole("status").filter({hasText:w.unsent}).waitFor();
+    assert.equal(await again.isEnabled(),true);
+    await again.click();
+    // The address got an account in the meantime. The code step is over and the form is back.
+    await heading(page,w.create);
+    await page.getByRole("status").filter({hasText:w.known}).waitFor();
+    assert.equal(sent.filter(item => item.path.endsWith("resend")).length,2);
+    // The same when the right code comes too late: the name went to somebody who confirmed first.
+    await fill(page,"register");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    await page.locator("input[name=code]").fill(secret.code);
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.create);
+    await page.getByRole("status").filter({hasText:w.named}).waitFor();
+    await ctx.close();
+  });
+  check("a reset is told at once that no account has the address, "+lang,async () => {
+    const replies = [refusal(404,"account_not_found"),limit(600),refusal(503,"mail_failed"),202,refusal(404,"account_not_found")];
+    const {ctx,page} = await flow(lang,"login",{"/auth/password/forgot":count => replies[count-1]},true);
+    await page.getByRole("link",{name:w.forgot,exact:true}).click();
+    await page.locator("input[name=email]").fill(secret.email);
+    await page.locator("button[type=submit]:enabled").click();
+    await page.getByRole("alert").filter({hasText:w.nobody}).waitFor();
+    await under(page,"email");
+    // An account that came through Google has no password here. The same message says where it signs in.
+    assert.equal(await page.getByRole("alert").innerText(),w.nobody+" "+w.google);
+    await page.locator("button[type=submit]:enabled").click();
+    await page.getByRole("status").filter({hasText:w.ten}).waitFor();
+    await page.locator("button[type=submit]:enabled").click();
+    await page.getByRole("status").filter({hasText:w.unsent}).waitFor();
+    assert.deepEqual([await page.locator("input[name=email]").inputValue(),await page.getByRole("alert").count()],[secret.email,0]);
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.fresh);
+    // The same words when the account went away before the new code. This step has no field for the address.
+    await page.clock.fastForward(61_000);
+    await page.getByRole("button",{name:w.again}).click();
+    await page.getByRole("status").filter({hasText:w.nobody}).waitFor();
+    await ctx.close();
   });
 }
+for (const lang of ["tr","en"]) for (const registration of [undefined,"closed"])
+  check("a Google account that nobody registered is told so in the visitor's language, "+lang+" "+(registration ?? "open"),async () => {
+    const w = said[lang], ctx = await site.context("guest",{registration}), page = await ctx.newPage();
+    await page.goto(address("/"+lang+"/login")); await settled(page);
+    // The form says in which language the answer has to come back.
+    assert.equal(await page.locator("form[action='/auth/google'] input[name=language]").getAttribute("value"),lang);
+    await page.goto(address("/tr")); await page.goto(address("/"+lang+"/login")+"#unregistered"); await settled(page);
+    const line = page.getByRole("status").filter({hasText:w.stranger});
+    await line.waitFor();
+    // The way to an account is named only while there is one.
+    assert.equal(await line.innerText(),registration ? w.stranger : w.stranger+" "+w.invite);
+    assert.ok(!page.url().includes("unregistered"),page.url());
+    await ctx.close();
+  });
 for (const [width,height] of [[1440,900],[390,844]])
   check("the sign-in button stays on the first screen under the forgot link, "+width+"x"+height,async () => {
     const ctx = await site.context("guest",{viewport:{width,height},hasTouch:width < 500});

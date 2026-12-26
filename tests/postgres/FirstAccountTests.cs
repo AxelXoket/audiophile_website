@@ -134,7 +134,7 @@ public sealed partial class CatalogTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASignInBegunBeforeTheServiceClosedOpensNoAccount(bool closes)
+    public async Task ARegistrationBegunBeforeTheServiceClosedOpensNoAccount(bool closes)
     {
         string db = await Published(), connection = fixture.Connection(db, "test_account");
         using var key = RSA.Create(2048);
@@ -144,10 +144,14 @@ public sealed partial class CatalogTests
         await using var admin = await fixture.Connect(db);
         Uri redirect;
         string cookies;
-        await using (var before = new AccountHost(connection, configure: provider.Configure))
+        await using (var before = new AccountHost(connection, configure: provider.Configure,
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2")))
         {
             using var client = await before.Client();
-            using var challenge = await client.GetAsync("/auth/google", Cancel);
+            var csrf = (string)(await client.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
+            using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+                { ["__RequestVerificationToken"] = csrf, ["web"] = "true", ["registerLanguage"] = "tr", ["adult"] = "true" });
+            using var challenge = await client.PostAsync("/auth/google", form, Cancel);
             Assert.Equal(302, (int)challenge.StatusCode);
             redirect = challenge.Headers.Location!;
             cookies = string.Join("; ", challenge.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0]));
@@ -157,9 +161,9 @@ public sealed partial class CatalogTests
         using var returning = await after.Client();
         returning.DefaultRequestHeaders.Add("Cookie", cookies);
         using var answer = await returning.GetAsync(after.Callback(redirect, "newcomer"), Cancel);
-        // The open service is the control: the same return opens the account and signs it in.
+        // The open service is the control: the same return opens the account.
         Assert.Equal(closes ? 401 : 302, (int)answer.StatusCode);
         Assert.Equal(closes ? 0L : 1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
-        Assert.Equal(closes ? 0L : 1L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
     }
 }

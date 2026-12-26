@@ -36,9 +36,10 @@ public sealed partial class CatalogTests
     }
 
     // A browser without a session. A named network stands for a visitor behind the trusted edge.
-    private static async Task<HttpClient> Guest(AccountHost host, string? network = null)
+    private static async Task<HttpClient> Guest(AccountHost host, string? network = null, int patience = 5)
     {
         var client = await host.Client();
+        client.Timeout = TimeSpan.FromSeconds(patience);
         if (network != null)
         {
             client.DefaultRequestHeaders.Add("X-Client-IP", network);
@@ -104,23 +105,6 @@ public sealed partial class CatalogTests
             .Select(header => header.Key + "=" + string.Join("|", header.Value)).Order()) +
         " " + (response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies.Count() : 0);
 
-    // Everything an answer shows besides its words: status, headers, the size and terms of its cookie, and the
-    // size of its body.
-    private static async Task<string> Shape(HttpResponseMessage response, string cookie)
-    {
-        var parts = Assert.Single(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith(cookie + "=")).Split(';', 2);
-        return $"{(int)response.StatusCode} {Fixed(response)} {parts[0].Length}{parts[1]} " +
-            (await response.Content.ReadAsByteArrayAsync(Cancel)).Length;
-    }
-
-    // The queue works after the answer has left. This waits for what it leaves in the database.
-    private static async Task Settled(NpgsqlConnection admin, string sql, object expected)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
-        limit.CancelAfter(TimeSpan.FromSeconds(5));
-        while (!Equals(await Scalar(admin, sql), expected)) await Task.Delay(10, limit.Token);
-    }
-
     // Starts every count again and keeps the minute between two messages of an address.
     private static Task Quiet(NpgsqlConnection admin) =>
         Execute(admin, "UPDATE accounts.throttle SET expires_at=now() WHERE hits>0");
@@ -140,7 +124,7 @@ public sealed partial class CatalogTests
         Scalar(account, $"SELECT accounts.reset_password(sha256('ticket'),sha256('{code}'),{values})");
 
     [Fact]
-    public async Task AResetRequestAnswersAlikeForAnyAddress()
+    public async Task AResetRequestSaysThatAnAddressHasNoAccount()
     {
         await using var stage = await Opened();
         var (db, provider, host, admin) = stage;
@@ -150,77 +134,68 @@ public sealed partial class CatalogTests
         using var google = await host.Client();
         await SignIn(host, google, "961");
         Later(provider);
-        var shapes = new List<string>();
-        var browsers = new List<HttpClient>();
-        // No answer waits for its message: the provider holds every one back until all three have answered.
-        provider.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
+        foreach (var email in new[] { "nobody@example.invalid", "google@example.invalid" })
         {
-            // The registered address goes last. Its message shows that the queue has passed the other two.
-            foreach (var email in new[] { "nobody@example.invalid", "google@example.invalid", Listener })
-            {
-                await Quiet(admin);
-                browsers.Add(await Guest(host));
-                using var answer = await Forgot(browsers[^1], 202, email);
-                shapes.Add(await Shape(answer, "__Host-reset"));
-                await Settled(admin, "SELECT count(*) FROM accounts.reset", (long)browsers.Count);
-            }
-            provider.Hold.SetResult();
-            var code = await provider.ReadCode();
-            Assert.Single(shapes.Distinct());
-            Assert.Contains(" max-age=600;", shapes[0]);
-            // The receipt is kept from scripts and from other sites, and is sent over HTTPS alone.
-            foreach (var term in new[] { "; secure", "; samesite=strict", "; httponly" }) Assert.Contains(term, shapes[0]);
-            Assert.Equal(new[] { Listener, Listener }, provider.Mails.Select(To));
-            Assert.Equal(2L, await Scalar(admin, "SELECT count(*) FROM accounts.reset WHERE member_id IS NULL"));
-            // A wrong code costs every row the same work: one try, with or without a member.
-            foreach (var browser in browsers) await ChangePassword(browser, 401, Wrong(code));
-            Assert.Equal(3L, await Scalar(admin, "SELECT count(*) FROM accounts.reset WHERE attempts=1"));
-            // A minute later the member is mailed again, and still nobody else was.
-            await Quiet(admin);
-            Later(provider);
-            await Forgot(browsers[^1], 202);
-            await provider.ReadCode();
-            Assert.Equal(new[] { Listener, Listener, Listener }, provider.Mails.Select(To));
+            using var guest = await Guest(host);
+            using var answer = await Forgot(guest, 404, email);
+            Assert.Equal("account_not_found", await Said(answer));
+            Assert.False(answer.Headers.Contains("Set-Cookie"));
         }
-        finally
-        {
-            foreach (var browser in browsers) browser.Dispose();
-        }
-        // Even the right code changes nothing on a row without a member.
+        // Nothing is kept for them and nobody was mailed.
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.reset"));
+        Assert.Single(provider.Mails);
+        await Quiet(admin);
+        using var holder = await Guest(host);
+        using var sent = await Forgot(holder, 202);
+        // The receipt is kept from scripts and from other sites, and is sent over HTTPS alone.
+        var terms = Assert.Single(sent.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-reset="));
+        foreach (var term in new[] { "; max-age=600;", "; secure", "; samesite=strict", "; httponly" }) Assert.Contains(term, terms);
+        await provider.ReadCode();
+        Assert.Equal(new[] { Listener, Listener }, provider.Mails.Select(To));
+        // Even the right code changes nothing on a row whose member is gone.
         await using var account = await fixture.Connect(db, "test_account");
         await Plant(admin, member: false);
         Assert.Equal("invalid", await Redeem(account));
         Assert.Equal(1, await Scalar(admin, "SELECT attempts FROM accounts.reset WHERE ticket=sha256('ticket')"));
     }
 
-    [Fact]
-    public async Task ANewCodeRequestAnswersAlikeWithOrWithoutAPendingRegistration()
+    [Theory]
+    [InlineData("second.listener", Listener, "email_taken")]
+    [InlineData("listener", "other@example.invalid", "username_taken")]
+    [InlineData("Listener", Listener, "email_taken")]
+    public async Task APendingRegistrationIsToldWhatSomebodyElseConfirmed(string username, string email, string said)
     {
         await using var stage = await Opened();
         var (_, provider, host, admin) = stage;
         var start = provider.Clock.Now;
         using var none = await Guest(host);
         using (var missing = await Resend(none, 401)) Assert.False(missing.Headers.Contains("Set-Cookie"));
-        using var gone = await Guest(host);
-        await Post(gone, "/auth/register", Other, 202);
-        await provider.ReadCode();
-        await Execute(admin, "DELETE FROM accounts.registration");
-        using var kept = await Guest(host);
-        await Post(kept, "/auth/register", RegistrationBody(), 202);
-        await provider.ReadCode();
-        Later(provider);
-        using var a = await Resend(gone, 202);
-        using var b = await Resend(kept, 202);
-        Assert.Equal(await Shape(a, "__Host-registration"), await Shape(b, "__Host-registration"));
+        using var late = await Guest(host);
+        using var sent = await Post(late, "/auth/register",
+            new { username, email, password = Next, confirmation = Next, adult = true }, 202);
         var code = await provider.ReadCode();
-        Assert.Equal(new[] { "other@example.invalid", Listener, Listener }, provider.Mails.Select(To));
-        await Post(kept, "/auth/verify-email", new { code }, 204);
-        // The receipt ends thirty minutes after the form was sent, whatever was asked since.
-        provider.Clock.Now = start.AddSeconds(1799);
-        using (await Resend(gone, 202)) { }
-        provider.Clock.Now = start.AddSeconds(1800);
-        using (await Resend(gone, 401)) { }
+        Later(provider);
+        using var first = await Guest(host);
+        await Signup(first, provider);
+        // Neither the right code nor a new one helps. Both answers name the reason and take the receipt back.
+        async Task Refused(Task<HttpResponseMessage> asked)
+        {
+            using var refused = await asked;
+            Assert.Equal(said, await Said(refused));
+            Assert.StartsWith("__Host-registration=;", Assert.Single(refused.Headers.GetValues("Set-Cookie")));
+        }
+        await Refused(Post(late, "/auth/verify-email", new { code }, 409));
+        using (await Resend(late, 401)) { }
+        // A copy of the receipt counts for its thirty minutes and no longer.
+        await Quiet(admin);
+        foreach (var (seconds, status) in new[] { (120, 409), (1799, 409), (1800, 401) })
+        {
+            provider.Clock.Now = start.AddSeconds(seconds);
+            using var copy = await Copy(host, Receipt(sent));
+            if (status == 409) await Refused(Resend(copy, 409));
+            else using (await Resend(copy, 401)) { }
+        }
+        Assert.Equal(2, provider.Mails.Count);
     }
 
     [Fact]
@@ -294,7 +269,7 @@ public sealed partial class CatalogTests
         // Sent again inside that minute it brings no message and keeps its code, but takes the newest password.
         var replaced = await Scalar(admin, "SELECT password_hash FROM accounts.registration ORDER BY expires_at DESC LIMIT 1");
         await Post(client, "/auth/register", Renamed(final), 202);
-        await Settled(admin, $"SELECT count(*) FROM accounts.registration WHERE password_hash='{replaced}'", 0L);
+        Assert.Equal(0L, await Scalar(admin, $"SELECT count(*) FROM accounts.registration WHERE password_hash='{replaced}'"));
         Assert.Equal(2L, await Scalar(admin, rows));
         Assert.Equal(3, provider.Mails.Count);
         foreach (var code in new[] { first, second }) await Post(client, "/auth/verify-email", new { code }, 401);
@@ -317,16 +292,19 @@ public sealed partial class CatalogTests
             new { username = "second.listener", email = Listener, password = Next, confirmation = Next, captcha, adult = true };
         await Post(a, "/auth/register", RegistrationBody(), 202);
         var first = await provider.ReadCode();
-        // The second browser asks inside the minute of the address. No message leaves, but its place is kept.
-        await Post(b, "/auth/register", Second(), 202);
-        await Settled(admin, rows, 2L);
+        // The second browser asks inside the minute of the address. It is told to wait and gets no receipt.
+        using (var early = await Post(b, "/auth/register", Second(), 429))
+        {
+            Assert.Equal("60", Wait(early));
+            Assert.False(early.Headers.Contains("Set-Cookie"));
+        }
         Assert.Single(provider.Mails);
-        Assert.Equal(2L, await Scalar(admin, rows +
-            " WHERE expires_at-statement_timestamp() BETWEEN interval '29 minutes' AND interval '30 minutes'"));
-        // A minute later it asks for a code of its own, and another minute later it sends its form again.
-        var second = await NextCode(provider, b);
+        // A minute later it gets a code of its own, and another minute later its next form brings a new one.
         Later(provider);
         await Post(b, "/auth/register", Second("register-second"), 202);
+        var second = await provider.ReadCode();
+        Later(provider);
+        await Post(b, "/auth/register", Second("register-third"), 202);
         var third = await provider.ReadCode();
         // Each code belongs to its browser, and nothing the second browser did touched the code of the first.
         foreach (var code in new[] { first, second, first, second, first }) await Post(b, "/auth/verify-email", new { code }, 401);
@@ -335,7 +313,7 @@ public sealed partial class CatalogTests
         // The first to confirm gets the account, and the row of the other ends with it. The second browser
         // had used up its own tries and none of the first.
         Assert.Equal(0L, await Scalar(admin, rows));
-        await Post(b, "/auth/verify-email", new { code = third }, 401);
+        using (var late = await Post(b, "/auth/verify-email", new { code = third }, 409)) Assert.Equal("email_taken", await Said(late));
         await Enter(b, 401, Next, "second.listener");
         await Enter(a, 204);
     }
@@ -381,7 +359,7 @@ public sealed partial class CatalogTests
         for (int tried = 1; tried <= 5; tried++) await Post(client, "/auth/verify-email", new { code = Wrong(code) }, 401);
         var replaced = await Scalar(admin, "SELECT password_hash FROM accounts.registration");
         await Post(client, "/auth/register", new { username = "Listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
-        await Settled(admin, $"SELECT count(*) FROM accounts.registration WHERE password_hash='{replaced}'", 0L);
+        Assert.Equal(0L, await Scalar(admin, $"SELECT count(*) FROM accounts.registration WHERE password_hash='{replaced}'"));
         // The form brought a new password and nothing else. The code is still the one that used up its tries.
         await Post(client, "/auth/verify-email", new { code }, 401);
         Assert.Equal(5, await Scalar(admin, "SELECT attempts FROM accounts.registration"));
@@ -417,10 +395,10 @@ public sealed partial class CatalogTests
         var (_, provider, host, admin) = stage;
         using var member = await host.Client();
         await Signup(member, provider);
-        // The registration message was the first of this address. A reset in the same minute sends nothing.
+        // The registration message was the first of this address. A reset in the same minute has to wait.
         using var hasty = await Guest(host);
-        await Forgot(hasty, 202);
-        await Settled(admin, "SELECT count(*) FROM accounts.reset", 1L);
+        using (var early = await Forgot(hasty, 429)) Assert.Equal("60", Wait(early));
+        Assert.Single(provider.Mails);
         await Quiet(admin);
         Later(provider);
         using var a = await Guest(host);
@@ -431,11 +409,15 @@ public sealed partial class CatalogTests
         Later(provider, 59);
         using (var early = await Forgot(a, 429)) Assert.Equal("1", Wait(early));
         await Quiet(admin);
-        await Forgot(a, 202, "nobody@example.invalid");
-        // Another browser has no cookie to count from. It is answered alike and the address gets no message.
+        await Forgot(a, 404, "nobody@example.invalid");
+        // Another browser has no cookie to count from and is told to wait as well.
         using var b = await Guest(host);
-        await Forgot(b, 202);
-        await Settled(admin, "SELECT count(*) FROM accounts.reset", 4L);
+        using (var early = await Forgot(b, 429))
+        {
+            Assert.Equal("60", Wait(early));
+            Assert.False(early.Headers.Contains("Set-Cookie"));
+        }
+        Assert.Equal(2, provider.Mails.Count);
         // A minute after the last message the next one leaves.
         await Quiet(admin);
         Later(provider, 1);
@@ -526,13 +508,14 @@ public sealed partial class CatalogTests
         var receipt = Receipt(sent);
         await provider.ReadCode();
         // The receipt carries its own clock, which a copy of it passes again. The address keeps its minute.
-        foreach (var (wait, mails) in new[] { (60, 2), (0, 2) })
+        foreach (var (wait, status) in new[] { (60, 202), (0, 429) })
         {
             Later(provider, wait);
             using var replay = await Copy(host, receipt);
-            using (await Resend(replay, 202)) { }
-            if (wait != 0) await provider.ReadCode();
-            Assert.Equal(mails, provider.Mails.Count);
+            using var answer = await Resend(replay, status);
+            Assert.Equal(status == 429 ? "60" : null, Wait(answer));
+            if (status == 202) await provider.ReadCode();
+            Assert.Equal(2, provider.Mails.Count);
         }
     }
 
@@ -566,16 +549,6 @@ public sealed partial class CatalogTests
         // A fifth message of the registration is refused, as a new code and as the form again.
         await Limited(await Resend(client, 429));
         await Limited(await Post(client, "/auth/register", RegistrationBody("better"), 429));
-        // Resets are counted apart, so the same address still has four of them. An address that nobody
-        // registered reaches the same limit with the same answer.
-        foreach (var address in new[] { Listener, "nobody@example.invalid" })
-            for (int asked = 1; asked <= 5; asked++)
-            {
-                using var stranger = await Guest(host);
-                var answer = await Forgot(stranger, asked <= 4 ? 202 : 429, address, $"forgot-{address[0]}{asked}");
-                if (asked <= 4) answer.Dispose();
-                else await Limited(answer);
-            }
         Assert.Single(answers.Distinct());
         Assert.Equal(4, provider.Mails.Count);
     }
@@ -589,12 +562,13 @@ public sealed partial class CatalogTests
         await Signup(member, provider);
         await Quiet(admin);
         Later(provider);
-        // Each asking comes from a network of its own. Two pass unchallenged. Every further one must answer a
-        // challenge first and spends nothing.
+        // Each asking comes from a network of its own. Two pass unchallenged, the second inside the minute of the
+        // first. Every further one must answer a challenge first and spends nothing.
         for (int asked = 1; asked <= 8; asked++)
         {
             using var stranger = await Guest(host, "203.0.113." + (10 + asked));
-            using var answer = await Forgot(stranger, asked <= 2 ? 202 : 403);
+            using var answer = await Forgot(stranger, asked == 1 ? 202 : asked == 2 ? 429 : 403);
+            Assert.Equal(asked == 2 ? "60" : null, Wait(answer));
         }
         await provider.ReadCode();
         // The member answers the challenge and still gets the two messages that are left.
@@ -616,35 +590,35 @@ public sealed partial class CatalogTests
     {
         await using var stage = await Opened();
         var (_, provider, host, admin) = stage;
+        // Somebody starts a registration with an address before the one who has it opens the account.
+        using var stranger = await Guest(host);
+        using var sent = await Post(stranger, "/auth/register",
+            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
+        await provider.ReadCode();
+        var receipt = Receipt(sent);
+        Later(provider);
         using var member = await host.Client();
         await Signup(member, provider);
         await Quiet(admin);
         Later(provider);
-        // Somebody starts a registration with the member's address and asks for new codes until none is left.
-        // No message leaves for any of them.
-        using var stranger = await Guest(host);
-        using var sent = await Post(stranger, "/auth/register",
-            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
-        var receipt = Receipt(sent);
-        foreach (var (wait, status) in new[] { (60, 202), (0, 202), (0, 429), (60, 429) })
+        // The stranger asks for new codes until none is left. No message leaves for any of them.
+        foreach (int status in new[] { 409, 409, 409, 429 })
         {
-            Later(provider, wait);
             using var replay = await Copy(host, receipt);
             using (await Resend(replay, status)) { }
         }
-        // The member still has all four resets of the address. Every asking for it was counted, whatever it
-        // asked for, so the third one needs a challenge.
+        // The member still has all four resets of the address. Two need no challenge, whatever the registration
+        // spent without one.
         for (int message = 1; message <= 5; message++)
         {
             Later(provider);
             using var holder = await Guest(host);
-            if (message == 2) using (await Forgot(holder, 403)) { }
-            // The first reset needs no challenge, whatever the registration spent without one.
-            using var answer = await Forgot(holder, message <= 4 ? 202 : 429, captcha: message == 1 ? null : "forgot-" + message);
+            if (message == 3) using (await Forgot(holder, 403)) { }
+            using var answer = await Forgot(holder, message <= 4 ? 202 : 429, captcha: message <= 2 ? null : "forgot-" + message);
             if (message <= 4) await provider.ReadCode();
             else Assert.Equal("600", Wait(answer));
         }
-        Assert.Equal(Enumerable.Repeat(Listener, 5), provider.Mails.Select(To));
+        Assert.Equal(Enumerable.Repeat(Listener, 6), provider.Mails.Select(To));
     }
 
     [Fact]
@@ -689,21 +663,22 @@ public sealed partial class CatalogTests
         await using var stage = await Opened(edge: true);
         var (_, provider, host, _) = stage;
         // Somebody registers an address that is not theirs and asks for new codes with copies of one receipt.
-        // The fourth request without a challenge is refused and spends nothing.
+        // One of them comes too early and still spends a message. The fourth request without a challenge is refused
+        // and spends nothing.
         using var stranger = await Guest(host, "203.0.113.1");
         using var sent = await Post(stranger, "/auth/register",
             new { username = "second.listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
         await provider.ReadCode();
         var receipt = Receipt(sent);
-        foreach (var (wait, status) in new[] { (60, 202), (0, 202), (0, 429) })
+        foreach (var (wait, status, told) in new[] { (60, 202, null), (0, 429, "60"), (0, 429, "600") })
         {
             Later(provider, wait);
             using var replay = await Copy(host, receipt);
             replay.DefaultRequestHeaders.Add("X-Client-IP", "203.0.113.1");
             replay.DefaultRequestHeaders.Add("X-Network-Risk", "clear");
             using var answer = await Resend(replay, status);
-            if (wait != 0) await provider.ReadCode();
-            if (status == 429) Assert.Equal("600", Wait(answer));
+            if (status == 202) await provider.ReadCode();
+            Assert.Equal(told, Wait(answer));
         }
         // The one who really has the address is asked for a challenge and gets the fourth message after
         // solving it.
@@ -753,36 +728,100 @@ public sealed partial class CatalogTests
         Assert.Equal(2, provider.Captchas);
     }
 
+    // Waits until this many messages have reached the provider.
+    private static async Task Reached(LocalAccess provider, int messages)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        while (Volatile.Read(ref provider.Held) < messages) await Task.Delay(10, limit.Token);
+    }
+
     [Fact]
-    public async Task AFullQueueRefusesTheNextMessage()
+    public async Task AMessageThatIsHeldUpIsAnsweredAsNotSent()
     {
         await using var stage = await Opened(edge: true);
-        var (_, provider, host, _) = stage;
+        var (_, provider, host, admin) = stage;
+        const string minutes = "SELECT count(*) FROM accounts.throttle WHERE hits=0";
         provider.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guests = new List<HttpClient>();
+        async Task Failed(Task<HttpResponseMessage> asked)
+        {
+            using var answer = await asked.WaitAsync(TimeSpan.FromSeconds(10), Cancel);
+            Assert.Equal("mail_failed", await Said(answer));
+        }
         try
         {
-            // Four registrations keep every worker waiting for the provider. Sixty-four more requests fill the
-            // queue, and the next one is told that the service cannot take it.
-            for (int asked = 0; asked < 69; asked++)
+            async Task<HttpResponseMessage> Ask(int name, int address, int status, string? captcha = null)
             {
-                using var guest = await Guest(host, $"198.51.100.{asked / 2 + 1}");
-                if (asked >= 4)
-                {
-                    using (await Forgot(guest, asked < 68 ? 202 : 503, $"nobody{asked}@example.invalid")) { }
-                    continue;
-                }
-                using (await Post(guest, "/auth/register", new { username = "listener" + asked,
-                    email = $"listener{asked}@example.invalid", password = Pass, confirmation = Pass, adult = true }, 202)) { }
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
-                limit.CancelAfter(TimeSpan.FromSeconds(5));
-                while (Volatile.Read(ref provider.Held) <= asked) await Task.Delay(10, limit.Token);
+                guests.Add(await Guest(host, $"198.51.100.{guests.Count + 1}", patience: 10));
+                return await Post(guests[^1], "/auth/register", new { username = "listener" + name,
+                    email = $"listener{address}@example.invalid", password = Pass, confirmation = Pass, captcha, adult = true }, status);
             }
+            // Four messages wait for the provider and keep every place.
+            var held = new List<Task<HttpResponseMessage>>();
+            for (int asked = 0; asked < 4; asked++)
+            {
+                held.Add(Ask(asked, asked, 503));
+                await Reached(provider, asked + 1);
+            }
+            // The fifth asks for the address of the first in the same second. It gets no place, and the minute that
+            // the first one took stays taken.
+            await Failed(Ask(4, 0, 503));
+            Assert.Equal(4L, await Scalar(admin, minutes));
+            // None of the four outlasts its limit, and nobody waits out a minute for a message that did not leave.
+            foreach (var asked in held) await Failed(asked);
+            Assert.Equal(4, provider.Held);
+            Assert.Equal(0L, await Scalar(admin, minutes));
+            provider.Hold.SetResult();
+            using (await Ask(4, 0, 202, "register-again")) { }
+            await provider.ReadCode();
         }
         finally
         {
-            provider.Hold.SetResult();
+            provider.Hold.TrySetResult();
+            foreach (var guest in guests) guest.Dispose();
         }
-        for (int message = 0; message < 4; message++) await provider.ReadCode();
+    }
+
+    [Fact]
+    public async Task AVisitorWhoLeavesDuringTheSendIsStillMailed()
+    {
+        await using var stage = await Opened();
+        var (_, provider, host, _) = stage;
+        using var client = await Guest(host);
+        provider.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var left = new CancellationTokenSource();
+        var asked = client.PostAsJsonAsync("/auth/register", RegistrationBody(), left.Token);
+        await Reached(provider, 1);
+        await left.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asked);
+        provider.Hold.SetResult();
+        await provider.ReadCode();
+        // The browser has no receipt for that code. Inside the minute it is told to wait, and then it gets a new one.
+        using (var early = await Post(client, "/auth/register", RegistrationBody(), 429)) Assert.Equal("60", Wait(early));
+        Later(provider);
+        await Post(client, "/auth/register", RegistrationBody("register-again"), 202);
+        await Post(client, "/auth/verify-email", new { code = await provider.ReadCode() }, 204);
+    }
+
+    [Fact]
+    public async Task OnlyTheAskingThatFailedGivesItsMinuteBack()
+    {
+        await using var stage = await Opened();
+        await using var account = await fixture.Connect(stage.Db, "test_account");
+        const long at = 4102444800;
+        Task<object?> Ask(long second) => Scalar(account,
+            $"SELECT accounts.reserve_registration(sha256('t'),sha256('u'),sha256('e'),'p',sha256('c'),{second})");
+        Task Failed(string bucket, long second) => Execute(account, $"SELECT accounts.mail_failed(sha256('{bucket}'),{second})");
+        Assert.Equal(true, await Ask(at));
+        foreach (long other in new[] { at - 1, at + 1 }) await Failed("e", other);
+        Assert.Equal(false, await Ask(at + 2));
+        await Failed("e", at);
+        Assert.Equal(true, await Ask(at + 2));
+        // A count is not a time and stays, even with the same end.
+        await Execute(stage.Admin, $"INSERT INTO accounts.throttle VALUES (sha256('n'),3,to_timestamp({at + 60}))");
+        await Failed("n", at);
+        Assert.Equal(3, await Scalar(stage.Admin, "SELECT hits FROM accounts.throttle WHERE bucket=sha256('n')"));
     }
 
     // A database with every migration before the named one, and the script of that one.
@@ -939,7 +978,7 @@ public sealed partial class CatalogTests
         // challenge.
         for (int asked = 1; asked <= 13; asked++)
         {
-            using var answer = await Forgot(client, asked <= 12 ? 202 : 429, $"nobody{asked}@example.invalid", "forgot-" + asked);
+            using var answer = await Forgot(client, asked <= 12 ? 404 : 429, $"nobody{asked}@example.invalid", "forgot-" + asked);
             Assert.Equal(asked <= 12 ? null : "600", Wait(answer));
         }
         Assert.Equal(10, stage.Provider.Captchas);
@@ -951,15 +990,15 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
-    public async Task EveryFunctionOfTheResetMigrationPinsItsSearchPath()
+    public async Task EveryFunctionThatOpensOrRestoresAnAccountPinsItsSearchPath()
     {
         await using var stage = await Opened();
         // A function that runs with the rights of its owner names the temporary schema last, so no temporary
         // object can stand in for a name it uses.
-        Assert.Equal(10L, await Scalar(stage.Admin, """
+        Assert.Equal(13L, await Scalar(stage.Admin, """
             SELECT count(*) FROM pg_proc WHERE pronamespace='accounts'::regnamespace AND prosecdef
             AND proname IN ('hit','mail_gap','registration_gap','reserve_registration','renew_registration','verify_registration',
-                'reserve_reset','reset_password','start_session')
+                'reserve_reset','reset_password','start_session','begin_login','register_google','mail_failed')
             AND replace(array_to_string(proconfig,';'),' ','')='search_path=pg_catalog,pg_temp'
             """));
     }
@@ -1107,9 +1146,9 @@ public sealed partial class CatalogTests
         await provider.ReadCode();
         silent.Clock.Now = provider.Clock.Now.AddSeconds(60);
         using var copy = await Copy(mute, Receipt(sent));
-        using (await Post(copy, "/auth/register", Other, 503)) { }
-        using (await Resend(copy, 503)) { }
-        using (await Forgot(copy, 503)) { }
+        using (var answer = await Post(copy, "/auth/register", Other, 503)) Assert.Equal("mail_failed", await Said(answer));
+        using (var answer = await Resend(copy, 503)) Assert.Equal("mail_failed", await Said(answer));
+        using (var answer = await Forgot(copy, 503)) Assert.Equal("mail_failed", await Said(answer));
         Assert.Single(provider.Mails);
         Assert.Empty(silent.Mails);
     }

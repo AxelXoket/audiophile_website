@@ -112,11 +112,18 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     email: tr ? "Geçerli bir e-posta adresi gir." : "Enter a valid email address.",
     password: tr ? "15-256 karakter ve en az iki farklı karakter kullan." : "Use 15-256 characters with at least two different characters.",
     confirmation: tr ? "Parolalar eşleşmiyor." : "Passwords do not match.",
-    account_not_found: tr ? "Bu e-posta ya da kullanıcı adıyla hesap bulunamadı." : "No account has this email or username.",
-    password_wrong: tr ? "Parola yanlış." : "Wrong password."
+    // An account that came through Google has no name or address here.
+    account_not_found: (step === "login" ? tr ? "Bu e-posta ya da kullanıcı adıyla hesap bulunamadı." : "No account has this email or username." :
+      tr ? "Bu e-postayla hesap bulunamadı." : "No account has this email.") +
+      (google ? tr ? " Google ile kaydolduysan Google ile giriş yap." : " If you signed up with Google, sign in with Google." : ""),
+    password_wrong: tr ? "Parola yanlış." : "Wrong password.",
+    username_taken: tr ? "Bu kullanıcı adı alınmış." : "This username is taken.",
+    email_taken: tr ? "Bu e-postayla bir hesap var. Giriş yap." : "This email has an account. Sign in.",
+    mail_failed: tr ? "Kodu gönderemedik. Yeniden dene." : "We could not send the code. Try again."
   } satisfies Record<Reason, string> & Record<string, string>;
   /** The field that a refusal of the server is about. The other messages carry the name of their field. */
-  const place: Partial<Record<keyof typeof messages, string>> = { account_not_found:"identifier", password_wrong:"password" };
+  const place: Partial<Record<keyof typeof messages, string>> = { account_not_found:step === "login" ? "identifier" : "email",
+    password_wrong:"password", username_taken:"username", email_taken:"email" };
   useEffect(() => {
     if (location.search) rememberStep(check);
     // A mark that is no longer a step has been told above. Another load is then an ordinary visit.
@@ -277,18 +284,18 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       const wait = error instanceof AccountError && error.retryAfter;
       // A refused new code tells when the next one may be asked for. The button stays shut until then.
       if (resent && wait) move(check, { sent:clock.sent, open:Date.now() + wait * 1000 });
-      // The pending registration is over. Its form comes back.
-      const over = resent && status === 401 && step === "email";
+      // The pending registration is over, also when somebody else has its name or address by now. Its form comes back.
+      const over = step === "email" && (resent && status === 401 || !!why && !!place[why]);
       if (over) { rememberStep(); setCheck(undefined); }
       if (status === 422 && step === "forgot") { setInvalid("email"); first.current?.focus(); return; }
-      // The server named the field that is wrong.
+      // The server named the field. A step without that field says it in its own line.
       const field = why && place[why] && sheet.current?.elements.namedItem(place[why]);
       if (field instanceof HTMLInputElement) { setInvalid(why); field.focus(); return; }
       // A limit on new passwords ends with the code itself, so waiting would not help.
       const spent = step === "reset" && !resent && wait && wait >= 600;
       setNotice(spent ? tr ? "Deneme hakkın doldu. Yeni kod iste." : "No tries left. Ask for a new code." :
         status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip yeniden dene." : "Wait before trying again." :
-        over ? gone :
+        why ? messages[why] : over ? gone :
         status === 401 ? credentials ? tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details." :
           mailed ? tr ? "Kod yanlış ya da süresi dolmuş. Yeni kod iste." : "The code is wrong or expired. Ask for a new code." :
           tr ? "Kodu kontrol et veya yeniden başla." : "Check the code or start again." :
@@ -309,15 +316,13 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
   }
   // The message stands with the field it is about.
   const told = (field: string) => invalid && refused === field && <p id="access-error" role="alert">{messages[invalid]}</p>;
+  const enter = tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email.";
   const [title, lead] = {
     login: [tr ? "Giriş yap" : "Sign in"], register:[tr ? "Hesap oluştur" : "Create account"],
-    email: [tr ? "E-postanı doğrula" : "Verify your email",
-      tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email."],
+    email: [tr ? "E-postanı doğrula" : "Verify your email", enter],
     authenticator:[tr ? "İki adımlı doğrulama" : "Two-step verification"],
     forgot: [tr ? "Parolanı sıfırla" : "Reset your password", tr ? "Hesabının e-postasını gir." : "Enter your account's email."],
-    // The same line for every address: it never tells whether an account exists.
-    reset: [tr ? "Yeni parola belirle" : "Set a new password",
-      tr ? "E-posta kayıtlıysa kod gönderildi." : "If the email is registered, a code was sent."]
+    reset: [tr ? "Yeni parola belirle" : "Set a new password", enter]
   }[step];
   const ready = credentials && !legacy && !check && !busy && !loading && !failed &&
     !challenge && !invalid && !notice;
@@ -326,10 +331,12 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
   const form = <div className={ready ? c.auth + " " + m.readyEntry : c.auth}>
     <h1>{title}</h1>
     {lead && <p>{lead}</p>}
-    {/* The typed address, while this page still remembers it. The line is the same for every address. */}
+    {/* The typed address, while this page still remembers it. */}
     {mailed && address.current && <p>{tr ? "Yazdığın adres" : "Address you entered"} · <span translate="no">{address.current}</span></p>}
     {step === "login" && history.state?.registered && <p role="status">{history.state.registered === "mail" ?
       tr ? "E-posta doğrulandı. Giriş yap." : "Email confirmed. Sign in." :
+      history.state.registered === "none" ? (tr ? "Bu Google hesabıyla kayıt yok." : "This Google account is not registered here.") +
+        (open ? tr ? " Hesap oluştur." : " Create an account." : "") :
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
     {step === "login" && shut && <p role="status">{
       tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." : "Sign in with your account. Registration is closed right now."}</p>}
@@ -362,8 +369,8 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
         <input type="hidden" name="__RequestVerificationToken" value={google}/>
         <input type="hidden" name="remember" value={String(!registration && remember)}/>
         <input type="hidden" name="web" value="true"/>
-        {registration && <><input type="hidden" name="registerLanguage" value={page.lang}/>
-          <input type="hidden" name="adult" value={String(adult)}/></>}
+        <input type="hidden" name={registration ? "registerLanguage" : "language"} value={page.lang}/>
+        {registration && <input type="hidden" name="adult" value={String(adult)}/>}
         {challenge?.action === "google" && <input type="hidden" name="captcha" value={captcha}/>}
         <button disabled={busy || (challenge?.action === "google" && !captcha)} className={ready ? c.google + " " + m.entryAction : c.google}>
           {registration ? tr ? "Google ile hesap oluştur" : "Sign up with Google" :
@@ -429,7 +436,6 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       {/* In a reset the human check belongs to the new code, so it stands with that button. */}
       {step === "reset" && widget}
       <Again tr={tr} open={clock.open} shut={busy || (!!challenge && !captcha)} send={again}/>
-      {step === "reset" && <p>{tr ? "Google ile kaydolduysan Google ile giriş yap." : "If you signed up with Google, sign in with Google."}</p>}
     </>}
     {step === "reset" && <><a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>
       {tr ? "Adresi değiştir" : "Change address"}</a>{" "}</>}

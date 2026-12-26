@@ -59,6 +59,7 @@ internal static class AccountDatabase
                 'accounts.verify_registration(bytea,bytea)', 'accounts.renew_registration(bytea,bytea,bigint)',
                 'accounts.reserve_reset(bytea,bytea,bytea,bigint)',
                 'accounts.reset_password(bytea,bytea,text,bytea,bytea)', 'accounts.lookup(bytea)',
+                'accounts.register_google(bytea)', 'accounts.mail_failed(bytea,bigint)',
                 'accounts.enroll(bytea,bytea,bigint,bytea[])', 'accounts.factor_secret(bytea)',
                 'accounts.enter_session(bytea,boolean)', 'accounts.sign_out(bytea)', 'accounts.erase_member(bytea)',
                 'accounts.discuss(bytea,text,text,uuid,uuid,text,text)', 'accounts.discussion_export(bytea,text,text)',

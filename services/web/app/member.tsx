@@ -55,10 +55,12 @@ export default function Member() {
 
   useEffect(() => {
     reading.current = null;
-    if (mode === "login" && location.hash === "#registered") {
+    // Google leads back here after a registration, or when nobody has registered its account.
+    const returned = ["#registered","#unregistered"].indexOf(location.hash);
+    if (mode === "login" && returned >= 0) {
       const destination = googleSelection("consume",location);
       const next = destination ? linkTarget(destination) : workspace(path,"");
-      history.replaceState({ ...history.state, registered:true }, "", entryUrl("login",next));
+      history.replaceState({ ...history.state, registered:returned ? "none" : true }, "", entryUrl("login",next));
     }
     if (mode === "login" && mailConfirmed("consume")) history.replaceState({ ...history.state, registered:"mail" }, "");
     const selection = () => mode ? entryTarget(path,location.hash) : workspace(path,location.hash);

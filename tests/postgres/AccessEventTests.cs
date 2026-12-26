@@ -325,6 +325,7 @@ public sealed partial class CatalogTests
         await using (host)
         {
             using var client = await host.Client();
+            await host.Known("361");
             var callback = await host.GoogleRedirect(client,"361",rejected ? "state" : "");
             await Request(client,HttpMethod.Get,"me",401);
             using var response = await client.GetAsync(callback,Cancel);
@@ -340,6 +341,35 @@ public sealed partial class CatalogTests
                 ("google_callback",401,"denied"),("member",401,"denied"));
         else
             capture.CheckAll(("google",302,"redirect"),("member",401,"denied"),("google_callback",302,"signed_in"));
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutAnAccountHasAnOutcomeOfItsOwn()
+    {
+        using var provider = new LocalAccess();
+        using var capture = new AccessEventTests.Capture();
+        var db = await Published();
+        await using var admin = await fixture.Connect(db);
+        await using (var host = new AccountHost(fixture.Connection(db,"test_account"),configure:provider.Configure))
+        {
+            using var client = await host.Client();
+            await RefreshToken(client);
+            await Forgot(client,404);
+            using var guest = await Guest(host);
+            using var sent = await Post(guest,"/auth/register",new { username = "second.listener", email = Listener, password = Next,
+                confirmation = Next, adult = true },202);
+            var code = await provider.ReadCode();
+            Later(provider);
+            await Quiet(admin);
+            await Signup(client,provider);
+            await Resend(guest,409);
+            using var copy = await Copy(host,Receipt(sent));
+            await Post(copy,"/auth/verify-email",new { code },409);
+            await Post(guest,"/auth/register",RegistrationBody("register-taken"),409);
+        }
+        capture.CheckAll(("password_forgot",404,"refused"),("register",202,"accepted"),("register",202,"accepted"),
+            ("verify_email",204,"verified"),("register_resend",409,"refused"),("verify_email",409,"refused"),
+            ("register",409,"refused"));
     }
 
     private static bool IssuedCookie(HttpResponseMessage response) =>

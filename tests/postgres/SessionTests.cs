@@ -490,11 +490,15 @@ public sealed partial class CatalogTests
         await Denied("42501",()=>Execute(account,"SELECT accounts.complete_factor(NULL,NULL,NULL,NULL)"));
         foreach (var call in new[]{ "login_position()", "start_session(NULL,NULL,NULL,false,NULL,1)", "start_session(NULL,NULL,NULL,false,NULL,1,NULL)",
             "renew_registration(NULL,NULL,1)", "reserve_reset(NULL,NULL,NULL,1)", "reset_password(NULL,NULL,NULL,NULL,NULL)",
-            "finish_session(NULL,NULL,NULL,NULL,NULL)", "active_sessions(NULL,1)", "end_sessions(NULL)" })
+            "finish_session(NULL,NULL,NULL,NULL,NULL)", "active_sessions(NULL,1)", "end_sessions(NULL)",
+            "register_google(NULL)", "mail_failed(NULL,1)" })
             await Denied("42501",()=>Execute(reader,"SELECT accounts."+call));
-        Assert.Equal("signed",await Scalar(account,"""
-            SELECT accounts.start_session(sha256('subject'),NULL,sha256('token'),false,NULL,accounts.login_position())
-            """));
+        const string enter="SELECT accounts.start_session(sha256('subject'),NULL,sha256('token'),false,NULL,accounts.login_position())";
+        Assert.Equal("unknown",await Scalar(account,enter));
+        Assert.Equal(false,await Scalar(account,"SELECT accounts.register_google(NULL)"));
+        // Registering the same identity again changes nothing.
+        for (int asked=0;asked<2;asked++) Assert.Equal(true,await Scalar(account,"SELECT accounts.register_google(sha256('subject'))"));
+        Assert.Equal("signed",await Scalar(account,enter));
         Assert.Equal(DBNull.Value,await Scalar(account,"SELECT accounts.finish_session(NULL,NULL,NULL,NULL,NULL)"));
     }
 

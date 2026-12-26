@@ -265,7 +265,7 @@ public sealed partial class CatalogTests
         using var result = await host.Login(client, "105");
         Assert.Equal(503, (int)result.StatusCode);
         await using var admin = await fixture.Connect(db);
-        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
     }
 
     // Gives every request the address of a visitor that no test can really have.

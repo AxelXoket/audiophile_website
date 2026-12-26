@@ -34,8 +34,6 @@ public sealed partial class CatalogTests
         // A service that opens no new account.
         internal bool Closed;
         internal string IndexKey => Convert.ToBase64String(key);
-        // Counts the messages that the provider turned down.
-        internal readonly SemaphoreSlim Refused = new(0);
         internal readonly TaskCompletionSource Attempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource? Hold;
         // Counts the messages that reached the provider, also the ones it still holds back.
@@ -68,11 +66,7 @@ public sealed partial class CatalogTests
                 Attempt.TrySetResult();
                 Interlocked.Increment(ref Held);
                 if (Hold != null) await Hold.Task.WaitAsync(ct);
-                if (Offline)
-                {
-                    Refused.Release();
-                    return new(HttpStatusCode.ServiceUnavailable);
-                }
+                if (Offline) return new(HttpStatusCode.ServiceUnavailable);
                 var mail = await request.Content!.ReadFromJsonAsync<JsonNode>(ct);
                 // The code is the only word of eight capitals or digits, in either language.
                 string code = System.Text.RegularExpressions.Regex.Match((string)mail!["text"]!, @"\b[0-9A-Z]{8}\b").Value;
@@ -152,31 +146,107 @@ public sealed partial class CatalogTests
         Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
     }
 
-    [Fact]
-    public async Task RegistrationDoesNotWaitForMailOrDiscloseExistingAccounts()
+    [Theory]
+    [InlineData("LISTENER", "other@example.invalid", "username_taken")]
+    [InlineData("other", " Listener@Example.invalid", "email_taken")]
+    [InlineData("listener", "listener@example.invalid", "email_taken")]
+    public async Task ARegistrationSaysWhatAnotherAccountAlreadyHas(string username, string email, string said)
     {
         var db = await Published();
         using var provider = new LocalAccess();
         await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure);
         using var client = await host.Client();
         await Signup(client, provider);
+        Later(provider);
+        using var guest = await Guest(host);
+        using var answer = await Post(guest, "/auth/register", new { username, email, password = Pass, confirmation = Pass, adult = true }, 409);
+        Assert.Equal(said, await Said(answer));
+        Assert.False(answer.Headers.Contains("Set-Cookie"));
+        // Nobody is mailed and nothing is left waiting.
+        Assert.Single(provider.Mails);
         await using var admin = await fixture.Connect(db);
-        await Execute(admin, "UPDATE accounts.throttle SET expires_at=now()");
-        provider.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
-        {
-            var other = new { username = "other", email = "other@example.invalid", password = Pass, confirmation = Pass, adult = true };
-            using var a = await Post(client, "/auth/register", other, 202).WaitAsync(TimeSpan.FromSeconds(3), Cancel);
-            using var b = await Post(client, "/auth/register", RegistrationBody(), 202);
-            Assert.Empty(await a.Content.ReadAsByteArrayAsync(Cancel));
-            Assert.Empty(await b.Content.ReadAsByteArrayAsync(Cancel));
-            Assert.Equal(Receipt(a).Length, Receipt(b).Length);
-            Assert.NotEqual(Receipt(a), Receipt(b));
-        }
-        finally { provider.Hold.TrySetResult(); }
-        var code = await provider.ReadCode();
-        await Post(client, "/auth/verify-email", new { code }, 401);
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.registration"));
         Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+    }
+
+    [Fact]
+    public async Task ANameThatIsTakenCostsTheAddressNoMessage()
+    {
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(await Published(), "test_account"), 1, provider.Configure);
+        using var client = await host.Client();
+        await Signup(client, provider);
+        Later(provider);
+        object Named(string username, int asked) => new { username, email = "other@example.invalid", password = Pass,
+            confirmation = Pass, captcha = "register-" + asked, adult = true };
+        // An address gets four messages in a window. Five tries of a name that is taken leave all of them.
+        for (int asked = 1; asked <= 5; asked++) await Post(client, "/auth/register", Named("listener", asked), 409);
+        await Post(client, "/auth/register", Named("other", 6), 202);
+        await provider.ReadCode();
+    }
+
+    [Theory]
+    [InlineData("listener", "wrong", "password_wrong")]
+    [InlineData("LISTENER@example.invalid", "wrong", "password_wrong")]
+    [InlineData("stranger", Pass, "account_not_found")]
+    [InlineData("stranger@example.invalid", Pass, "account_not_found")]
+    public async Task ASignInSaysWhetherTheAccountOrThePasswordIsWrong(string identifier, string password, string said)
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure);
+        using var client = await host.Client();
+        await Signup(client, provider);
+        using var answer = await Post(client, "/auth/login", new { identifier, password }, 401);
+        Assert.Equal(said, await Said(answer));
+        Assert.False(answer.Headers.Contains("Set-Cookie"));
+        Assert.Single(provider.Mails);
+        // A name without an account counts like any other: sixty attempts of one network and not one more.
+        await using var admin = await fixture.Connect(db);
+        await using (var count = new NpgsqlCommand("UPDATE accounts.throttle SET hits=59 WHERE bucket=$1 AND hits=1", admin))
+        {
+            count.Parameters.AddWithValue(host.Access.Index("login/net", "127.0.0.1"));
+            Assert.Equal(1, await count.ExecuteNonQueryAsync(Cancel));
+        }
+        await Post(client, "/auth/login", new { identifier, password, captcha = "action" }, 401);
+        using var limited = await Post(client, "/auth/login", new { identifier, password, captcha = "action-factor" }, 429);
+        Assert.Equal("600", Wait(limited));
+    }
+
+    [Theory]
+    [InlineData(false, "tr", "")]
+    [InlineData(true, "tr", "/tr/login#unregistered")]
+    [InlineData(true, "en", "/en/login#unregistered")]
+    [InlineData(true, null, "/en/login#unregistered")]
+    public async Task ASignInWithAnUnknownGoogleIdentityOpensNoAccount(bool web, string? language, string page)
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure,
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2"));
+        using var browser = await host.Client();
+        var csrf = (string)(await browser.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
+        FormUrlEncodedContent Form(params string?[] languages) => new(languages.OfType<string>()
+            .Select(value => KeyValuePair.Create("language", value))
+            .Append(new("__RequestVerificationToken", csrf)).Append(new("web", web ? "true" : "false")));
+        foreach (var wrong in new[] { new[] { "de" }, ["tr", "en"] })
+        {
+            using var form = Form(wrong);
+            using var refused = await browser.PostAsync("/auth/google", form, Cancel);
+            Assert.Equal(422, (int)refused.StatusCode);
+        }
+        using (var form = Form(language))
+        using (var answer = await browser.GetAsync(await host.GoogleRedirect(browser, "183", form: form), Cancel))
+        {
+            Assert.Equal(web ? 302 : 401, (int)answer.StatusCode);
+            if (web) Assert.Equal(page, answer.Headers.Location?.OriginalString);
+            else Assert.Equal("account_not_found", await Said(answer));
+            Assert.DoesNotContain(answer.Headers.GetValues("Set-Cookie"), value =>
+                value.StartsWith("__Host-session=") || value.StartsWith("__Host-factor="));
+        }
+        await using var admin = await fixture.Connect(db);
+        foreach (var table in new[] { "member", "session", "challenge" })
+            Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts." + table));
     }
 
     private static string Receipt(HttpResponseMessage response) =>
@@ -417,34 +487,6 @@ public sealed partial class CatalogTests
     }
 
     [Theory]
-    [InlineData("listener", "wrong", "password_wrong")]
-    [InlineData("LISTENER@example.invalid", "wrong", "password_wrong")]
-    [InlineData("stranger", Pass, "account_not_found")]
-    [InlineData("stranger@example.invalid", Pass, "account_not_found")]
-    public async Task ASignInSaysWhetherTheAccountOrThePasswordIsWrong(string identifier, string password, string said)
-    {
-        var db = await Published();
-        using var provider = new LocalAccess();
-        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure);
-        using var client = await host.Client();
-        await Signup(client, provider);
-        using var answer = await Post(client, "/auth/login", new { identifier, password }, 401);
-        Assert.Equal(said, await Said(answer));
-        Assert.False(answer.Headers.Contains("Set-Cookie"));
-        Assert.Single(provider.Mails);
-        // A name without an account counts like any other: sixty attempts of one network and not one more.
-        await using var admin = await fixture.Connect(db);
-        await using (var count = new NpgsqlCommand("UPDATE accounts.throttle SET hits=59 WHERE bucket=$1 AND hits=1", admin))
-        {
-            count.Parameters.AddWithValue(host.Access.Index("login/net", "127.0.0.1"));
-            Assert.Equal(1, await count.ExecuteNonQueryAsync(Cancel));
-        }
-        await Post(client, "/auth/login", new { identifier, password, captcha = "action" }, 401);
-        using var limited = await Post(client, "/auth/login", new { identifier, password, captcha = "action-factor" }, 429);
-        Assert.Equal("600", Wait(limited));
-    }
-
-    [Theory]
     [InlineData("host")]
     [InlineData("action")]
     [InlineData("old")]
@@ -466,26 +508,40 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
-    public async Task ARegistrationWhoseMessageFailedCanStillGetACode()
+    public async Task AMessageThatFailedIsNamedAndCanBeAskedForAtOnce()
     {
         var db = await Published();
         using var provider = new LocalAccess { Offline = true };
         await using var host = new AccountHost(fixture.Connection(db, "test_account"), 3, provider.Configure);
         using var client = await host.Client();
         await RefreshToken(client);
-        await Post(client, "/auth/register", RegistrationBody(), 202);
-        Assert.True(await provider.Refused.WaitAsync(TimeSpan.FromSeconds(5), Cancel));
+        async Task Failed(Task<HttpResponseMessage> asked)
+        {
+            using var answer = await asked;
+            Assert.Equal("mail_failed", await Said(answer));
+            Assert.False(answer.Headers.Contains("Set-Cookie"));
+        }
+        // The clock stands still: a message that did not leave costs no minute, on any of the three routes.
         await using var admin = await fixture.Connect(db);
-        // The pending registration stays, with a code that nobody received and all of its tries.
-        Assert.Equal(0, await Scalar(admin, "SELECT attempts FROM accounts.registration"));
-        // A new code whose message fails as well leaves the registration where it was.
-        Later(provider);
-        using (await Resend(client, 202)) { }
-        Assert.True(await provider.Refused.WaitAsync(TimeSpan.FromSeconds(5), Cancel));
+        await Failed(Post(client, "/auth/register", RegistrationBody(), 503));
         provider.Offline = false;
+        await Post(client, "/auth/register", RegistrationBody(), 202);
+        var first = await provider.ReadCode();
+        await Quiet(admin);
         Later(provider);
+        provider.Offline = true;
+        await Failed(Resend(client, 503));
+        provider.Offline = false;
         using (await Resend(client, 202)) { }
-        await Post(client, "/auth/verify-email", new { code = await provider.ReadCode() }, 204);
+        var second = await provider.ReadCode();
+        await Post(client, "/auth/verify-email", new { code = first }, 401);
+        await Post(client, "/auth/verify-email", new { code = second }, 204);
+        Later(provider);
+        provider.Offline = true;
+        await Failed(Forgot(client, 503));
+        provider.Offline = false;
+        await Forgot(client, 202);
+        await ChangePassword(client, 204, await provider.ReadCode());
         Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
         await using var account = await fixture.Connect(db, "test_account");
         foreach (string statement in new[] { "SELECT * FROM accounts.registration", "SELECT * FROM accounts.challenge",

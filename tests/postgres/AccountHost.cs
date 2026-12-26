@@ -30,6 +30,7 @@ internal sealed class AccountHost : IAsyncDisposable
     internal bool Started => app.Lifetime.ApplicationStarted.IsCancellationRequested;
     internal Task<bool> TryStart() => AccountDatabase.StartAsync(app, Cancel);
     private readonly X509Certificate2 certificate;
+    private readonly string store;
     internal string PublicCertificate => certificate.ExportCertificatePem();
     internal string PublicKeyPin => Convert.ToBase64String(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo()));
     private readonly GoogleTransport google = new();
@@ -56,6 +57,7 @@ internal sealed class AccountHost : IAsyncDisposable
     {
         if (port != 0) origin = new Uri($"https://127.0.0.1:{port}");
         certificate = Certificate();
+        store = connection;
 
         var database = new NpgsqlConnectionStringBuilder(connection)
         {
@@ -84,8 +86,21 @@ internal sealed class AccountHost : IAsyncDisposable
     public SecurityKey VerificationKey => app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
         .Get("Google").Configuration!.SigningKeys.Single();
 
+    /// <summary>Opens the account of a Google identity, as the registration form does. A sign-in opens none.</summary>
+    public async Task Known(string subject)
+    {
+        await using var connection = new NpgsqlConnection(store);
+        await connection.OpenAsync(Cancel);
+        await using var register = new NpgsqlCommand("SELECT accounts.register_google($1)", connection);
+        register.Parameters.AddWithValue(AccountServer.GoogleKey(subject));
+        try { Assert.Equal(true, await register.ExecuteScalarAsync(Cancel)); }
+        // A database from before 071 has no such function. There the sign-in still opens the account.
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedFunction) { }
+    }
+
     public async Task<HttpResponseMessage> Login(HttpClient client, string subject, string fault = "", HttpContent? form = null)
     {
+        if (fault.Length == 0) await Known(subject);
         var callback = await GoogleRedirect(client, subject, fault, form);
         return await client.GetAsync(callback, Cancel);
     }
@@ -107,8 +122,11 @@ internal sealed class AccountHost : IAsyncDisposable
     public Action PrepareBrowserLogin(string subject)
     {
         const string route = "/test-authorization";
-        app.MapGet(route, (Microsoft.AspNetCore.Http.HttpContext context) =>
-            Microsoft.AspNetCore.Http.Results.Redirect(LocalCallback(context.Request.QueryString.Value!, subject, "")));
+        app.MapGet(route, async (Microsoft.AspNetCore.Http.HttpContext context) =>
+        {
+            await Known(subject);
+            return Microsoft.AspNetCore.Http.Results.Redirect(LocalCallback(context.Request.QueryString.Value!, subject, ""));
+        });
         return () => app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
             .Get("Google").Configuration!.AuthorizationEndpoint = new Uri(origin, route).AbsoluteUri;
     }
