@@ -26,6 +26,8 @@ public class WebGatewayTests
     [InlineData("/tr/register?verify=google&verify=google")]
     [InlineData("/en/register?verify=invalid")]
     [InlineData("/tr/login?verify=google")]
+    [InlineData("/en/login?verify=google")]
+    [InlineData("/tr/login?verify=other")]
     [InlineData("/en/login?email=private")]
     [InlineData("/tr/catalog?email=fixture&token=private")]
     [InlineData("/?utm_source=mail")]
@@ -74,7 +76,7 @@ public class WebGatewayTests
         bool entry = scenario.StartsWith('/');
         // A page address keeps only the words the page reads. Anything else answers with the clean address.
         var clean = scenario switch {
-            "/tr/register?verify=google" or "/en/register?verify=google" or "/account?verify=fixture&factor=required" => scenario,
+            "/tr/register?verify=google" or "/en/register?verify=google" or "/tr/login?verify=google" or "/en/login?verify=google" or "/account?verify=fixture&factor=required" => scenario,
             "/account?verify=fixture&utm_source=mail&factor=required" => "/account?verify=fixture&factor=required",
             "/tr/catalog?q=%C3%A7ay+bah%C3%A7e&utm_source=mail" => "/tr/catalog?q=%C3%A7ay%20bah%C3%A7e",
             // Bytes that are no text stay the three characters that were written.

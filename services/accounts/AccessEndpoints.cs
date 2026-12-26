@@ -105,8 +105,8 @@ internal static class AccessEndpoints
         if (!enabled) return Results.Problem(statusCode: 503);
         if (await access.Check(http, "google", captcha) is { } denied)
             return web && denied is IStatusCodeHttpResult { StatusCode: 403 }
-                ? Results.Redirect(registerLanguage == null ? "/account?verify=google" :
-                    "/" + registerLanguage + "/register?verify=google") : denied;
+                ? Results.Redirect((registerLanguage != null ? "/" + registerLanguage + "/register" :
+                    language != null ? "/" + language + "/login" : "/account") + "?verify=google") : denied;
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         await using var marker = data.CreateCommand("SELECT accounts.login_position()");
         if (await marker.ExecuteScalarAsync(http.RequestAborted) is not long started)

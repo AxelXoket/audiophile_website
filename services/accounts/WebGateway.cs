@@ -157,7 +157,7 @@ internal static class WebGateway
                 kind == "json" && key is "lang" or "sourceCurrency" ||
                 compare && key == "id" || detail && key == "sourceCurrency" ||
                 path == "/account" && key is "verify" or "factor" ||
-                path is "/en/register" or "/tr/register" && key == "verify" && request.Query[key] == "google";
+                path is "/en/register" or "/tr/register" or "/en/login" or "/tr/login" && key == "verify" && request.Query[key] == "google";
             if (!lost && (kind == "jpeg" ? !PhotoRequest.Valid(request.QueryString) : !request.Query.Keys.All(Read)))
             {
                 // A shared or campaign link adds words no page reads. The page then opens at its own address, the API still refuses.

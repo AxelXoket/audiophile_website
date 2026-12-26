@@ -249,6 +249,32 @@ public sealed partial class CatalogTests
             Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts." + table));
     }
 
+    [Theory]
+    [InlineData("language", "tr", "/tr/login")]
+    [InlineData("language", "en", "/en/login")]
+    [InlineData("registerLanguage", "tr", "/tr/register")]
+    [InlineData("registerLanguage", "en", "/en/register")]
+    [InlineData("remember", "true", "/account")]
+    public async Task AGoogleFormThatNeedsAChallengeReturnsToItsOwnPage(string field, string value, string page)
+    {
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(await Published(), "test_account"), 1, provider.Configure,
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2"));
+        using var browser = await host.Client();
+        var csrf = (string)(await browser.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
+        async Task<string> Sent(string web)
+        {
+            // An address that names a proxy has to solve a challenge.
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/google") { Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                { ["__RequestVerificationToken"] = csrf, ["web"] = web, ["adult"] = "true", [field] = value }) };
+            request.Headers.Via.ParseAdd("1.1 proxy");
+            using var answer = await browser.SendAsync(request, Cancel);
+            return (int)answer.StatusCode + " " + answer.Headers.Location?.OriginalString;
+        }
+        Assert.Equal("302 " + page + "?verify=google", await Sent("true"));
+        Assert.Equal(field == "registerLanguage" ? "422 " : "403 ", await Sent("false"));
+    }
+
     private static string Receipt(HttpResponseMessage response) =>
         Receipt(response, "__Host-registration");
 
