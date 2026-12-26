@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.27.0
+  version: 1.28.1
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -134,12 +134,26 @@ paths:
                 password: { type: string, format: password, minLength: 15, maxLength: 256 }
                 confirmation: { type: string, format: password, minLength: 15, maxLength: 256, description: Must match the password exactly. }
                 captcha: { type: string, maxLength: 2048 }
+                language: { type: string, enum: [tr, en], default: en, description: Language of the verification message. }
       responses:
-        '202': { description: Generic receipt. A delivered code is bound to this browser for ten minutes. }
+        '202': { description: "Generic receipt. The pending registration is bound to this browser for thirty minutes. A delivered code is valid for ten minutes. Each browser has a pending registration of its own, and the first one confirmed gets the account." }
+        '400': { description: The body is not valid JSON. }
         '403': { $ref: '#/components/responses/Challenge' }
         '413': { description: The request body exceeds 16384 bytes. }
+        '415': { description: Send JSON. }
         '422': { description: Invalid registration fields. }
-        '429': { $ref: '#/components/responses/Waited' }
+        '429': { $ref: '#/components/responses/Spaced' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/register/resend:
+    post:
+      operationId: resendEmailVerification
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      responses:
+        '202': { description: "Generic receipt. A new code replaces the earlier one, starts its five tries again and is valid for ten minutes. The thirty minutes of the pending registration do not start again. One address is mailed at most once in 60 seconds and gets four registration messages in ten minutes, new codes included. Requests without a challenge get three of them. After that this request answers 429 until the window ends, and the registration form with a solved challenge brings the fourth. The answer and its cookie are the same whether or not a message is sent." }
+        '401': { description: "No pending registration in this browser, or its thirty minutes have passed. Send the registration again." }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/Spaced' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/verify-email:
     post:
@@ -157,8 +171,12 @@ paths:
                 code: { type: string, pattern: '^[0-9]{8}$' }
       responses:
         '204': { description: Free account created. Continue to sign in. }
+        '400': { description: The body is not valid JSON. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: The request body exceeds 16384 bytes. }
+        '415': { description: Send JSON. }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /auth/login:
     post:
       operationId: signInLocally
@@ -182,6 +200,57 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Challenge' }
         '422': { description: Missing or oversized credentials. }
+        '429': { $ref: '#/components/responses/Waited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/password/forgot:
+    post:
+      operationId: requestPasswordReset
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, language]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                language: { type: string, enum: [tr, en], description: Language of the message. }
+                captcha: { type: string, maxLength: 2048 }
+      responses:
+        '202': { description: "Generic receipt for every well-formed address. A code is mailed only to an address that signs in with a password. It is bound to this browser, valid for ten minutes and good for five tries. One address is mailed at most once in 60 seconds and gets four reset messages in ten minutes, counted apart from the messages of a registration. The answer and its cookie are the same for a registered, an unknown and a Google address, and whether or not a message is sent." }
+        '400': { description: The body is not valid JSON. }
+        '403': { $ref: '#/components/responses/Challenge' }
+        '413': { description: The request body exceeds 16384 bytes. }
+        '415': { description: Send JSON. }
+        '422': { description: Malformed address or unknown language. }
+        '429': { $ref: '#/components/responses/Spaced' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /auth/password/reset:
+    post:
+      operationId: resetPassword
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, password, confirmation]
+              properties:
+                code: { type: string, maxLength: 64, description: Eight characters from 23456789ABCDEFGHJKLMNPQRSTUVWXYZ. Letter case and white space are ignored. }
+                password: { type: string, format: password, minLength: 15, maxLength: 256 }
+                confirmation: { type: string, format: password, minLength: 15, maxLength: 256, description: Must match the password exactly. }
+      responses:
+        '204': { description: "Password changed. Every session and pending second step of the member is closed, and a sign-in that started earlier cannot finish. Two-step sign-in and its recovery codes are unchanged. No session is issued." }
+        '400': { description: The body is not valid JSON. }
+        '401': { description: "Wrong, used or expired code, or no reset pending in this browser. A wrong code uses one of five tries and is refused before the password is hashed." }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: The request body exceeds 16384 bytes. }
+        '415': { description: Send JSON. }
+        '422': { description: The password breaks a registration rule or differs from its confirmation. After the right code it may also repeat the username or the address. The code stays usable. One code pays for ten password checks. After that the answer is 429 and a new code is needed. }
         '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/factor:
@@ -270,7 +339,7 @@ paths:
         '400': { description: The body is not valid JSON. }
         '409': { description: Already configured or fresh login required. }
         '415': { description: Send JSON. }
-        '422': { description: Wrong code, or a setup value that expired or belongs to another session. The session stays open. Try the code again. If it is refused again, start setup again. }
+        '422': { description: "Wrong code, or a setup value that expired or belongs to another session. The session stays open. Try the code again. If it is refused again, start setup again." }
         '429': { description: Five tries were used in this session. A new setup value does not start a new count. Sign out and sign in again. No wait is named. }
   /auth/google:
     post:
@@ -431,7 +500,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AccountExport' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { description: The session is older than five minutes or the CSRF token is stale. The session stays open. Sign out, sign in again and use the new CSRF token. }
+        '403': { description: "The session is older than five minutes or the CSRF token is stale. The session stays open. Sign out, sign in again and use the new CSRF token." }
         '409': { description: The cursor is no longer available. Restart this section. }
         '415': { description: Use application/json. }
         '422': { description: Check the section and cursor. }
@@ -598,7 +667,7 @@ paths:
           description: Only a private application/problem+json response with status 503 and type /problems/reservation-declined confirms a refusal. Otherwise retry with the same request and key.
         '409': { description: Key conflict or changed price or default provider. Confirm again. }
         '415': { description: Send JSON. }
-        '422': { description: Invalid key, unknown variant or invalid request. }
+        '422': { description: "Invalid key, unknown variant or invalid request." }
         '429':
           description: Daily budget, monthly budget or concurrency limit reached.
           headers:
@@ -641,7 +710,7 @@ paths:
           description: Only a private application/problem+json response with status 503 and type /problems/reservation-declined confirms a refusal. Otherwise retry with the same request and key.
         '409': { description: Key conflict or changed ceiling or route. Confirm the current offer. }
         '415': { description: Send JSON. }
-        '422': { description: Invalid key, unknown variant or invalid request. }
+        '422': { description: "Invalid key, unknown variant or invalid request." }
         '429':
           description: Daily budget, monthly budget or concurrency limit reached.
           headers:
@@ -670,9 +739,9 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Unknown research job. }
-        '409': { description: Request key conflict, incomplete job, changed ceiling, retired provider or changed default. Start a new request to change providers. }
+        '409': { description: "Request key conflict, incomplete job, changed ceiling, retired provider or changed default. Start a new request to change providers." }
         '415': { description: Send JSON. }
-        '422': { description: Invalid key, unknown variant or invalid request. }
+        '422': { description: "Invalid key, unknown variant or invalid request." }
         '429':
           description: Daily budget, monthly budget or concurrency limit reached.
           headers:
@@ -725,7 +794,7 @@ paths:
             text/event-stream:
               schema: { type: string }
         '204': { description: Terminal event already delivered. }
-        '410': { description: Invalid, missing or future event cursor. Read the current snapshot. }
+        '410': { description: "Invalid, missing or future event cursor. Read the current snapshot." }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -842,6 +911,10 @@ components:
       description: A sign-in limit was reached, or the server is busy. The wait is 600 seconds for either limit and for any identifier, and 1 second when busy. It says nothing about an account.
       headers:
         Retry-After: { required: true, schema: { type: integer, enum: [1, 600] } }
+    Spaced:
+      description: This browser asked for a message to the same address less than 60 seconds ago, a limit was reached, or the server is busy. The wait is the rest of the 60 seconds, 600 seconds at a limit and 1 second when busy. It says nothing about an account.
+      headers:
+        Retry-After: { required: true, schema: { type: integer, minimum: 1, maximum: 600 } }
     Challenge:
       description: Invalid CSRF or a required managed CAPTCHA. Use the siteKey and action when code is captcha_required.
     SecondFactor:

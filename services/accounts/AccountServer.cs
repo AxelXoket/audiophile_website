@@ -16,6 +16,7 @@ public static class AccountServer
     private const string Google = "Google";
     private const string Issuer = "https://accounts.google.com";
     private const string Callback = "/auth/google/callback";
+    internal const int BodyLimit = 16384;
 
     public static void Configure(WebApplicationBuilder builder, Uri origin, string connection,
         string? clientId, string? clientSecret, AccessOptions? access = null)
@@ -28,7 +29,7 @@ public static class AccountServer
         builder.WebHost.ConfigureKestrel(k =>
         {
             k.AddServerHeader = false;
-            k.Limits.MaxRequestBodySize = 16384;
+            k.Limits.MaxRequestBodySize = BodyLimit;
         });
         var services = builder.Services;
         services.AddSingleton(origin);

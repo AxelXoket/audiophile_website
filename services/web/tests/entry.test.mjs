@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lapsedCheckpoint, registrationError, restoreCheckpoint } from "../app/access.ts";
-import { entryTarget, entryUrl, homeMarket, mailConfirmed, pageTitle, rememberGoogle, sections, workspace } from "../app/journey.ts";
+import { codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, stepMinutes } from "../app/access.ts";
+import { carriedStep, entryTarget, entryUrl, homeMarket, mailConfirmed, pageTitle, rememberGoogle, sections, workspace } from "../app/journey.ts";
 
 const record = { username: "studio_1", email: "new@example.invalid" };
 const check = (password, overrides = {}) =>
@@ -29,8 +29,9 @@ test("Check username and email before the password fields", () => {
 });
 test("Resume only an unexpired verification step", () => {
   const time = 1_800_000_000_000;
-  for (const step of ["email","google-check","google-factor","factor"]) {
-    const end = time + (step === "email" ? 600000 : 300000);
+  assert.deepEqual(Object.keys(stepMinutes).sort(),["email","factor","forgot","google-check","google-factor","reset"]);
+  for (const step of Object.keys(stepMinutes)) {
+    const end = time + stepMinutes[step] * 60_000;
     assert.equal(restoreCheckpoint({ step,time },end-1),step);
     assert.equal(restoreCheckpoint({ step,time },end),undefined);
     assert.equal(restoreCheckpoint({ step,time },time-1),undefined);
@@ -40,6 +41,11 @@ test("Resume only an unexpired verification step", () => {
     assert.equal(lapsedCheckpoint({ step,time },end+86_400_000),step);
     assert.equal(lapsedCheckpoint({ step,time },time-1),undefined);
   }
+  // A reset counts from its last code. A registration keeps its beginning.
+  const sent = time + 60_000, life = stepMinutes.reset * 60_000;
+  assert.equal(restoreCheckpoint({ step:"reset",time,sent },sent+life-1),"reset");
+  assert.equal(restoreCheckpoint({ step:"reset",time,sent },sent+life),undefined);
+  assert.equal(restoreCheckpoint({ step:"email",time,sent },time+stepMinutes.email*60_000),undefined);
   for (const invalid of [null, {}, {step:"login",time}, {step:"email",time:NaN}]) {
     assert.equal(restoreCheckpoint(invalid,time),undefined);
     assert.equal(lapsedCheckpoint(invalid,time+86_400_000),undefined);
@@ -74,6 +80,41 @@ test("every address has its own tab title", () => {
     assert.equal(pageTitle(path),"Page not found"+dot+site,path);
 });
 
+test("A new password is judged by the registration rules", () => {
+  const pass = "correct phrase 12";
+  assert.equal(passwordError(pass,pass),null);
+  assert.equal(passwordError("x" + "🎧".repeat(13),"x" + "🎧".repeat(13)),"password");
+  assert.equal(passwordError(pass,pass + " "),"confirmation");
+  assert.equal(check(pass),passwordError(pass,pass));
+});
+test("A kept step tells when its code left and when another may be asked for", () => {
+  const time = 1_800_000_000_000, now = time + 90_000;
+  assert.deepEqual(codeClock({ step:"email",time },now),{ sent:time,open:time + codeGap });
+  assert.deepEqual(codeClock({ step:"email",time,sent:time + 70_000,open:now + 45_000 },now),{ sent:time + 70_000,open:now + 45_000 });
+  // The latest moment each time may name is still believed.
+  assert.deepEqual(codeClock({ time,sent:now,open:now + codeLife },now),{ sent:now,open:now + codeLife });
+  // A time from the future or of another kind is not. A wait never outlasts the longest one.
+  assert.deepEqual(codeClock({ time,sent:now + 1,open:"soon" },now),{ sent:time,open:time + codeGap });
+  assert.deepEqual(codeClock({ time,sent:time,open:now + codeLife + 1 },now),{ sent:time,open:time + codeGap });
+  assert.deepEqual(codeClock(null,now),{ sent:now,open:now + codeGap });
+});
+test("a step goes to the other language once, and never without storage", () => {
+  let stored = null;
+  const tab = { getItem:()=>stored, setItem:(_,value)=>{stored=value;}, removeItem:()=>{stored=null;} };
+  const step = { step:"email",time:1,sent:2,open:3 };
+  assert.equal(carriedStep("consume",undefined,tab),undefined);
+  assert.equal(carriedStep("save",step,tab),step);
+  assert.deepEqual(carriedStep("consume",undefined,tab),step);
+  assert.equal(stored,null);
+  assert.equal(carriedStep("consume",undefined,tab),undefined);
+  // What this page did not write is taken away unread.
+  stored = "{";
+  assert.equal(carriedStep("consume",undefined,tab),undefined);
+  assert.equal(stored,null);
+  const closed = { getItem() { throw new Error("closed"); }, setItem() { throw new Error("closed"); }, removeItem() { throw new Error("closed"); } };
+  assert.equal(carriedStep("save",step,closed),undefined);
+  assert.equal(carriedStep("consume",undefined,closed),undefined);
+});
 test("a confirmed e-mail address is told once, and never without storage", () => {
   let stored = null;
   const tab = { getItem:()=>stored, setItem:(_,value)=>{stored=value;}, removeItem:()=>{stored=null;} };

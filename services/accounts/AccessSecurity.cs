@@ -52,21 +52,23 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
 
     // A reached limit names the whole ten-minute window of accounts.hit. The wait is the same for the network
     // and the identifier limit and for any identifier, so it tells nothing about an account. A busy server
-    // asks for a second.
-    internal static IResult Limited(HttpContext http, bool busy = false)
+    // asks for a second. A second message to one address names the rest of its minute.
+    internal static IResult Limited(HttpContext http, int seconds = 600)
     {
-        http.Response.Headers.RetryAfter = busy ? "1" : "600";
+        http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
         return Results.Problem(statusCode: 429);
     }
 
-    private async Task<int> Hit(string kind, string value, CancellationToken ct)
+    internal async Task<int> Hit(string kind, string value, CancellationToken ct)
     {
         await using var cmd = database.CreateCommand("SELECT accounts.hit($1)");
         cmd.Parameters.AddWithValue(Index(kind, value));
         return await cmd.ExecuteScalarAsync(ct) is int n ? n : int.MaxValue;
     }
 
-    internal async Task<IResult?> Check(HttpContext http, string action, string? token, string? login = null)
+    // A request without a place for a challenge answer passes `challenge: false` and is held by the counts alone.
+    internal async Task<IResult?> Check(HttpContext http, string action, string? token, string? login = null,
+        bool challenge = true)
     {
         var ct = http.RequestAborted;
         var peer = http.Connection.RemoteIpAddress;
@@ -80,17 +82,32 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         var ip = peer.ToString();
         var network = peer.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
             ? Convert.ToHexString(peer.GetAddressBytes().AsSpan(0, 8)) : ip;
+        // The messages to one address count on two sides: a registration with its new codes, and resets. A
+        // registered address gets no registration message and any other address no reset message, so only an
+        // address that is confirmed inside the window gets both, and neither side can use up the other.
+        bool mail = action is "register" or "forgot";
         int count = await Hit(action + "/net", network, ct);
         if (count == int.MaxValue) return Results.Problem(statusCode: 503);
-        if (count > (action == "register" ? 12 : 60)) return Limited(http);
-        int identity = login == null ? 0 : await Hit(action + "/login", login, ct);
-        if (identity > (action == "register" ? 4 : 20)) return Limited(http);
+        if (count > (mail ? 12 : 60)) return Limited(http);
+        // Anyone may ask for a message to any address. Each asking is counted, and a request that is refused
+        // for a missing challenge spends none of the four messages. A new code has no challenge and spends one
+        // of the four registration messages of its address.
+        int identity = login == null || !challenge ? 0 : await Hit(mail ? "mail/seen" : action + "/login", login, ct);
+        if (!mail && identity > 20) return Limited(http);
+        async Task<IResult?> Spend() => mail && await Hit(action + "/mail", login!, ct) > 4 ? Limited(http) : null;
         bool suspect = edge ? headers["X-Network-Risk"].ToString() != "clear" :
             headers.ContainsKey("Forwarded") || headers.ContainsKey("Via") ||
             headers.ContainsKey("X-Forwarded-For") || headers.ContainsKey("X-Network-Risk") ||
             (options.RiskNetworks is not { Length: > 0 } && !IPAddress.IsLoopback(peer));
-        if (!suspect && options.RiskNetworks?.Any(r => r.Contains(peer)) != true &&
-            count <= (action == "register" ? 2 : 5) && identity <= 3) return null;
+        if (!challenge || (!suspect && options.RiskNetworks?.Any(r => r.Contains(peer)) != true &&
+            count <= (mail ? 2 : 5) && identity <= (mail ? 2 : 3)))
+        {
+            // Requests without a challenge spend three of the four messages at most. The fourth is kept for a
+            // request that solved one, so an address cannot be used up without a challenge. A request with no
+            // place for an answer waits out the window.
+            if (!mail || await Hit(action + "/open", login!, ct) <= 3) return await Spend();
+            if (!challenge) return Limited(http);
+        }
 
         if (string.IsNullOrWhiteSpace(options.SiteKey) || string.IsNullOrWhiteSpace(options.ChallengeKey))
             return Results.Problem(statusCode: 503);
@@ -116,19 +133,33 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
             !time.TryGetDateTimeOffset(out var issued) ||
             (clock.GetUtcNow() - issued).TotalSeconds is < 0 or >= 300 ||
             await Hit("captcha", token, ct) != 1) return Required();
-        return null;
+        return await Spend();
     }
 
-    internal async Task<bool> Send(string address, string code, CancellationToken ct)
+    // Both messages in both languages. English answers every language but Turkish.
+    internal static (string Subject, string Text) Message(string code, string language, bool reset) =>
+        (reset, language) switch
+        {
+            (false, "tr") => ("E-postanı doğrula",
+                $"Doğrulama kodun {code}. 10 dakika geçerli. Bu kodu kimseyle paylaşma."),
+            (false, _) => ("Verify your email",
+                $"Your verification code is {code}. It expires in 10 minutes. Do not share this code."),
+            (true, "tr") => ("Parolanı sıfırla", $"Parola sıfırlama kodun {code}. 10 dakika geçerli. " +
+                "Bunu sen istemediysen bu iletiyi yok say. Bu kodu kimseyle paylaşma."),
+            (true, _) => ("Reset your password", $"Your password reset code is {code}. It expires in 10 minutes. " +
+                "If you did not ask for it, ignore this message. Do not share this code.")
+        };
+
+    internal async Task<bool> Send(string address, string code, string language, bool reset, CancellationToken ct)
     {
+        var (subject, text) = Message(code, language, reset);
         if (string.IsNullOrWhiteSpace(options.MailKey) || string.IsNullOrWhiteSpace(options.Sender)) return false;
         using var client = clients.CreateClient("access");
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.MailKey);
         request.Content = JsonContent.Create(new
         {
-            from = options.Sender, to = new[] { address }, subject = "Verify your email",
-            text = $"Your verification code is {code}. It expires in 10 minutes. Do not share this code."
+            from = options.Sender, to = new[] { address }, subject, text
         });
         using var response = await client.SendAsync(request, ct);
         return response.IsSuccessStatusCode;

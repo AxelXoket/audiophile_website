@@ -139,6 +139,9 @@ public sealed class HttpMetricTests
     [InlineData("factor",403,"factor")]
     [InlineData("signup",403,"register")]
     [InlineData("verify",403,"verify_email")]
+    [InlineData("resend",403,"register_resend")]
+    [InlineData("forgot",403,"password_forgot")]
+    [InlineData("renew",403,"password_reset")]
     [InlineData("provider",503,"google")]
     [InlineData("setup",401,"setup")]
     [InlineData("confirm",401,"confirm")]
@@ -169,6 +172,9 @@ public sealed class HttpMetricTests
                 "factor" => client.PostAsJsonAsync("/auth/factor",new {},Cancel),
                 "signup" => client.PostAsJsonAsync("/auth/register",new {},Cancel),
                 "verify" => client.PostAsJsonAsync("/auth/verify-email",new {},Cancel),
+                "resend" => client.PostAsync("/auth/register/resend",null,Cancel),
+                "forgot" => client.PostAsJsonAsync("/auth/password/forgot",new {},Cancel),
+                "renew" => client.PostAsJsonAsync("/auth/password/reset",new {},Cancel),
                 _ => client.PostAsJsonAsync("/auth/login?key="+scenario,new {identifier=scenario,password=scenario},Cancel)
             });
             Assert.Equal(status,(int)response.StatusCode);

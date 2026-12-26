@@ -13,7 +13,7 @@
   src: url("./assets/plex.ttf") format("truetype");
 }
 .site {
-  font: normal 14px/1.48 "IBM Plex Sans", system-ui, sans-serif;
+  font: normal 14px/1.55 "IBM Plex Sans", system-ui, sans-serif;
   --display:"Space Grotesk", sans-serif;
   font-synthesis: none;
   color-scheme:light;
@@ -21,21 +21,26 @@
   --ground:#fff;
   --image:#f1f0ee;
   --art-surface:#f1f0ef;
-  --art-ink:#716457;
+  --art-ink:#58616f;
   --ink:#191a1c;
   --sub:#606164;
   --line:#dededb;
   --soft:#eeeae4;
-  --brass:#82542d;
-  --wave:#ab7240;
-  --wave-hi:#236786;
+  --signal:#3d616e;
+  --wave:#a88f5f;
+  --wave-hi:#4d93a9;
   --motion:cubic-bezier(.22,.65,.32,1);
-  --focus:#196387;
+  --focus:#2e7288;
   --shade:#21170c12;
   --content:min(89.6%,1536px);
   --veil:#17161547;
   --hover:#f1efeb;
   --on:#fff;
+  --danger:#a12c32;
+  --edge:color-mix(in srgb,var(--sub) 85%,var(--ground));
+  --corner:8px;
+  --field:48px;
+  --small:34px;
 }
 :global(html[data-theme=dark]) .site {
   color-scheme:dark;
@@ -44,18 +49,19 @@
   --ink:#fafafa;
   --image:#d5d4d3;
   --art-surface:#29292e;
-  --art-ink:#d2c7b9;
+  --art-ink:#b9c1cd;
   --sub:#b8b8bf;
   --line:#36363b;
   --soft:#242429;
-  --brass:#edc5a0;
-  --focus:#90d3fa;
-  --wave-hi:#b5edff;
-  --wave:#ecb784;
+  --signal:#c6e2ec;
+  --focus:#a6dcee;
+  --wave-hi:#c8eef9;
+  --wave:#ecdcb8;
   --shade:#0003;
   --veil:#03030a99;
   --hover:#28282e;
   --on:#121214;
+  --danger:#ffaca5;
 }
 
 .wrap{width:var(--content);margin-inline:auto}
@@ -64,13 +70,13 @@
 .logo{justify-self:start;gap:12px;font-family:var(--display);font-size:clamp(18px,1.5vw,25px);font-weight:550;letter-spacing:-.056em;white-space:nowrap}
 .logo svg{width:38px}
 .actions,.group,.bar,.view,.meta,.search,.sort,.pager,.chips,.dock,.picks>div,.controls,.footer{display:flex;align-items:center}
-.group [aria-current],.group a:hover{color:var(--ink)}
+.group [aria-current]{color:var(--ink)}
 .group :is(a,span)::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:currentColor;transform:scaleX(0);transition:transform .28s var(--motion)}
 .group [aria-current]::after{transform:scaleX(1)}
 .group [aria-current]{font-weight:570}
-.group a:hover::after{transform:scaleX(.5)}
+@media(hover:hover){.group a:hover{color:var(--ink)}.group a:hover::after{transform:scaleX(.5)}}
 .actions{justify-self:end;gap:10px}
-.actions button{min-width:44px}
+.actions button{width:var(--small);min-height:var(--small);margin:calc((44px - var(--small))/2);--reach:calc((var(--small) - 46px)/2)}
 .actions button.theme:disabled{opacity:1}
 html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme svg:first-child{display:none}
 .nav{display:flex;gap:clamp(0px,.6vw,10px);min-width:0}
@@ -83,7 +89,7 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 /* The mark covers its link, so one offset and one width carry it to any other item. It stays below the label and the focus outline. */
 .mark{position:absolute;z-index:-1;inset:0 auto 0 0;width:100%;pointer-events:none;view-transition-name:nav-mark;transition:translate .34s var(--motion),width .34s var(--motion);--edge:12px}
 /* The wordmark wave. Whole pixels keep the bars crisp, and the last period ends on a bar. */
-.mark::before{content:"";position:absolute;inset:auto auto var(--drop) var(--edge);width:calc(round(down,100% - 2*var(--edge),5px) + 2px);height:13px;background:repeating-linear-gradient(90deg,var(--brass) 0 2px,#0000 2px 5px);clip-path:polygon(0 100%,0 86%,12% 62%,24% 22%,36% 0,48% 40%,60% 64%,74% 30%,88% 66%,100% 86%,100% 100%)}
+.mark::before{content:"";position:absolute;inset:auto auto var(--drop) var(--edge);width:calc(round(down,100% - 2*var(--edge),5px) + 2px);height:13px;background:repeating-linear-gradient(90deg,var(--signal) 0 2px,#0000 2px 5px);clip-path:polygon(0 100%,0 86%,12% 62%,24% 22%,36% 0,48% 40%,60% 64%,74% 30%,88% 66%,100% 86%,100% 100%)}
 .head[data-leaving] .mark::before{animation:tick .5s ease-in-out infinite alternate}
 @keyframes tick{to{clip-path:polygon(0 100%,0 80%,12% 30%,24% 58%,36% 44%,48% 6%,60% 30%,74% 0,88% 40%,100% 80%,100% 100%)}}
 .nav a:not([aria-current])::after{content:"";position:absolute;inset:auto 12px var(--drop);height:1px;background:var(--sub);transform:scaleX(0);transition:transform .28s var(--motion)}
@@ -98,20 +104,13 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .banner>.wrap{display:flex;align-items:center;min-height:clamp(232px,17.4vw,306px);padding-block:36px}
 .intro {color:#1c1c1e}
 .intro h1{font-size:clamp(54px,4.55vw,82px);font-weight:440;letter-spacing:-.063em}
-.search{width:clamp(328px,28vw,498px);height:48px;gap:13px;border-bottom:1px solid #817d77;margin-top:17px}
-.search input{flex:1;height:100%;outline:0;font:400 15px "IBM Plex Sans",sans-serif;letter-spacing:-.01em}
-.search input::placeholder{opacity:1;color:#575450}
+.search{width:clamp(328px,28vw,498px);margin-top:16px}
 .search input::-webkit-search-cancel-button{display:none}
-.search button{width:44px}
-.search:focus-within{box-shadow:0 1px 0 #31566a;border-color:#31566a}
-.search kbd{padding:1px 7px;font:400 14px var(--display);color:#545350;border:1px solid #928d8799;border-radius:4px}
+.search kbd{padding:1px 7px;font:400 14px var(--display);color:var(--sub);border:1px solid var(--line);border-radius:4px}
 :global(html[data-theme=dark]) .banner::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#18181afc 0%,#18181afb 31%,#18181a24 78%);z-index:-1}
 :global(html[data-theme=dark]) .intro{color:var(--ink)}
-:global(html[data-theme=dark]) .search input::placeholder,:global(html[data-theme=dark]) kbd{color:#d7d7dc}
-:global(html[data-theme=dark]) .search:focus-within{border-color:var(--focus);box-shadow:0 1px 0 var(--focus)}
 .bar{min-height:94px;gap:28px;letter-spacing:-.012em}
-.filters{gap:10px;border:1px solid #96959494;padding:0 17px;border-radius:5px;min-height:42px}
-.filters:hover{border-color:currentColor}
+.filters{gap:10px;padding:0 17px}
 .group{gap:24px;flex-wrap:wrap}
 .group :is(a,span){position:relative;min-width:44px;color:var(--sub);font-weight:450}
 .group :is(a,span)::after{height:1.5px;bottom:1px}
@@ -119,10 +118,9 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .sort{gap:12px;min-height:44px;position:relative;font-weight:500;cursor:pointer}
 .sort select{position:absolute;inset:0;width:100%;opacity:0}
 .sort:focus-within{outline:2px solid var(--focus);outline-offset:3px}
-.view{gap:0;margin-right:-11px}
+.view{gap:6px}
 .view::before{content:"";width:1px;background:var(--line);height:21px;margin-right:14px}
-.view button{width:44px;color:var(--sub)}
-.view button[aria-pressed=true]{color:var(--ink)}
+.view button{width:44px}
 @property --ring {syntax:"<angle>";inherits:true;initial-value:0deg}
 /* Let the next document rise over the last one. The mark travels between their positions. See root.tsx. */
 @keyframes dawn{from{opacity:0}}
@@ -146,30 +144,129 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .site button:disabled{opacity:.55;cursor:default}
 .site :where(a){color:inherit;text-underline-offset:3px}
 .site :where(svg){display:block;flex-shrink:0}
-.site :focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:3px}
+/* A ring never changes the shape of a button. Words without a shape get a soft corner. */
+.site :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.site :where(:focus-visible){border-radius:3px}
+/* The button. Every button takes its look from this block, and every other rule sets only a size and a place.
+   A thin iridescent rim holds it. Under a pointer fine stars drift over a faint frequency line, and a halo keeps them away from the letters.
+   The cover of a photo and the large name on the home page are not drawn as buttons. */
+.site{
+  --film:linear-gradient(112deg,#fff0 30%,#ffffff99 45%,#fff0 57%) 0 0/max(100%,150px) 100% padding-box,linear-gradient(104deg,#d3e9f2,#bfdfec 28%,#f6fafa 50%,#f6ecd8 70%,#d6eaf2) 0 0/max(100%,150px) 100% padding-box;
+  --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
+  --film-ink:#15262d;--film-halo:#dcebf1;--tint:#dcecf2;--glow:0 2px 8px -2px #2c5a6b52;--rim:#4f869b,#4b8a90,#558ca1,#4b8a90,#4f869b;--thin:#9cc6d5,#d8c7a0,#b5d8e4,#dccba6,#9cc6d5;
+  --bar:#5f9ab3a6;--tip:#5f9ab353;--stars:url("./assets/stars.svg");--dust:none;
+  /* The light that runs around a card. */
+  --tide:transparent 0deg 260deg,#9cc6d566 286deg,#8dbccd 315deg,#c4e0ea 336deg,#d8c7a0 352deg,transparent 360deg
+}
+:global(html[data-theme=dark]) .site{
+  --film:radial-gradient(90% 130% at 50% 125%,#3f5b66,#375059 55%,#2f464f) padding-box;
+  --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
+  --film-ink:#eaf7fc;--film-halo:#344b55;--tint:#2b3d46;--glow:inset 0 1px #ffffff1f,0 0 22px -4px #a9d8e880;--rim:#8dbccd,#d8c7a0,#c4e0ea,#d1bf95,#9cc6d5,#8dbccd;--thin:#8dbccd80,#d8c7a080,#c4e0ea80,#d1bf9580,#8dbccd80;
+  --bar:#b9e2ef2a;--tip:#b9e2ef1c;--dust:saturate(.45) brightness(2.2)
+}
+.site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick){
+  --face:var(--ground);--hold:var(--thin);--halo:var(--face);--mist:color-mix(in srgb,var(--halo) calc(var(--sky,0)*100%),#0000);
+  position:relative;isolation:isolate;overflow:clip;padding-inline:14px;color:var(--ink);border:1px solid #0000;border-radius:var(--corner);
+  background:linear-gradient(var(--face) 0 0) padding-box,conic-gradient(from 200deg,var(--hold)) border-box;
+  text-shadow:0 0 2px var(--mist),0 0 3px var(--mist),0 0 5px var(--mist),0 0 8px var(--mist),0 0 12px var(--mist);
+  &::before,&::after{content:"";position:absolute;z-index:-1;pointer-events:none;opacity:var(--sky,0);transition:opacity .45s var(--motion)}
+  /* The frequency line. Low hills cut into bars of one pixel. */
+  &::before{
+    inset:0 -120px 0 0;transform-origin:50% 100%;mask:repeating-linear-gradient(90deg,#000 0 1px,#0000 0 3px);
+    background:radial-gradient(16px 6px at 14px 100%,var(--bar),var(--tip) 97%,#0000),
+      radial-gradient(12px 10px at 38px 100%,var(--bar),var(--tip) 97%,#0000),
+      radial-gradient(19px 5px at 62px 100%,var(--bar),var(--tip) 97%,#0000),
+      radial-gradient(10px 8px at 86px 100%,var(--bar),var(--tip) 97%,#0000),
+      radial-gradient(15px 5px at 107px 100%,var(--bar),var(--tip) 97%,#0000);background-size:120px 100%;
+    animation:glide 9s linear infinite var(--turn,paused),hum 1.4s ease-in-out infinite alternate var(--turn,paused)
+  }
+  /* The stars are one seamless tile, and it drifts by its own width. */
+  &::after{inset:0 -360px 0 0;background:var(--stars) 0 0/360px 48px;filter:var(--dust);animation:stars 40s linear infinite var(--turn,paused)}
+  /* A pressed one holds one flat tone. Only the one that acts takes the film, so it stands out in every row. */
+  &:is(.pick:has(:checked),[aria-pressed=true]:not(.theme)){--face:var(--tint);--hold:var(--rim);color:var(--film-ink)}
+  &:is(.tune,.primary,form:not([action="/auth/google"]) button:not([type=button],[aria-label])){--halo:var(--film-halo);color:var(--film-ink);box-shadow:var(--glow),var(--cover,0 0 #0000);background:var(--fill)}
+  /* A final one deletes for good. The danger color takes the place of the iridescence and the stars. */
+  &[data-final]{
+    --rim:var(--danger),var(--danger);--thin:var(--rim);--wave-hi:var(--danger);--stars:none;--bar:#0000;--tip:#0000;color:var(--danger);
+    &[aria-label]{--thin:color-mix(in srgb,var(--danger) 60%,var(--ground)),color-mix(in srgb,var(--danger) 60%,var(--ground))}
+    @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--face:color-mix(in srgb,var(--danger) 9%,var(--ground))}}
+  }
+  /* An icon and an action inside a line are small. Under a pointer only the rim lights up. They leave room for a finger around them. */
+  &:where([aria-label],[aria-expanded],[aria-pressed]:not(.controls>*),.pick):where(:not(.tune)){
+    overflow:visible;padding-inline:0;border-radius:22px;text-shadow:none;
+    &::before{content:none}
+    &::after{inset:var(--reach,0px);z-index:auto;pointer-events:auto;background:none;filter:none;animation:none}
+    @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--hold:var(--rim);box-shadow:0 0 0 3px color-mix(in srgb,var(--wave-hi) 20%,#0000)}}
+    &:is(:focus-visible,:has(:focus-visible)){--hold:var(--rim)}
+  }
+  @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--sky:1;--turn:running}}
+  &:focus-visible{--sky:1;--turn:running}
+  @media(forced-colors:active){border-color:ButtonBorder}
+}
+@keyframes glide{to{translate:-120px 0}}
+@keyframes hum{from{scale:1 .55}to{scale:1 1.1}}
+@keyframes stars{to{translate:-360px 0}}
 .site :where(h1,h2,h3){font-family:var(--display);font-weight:475;line-height:1.08;letter-spacing:-.043em}
 .site h2:not(.model){font-size:clamp(28px,2.4vw,36px)}
 .site :where(p){color:var(--sub)}
-.site :where(small){display:block;color:var(--sub);font-size:12px;line-height:1.55}
+.site :where(small){display:block;color:var(--sub);font-size:12px}
 .site small span{display:block}
 .site time{display:inline-block}
-.site :where(small a,.footer a):hover,.actions button:hover,.bar button:hover,.meta button:hover{color:var(--brass)}
-.site .search button{--inset:min(14px,3vw);width:44px;margin-inline:calc(0px - var(--inset)) -6px;padding-inline:var(--inset) calc(20px - var(--inset))}
-.site .search button:focus-visible{outline-offset:-3px}
-.site .search input{color:inherit}
+@media(hover:hover){.site :where(small a,.footer a):hover{color:var(--signal)}}
+.site .search button{width:var(--small);min-height:var(--small);margin-inline:calc(7px - var(--small)/2) -2px;--reach:calc((var(--small) - 46px)/2)}
+/* One field for every page, light enough for a page to set its width. A state only recolours the frame, so the box and the text inside it stay where they are. An inert preview draws its own. */
+.site :where(.field,.search,:is(input:not([type=checkbox],[type=hidden],[type=search]),textarea,select):not(.sort *,[inert] *)){
+  width:100%;min-width:0;min-height:var(--field);padding:0 16px;
+  color:var(--ink);border:1px solid var(--edge);border-radius:var(--corner);
+  background:no-repeat var(--ground);
+  font:400 16px/1.55 "IBM Plex Sans",sans-serif;letter-spacing:0;caret-color:var(--signal);
+  transition:border-color .2s
+}
+@media(hover:hover) and (pointer:fine){.site :where(.field,.search,:is(input:not([type=checkbox],[type=hidden],[type=search]),textarea,select):not(.sort *,[inert] *)):hover{border-color:var(--signal)}}
+.site :where(.field,.search,:is(input:not([type=checkbox],[type=hidden],[type=search]),textarea,select):not(.sort *,[inert] *)):is(:focus,:has(input:focus)){outline:2px solid var(--focus);outline-offset:-1px;border-radius:var(--corner)}
+.site :is(input,textarea)[aria-invalid=true]{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--danger)}
+.site :is(input,textarea)[aria-invalid=true]:focus{outline-color:var(--danger)}
+.site :is(input,textarea)::placeholder{color:var(--sub);opacity:1}
+.site :is(input,textarea):autofill{-webkit-text-fill-color:var(--ink);box-shadow:inset 0 0 0 60px color-mix(in srgb,var(--signal) 9%,var(--ground))}
+.field,.search{display:flex;align-items:center;gap:12px}
+.site :is(.field,.search) input{flex:1;width:100%;min-width:0;height:44px;outline:0;font:inherit;letter-spacing:inherit}
+.site :where(label:has(> :is(input:not([type=checkbox],[type=hidden],[type=search]),textarea,select)):not(.sort)){display:grid;gap:8px;min-width:0;font-size:14px;font-weight:500}
+.site textarea:where(:not([inert] *)){min-height:120px;padding-block:12px;resize:vertical}
+/* A narrow card leaves little room for the words. */
+@container (max-width:250px){.site textarea:where(:not([inert] *)){padding-inline:10px}}
+.site :is(input[type=number],input[autocomplete=one-time-code]){font-variant-numeric:tabular-nums}
+.site input[type=number]{appearance:textfield}
+.site input[type=number]::-webkit-inner-spin-button{appearance:none;margin:0}
+.site input[autocomplete=one-time-code]{letter-spacing:.12em}
+.site select:where(:not(.sort *,[inert] *)){
+  appearance:none;padding-inline-end:44px;
+  background-image:linear-gradient(45deg,#0000 calc(50% - 1px),var(--ink) 0 calc(50% + 1px),#0000 0),linear-gradient(-45deg,#0000 calc(50% - 1px),var(--ink) 0 calc(50% + 1px),#0000 0);
+  background-position:calc(100% - 22px) 50%,calc(100% - 16px) 50%;background-size:6px 6px
+}
+/* The tick keeps the frame of a field. Forced colors draw the native box. */
+.site input[type=checkbox]:where(:not(.pick *)){
+  appearance:none;flex:none;display:grid;place-items:center;width:20px;height:20px;margin:0;cursor:pointer;
+  border:1px solid var(--edge);border-radius:5px;background:var(--ground);transition:background-color .2s,border-color .2s
+}
+.site input[type=checkbox]:where(:not(.pick *))::before{content:"";width:5px;height:10px;margin-top:-2px;border:solid var(--on);border-width:0 2px 2px 0;rotate:45deg;opacity:0}
+.site input[type=checkbox]:where(:not(.pick *)):checked{background:var(--signal);border-color:var(--signal)}
+.site input[type=checkbox]:where(:not(.pick *)):checked::before{opacity:1}
+@media(hover:hover){.site label:hover>input[type=checkbox]:where(:not(.pick *)){border-color:var(--signal)}}
+@media(forced-colors:active){.site input[type=checkbox]:where(:not(.pick *)){appearance:auto}.site input[type=checkbox]:where(:not(.pick *))::before{content:none}}
 .chips{flex-wrap:wrap;gap:8px;margin:0 0 22px}
-.chips :is(a,span){border:1px solid var(--line);border-radius:5px;padding:5px 12px;min-height:44px;font-size:13px}
+.chips span{border:1px solid var(--line);border-radius:var(--corner)}
+.chips :is(a,span){padding:5px 12px;min-height:44px;font-size:13px}
 .notice{font-size:12px;margin-bottom:14px}
 .grid{display:grid;grid-auto-rows:1fr;--link-height:28px;--columns:4;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:clamp(20px,2vw,34px) clamp(17px,1.55vw,30px);list-style:none;padding:0}
 .grid li{border-radius:8px;isolation:isolate;position:relative}
 .tile{border-radius:inherit;background:var(--ground);position:relative;box-shadow:0 0 0 1px var(--line),0 6px 26px var(--shade);display:flex;flex-direction:column;height:100%;transition:transform .38s var(--motion),box-shadow .3s}
-.grid li:target .tile{box-shadow:0 0 0 2px var(--brass),0 6px 26px var(--shade)}
+.grid li:target .tile{box-shadow:0 0 0 2px var(--signal),0 6px 26px var(--shade)}
 .title{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:18px 36px 12px 20px;position:relative;text-decoration:none}
 .title svg{position:absolute;right:18px;top:43px;transition:transform .25s var(--motion)}
-.title:hover svg{transform:translate(2px,-2px)}
+@media(hover:hover){.title:hover svg{transform:translate(2px,-2px)}}
 /* The card clips at its sides, so the outline stays inside. */
 .title:focus-visible{outline-offset:-4px}
-.brand{font-size:11px;color:var(--brass);font-weight:570;text-transform:uppercase;letter-spacing:.15em}
+.brand{font-size:11px;color:var(--signal);font-weight:570;text-transform:uppercase;letter-spacing:.15em}
 .model{font:515 clamp(20px,1.52vw,28px)/1.24 var(--display);letter-spacing:-.037em}
 .info{font-size:13px;color:var(--sub)}
 .photo,.stage,.pictures{display:grid;place-items:center}
@@ -181,34 +278,32 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .photo>button:focus-visible::after{content:"";position:absolute;inset:4px;outline:2px solid var(--focus);border-radius:3px;z-index:2;pointer-events:none}
 .photo,.pictures{grid-template-columns:minmax(0,1fr)}
 .photo :is(img,canvas){transition:scale .45s var(--motion)}
-.photo:hover :is(img,canvas){scale:1.025}
+@media(hover:hover){.photo:hover :is(img,canvas){scale:1.025}}
 .photo figcaption{position:relative;z-index:1;height:auto;min-height:var(--caption-size)}
-.save{position:absolute;top:8px;right:8px;width:44px;height:44px;color:#303034;background:#ffffffa8;border-radius:50%;z-index:2}
-.save:hover{background:#fff}
+.save{position:absolute;top:8px;right:8px;width:44px;height:44px;z-index:2}
 :global(html[data-theme=dark]) .save:focus-visible{box-shadow:0 0 0 3px #1c1c1e,0 0 0 7px #1c1c1e}
-.save[aria-pressed=true]{color:#834822}
 .save[aria-pressed=true] svg{animation:mark .39s var(--motion)}
 @keyframes mark{0%{transform:translateY(-3px)}50%{transform:translateY(2px)}100%{transform:none}}
 .facts{padding:0 20px 14px;flex:1}
 .connections{font-size:13px;overflow-wrap:anywhere}
 .connections summary{cursor:pointer;font-size:12px;min-block-size:var(--link-height);padding-block:5px;line-height:1.35;font-weight:550}
-.connections summary:hover{color:var(--brass)}
-.connections div{padding:6px 0;border-top:1px solid var(--line)}
+@media(hover:hover){.connections summary:hover{color:var(--signal)}}
+.connections div{padding:8px 0;border-top:1px solid var(--line)}
 .connections .proofs{display:block;margin-top:3px}
 .quote{font-size:13px;margin:2px 0 9px}
 .quote strong{font:540 16px var(--display)}
 .meta{justify-content:space-between;margin:0 20px;min-height:54px;border-top:1px solid var(--line);font-size:12.5px;flex-wrap:wrap}
-.meta button{min-width:44px;justify-content:start}
-.pick{display:inline-flex;align-items:center;gap:6px;position:relative;cursor:pointer;min-height:44px}
-.pick input{cursor:pointer;position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
-.pick:has(:checked){color:var(--brass);font-weight:570}
-.pick:focus-within{outline:2px solid var(--focus)}
+.meta button{padding-inline:12px}.meta [aria-expanded]{min-height:var(--small);--reach:calc((var(--small) - 46px)/2) 0px}
+.pick{display:inline-flex;align-items:center;gap:6px;cursor:pointer;min-height:var(--small);--reach:calc((var(--small) - 46px)/2) 0px}.meta .pick{padding-inline:12px}
+.pick input{cursor:pointer;position:absolute;inset:0;z-index:1;opacity:0;width:100%;height:100%;margin:0}
+.pick:has(:focus-visible){outline:2px solid var(--focus);outline-offset:3px}
+@media(min-width:601px) and (max-width:960px){.pick svg{display:none}}
 .grid li::before,.grid li::after{opacity:0}
 @keyframes turn{from{--ring:0deg}to{--ring:360deg}}
 /* Both layers share one clock. The trailing edge blends into the leading edge. */
 @media (hover:hover) and (pointer:fine) {
   .site:not(:has(dialog[open])) .grid li:hover {
-    --sweep:conic-gradient(from var(--ring), transparent 0deg 260deg, #72aacf66 286deg, #79abcc 315deg, #c4b5af 336deg, #d89559 352deg, transparent 360deg);
+    --sweep:conic-gradient(from var(--ring), var(--tide));
     animation:turn 3.6s linear infinite;
   }
   .site:not(:has(dialog[open])) .grid li:hover::before,
@@ -227,21 +322,20 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .grid[data-list=false] .inside{grid-area:1/1;position:relative;display:grid;grid-template:auto auto 1fr / minmax(0,1fr);overflow:hidden;overflow-anchor:none;border-radius:7px 7px 0 0}
 /* A scrollbar appears with the story. The front keeps the full width under it, so nothing moves. */
 .grid[data-list=false] .inside>:is(.photo,.title,.facts){width:100cqi}
-.grid[data-list=false] .inside[data-open]{overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--brass) transparent;scroll-padding-bottom:12px}
+.grid[data-list=false] .inside[data-open]{overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--signal) transparent;scroll-padding-bottom:12px}
 @media (hover:hover) and (pointer:fine){
   .grid[data-list=false][data-pointer] li:hover .inside:not([data-open]){overflow:hidden auto;scrollbar-width:none}
 }
 /* While the keyboard waits at the story, the outline lies on its own layer over the card. It does not scroll and nothing covers it. */
 .grid[data-list=false] .tile:has(>.inside>.story:focus-visible)::after{content:"";grid-area:1/1;z-index:3;pointer-events:none;border-radius:7px 7px 0 0;outline:2px solid var(--focus);outline-offset:-3px}
 .story:focus-visible{outline:0;border-radius:0}
-.story{position:absolute;inset:100% 0 auto;min-height:100%;padding:0 20px 20px;background:var(--ground);container-type:inline-size;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.story{position:absolute;inset:100% 0 auto;min-height:100%;padding:0 20px 20px;background:var(--ground);container-type:inline-size;font-size:14px;overflow-wrap:anywhere}
 .story>*+*{margin-top:14px}
 .crown{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:6px;margin-inline:-20px;padding-inline:20px 6px;background:var(--ground);border-bottom:1px solid var(--line)}
 .crown strong{font:530 14px/1.25 var(--display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.crown button{width:44px;flex-shrink:0}
-.crown button:focus-visible{outline-offset:-3px}
-/* Asking again reads as an action, as the link before it did. */
-.story [role=alert] button,.viewer .empty button{text-decoration:underline;text-underline-offset:3px;min-width:44px}
+.crown button{width:var(--small);min-height:var(--small);margin:calc((44px - var(--small))/2);--reach:calc((var(--small) - 46px)/2);flex-shrink:0}
+.crown button:focus-visible{outline-offset:2px}
+.story [role=alert] button,.viewer .empty button{min-width:44px}
 /* What the keyboard reaches below the sticky name stops under it, and so does the caret of a field while typing. The name itself needs no room. */
 .grid[data-list=false] .inside:has(>.story>:not(.crown):focus-within){scroll-padding-top:52px}
 /* Heavier than the page rule for second headings, so a card and the sections of a quick view keep their own size. */
@@ -258,38 +352,38 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .grid[data-list=true] .photo{border-radius:7px 0 0 7px}
 .grid[data-list=true] .facts{padding:12px}
 .grid[data-list=true] .meta{gap:16px;justify-content:flex-end;border:none}
-.grid[data-list=true] .save{order:1;position:static;background:none;color:var(--ink)}
+.grid[data-list=true] .save{order:1;position:relative;inset:auto;justify-self:center}
 .next{margin:28px auto;display:flex}
 .empty h1{font:480 clamp(28px,3vw,44px)/1.1 var(--display);letter-spacing:-.04em;margin:0}
 .empty{display:grid;place-items:center;gap:18px;padding:90px 20px;text-align:center;border-block:1px solid var(--line)}
 .head+.empty{border-top:0}
 /* The ways out of a missing or failed page stand side by side, the first one filled. */
 .ways{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px}
-.primary{background:var(--ink);color:var(--on);border-radius:5px;padding:0 20px}
-.primary:hover{opacity:.91}
+.primary{padding:0 20px}.panel .primary{min-height:var(--field)}
 .footer{margin-top:42px;padding:20px 0 140px;gap:20px;border-top:1px solid var(--line);font-size:13px}
 .footer a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .footer button{margin-left:auto}
 .dock{position:fixed;inset:auto auto 18px 50%;translate:-50% 0;z-index:4;box-shadow:0 8px 34px #18161320;border:1px solid var(--line);border-radius:8px;background:var(--ground);gap:10px;padding:8px 12px;width:max-content;max-width:94vw;flex-wrap:wrap;justify-content:center;max-height:36dvh;overflow:auto}
-/* Above a phone the chosen models share the rows of the tray. */
-.picks{display:contents}
-.picks>div{gap:4px;padding-inline:8px;background:var(--soft);border-radius:5px;font-size:12px;max-width:100%}
-/* Both controls of a chosen model are 44 px wide targets. The reference arrow takes the start padding of its box. */
+/* Above a phone the chosen models share the rows of the tray, so nothing has to open them. */
+.picks{display:contents}.dock .count{display:none}
+.picks>div{gap:0;font-size:12px;max-width:100%}
+/* Both controls of a chosen model are 44 px wide targets. */
 .picks>div button{min-width:44px}
-.picks>div:has(button+button){padding-inline-start:0;gap:0}
+.picks button:has(+button){--corner:8px 0 0 8px}.picks button+button{--corner:0 8px 8px 0}
 .modal{background:var(--ground);color:var(--ink);border:0;border-radius:10px;padding:0;width:min(94vw,960px);max-width:94vw;max-height:94dvh;overflow:auto;box-shadow:0 14px 80px #23150538;animation:enter .2s var(--motion)}
 .modal::backdrop{background:var(--veil);backdrop-filter:blur(4px)}
-.close{position:absolute;top:10px;right:10px;border-radius:50%;z-index:3;width:44px;background:var(--ground)}
-.close:hover,.angles button:hover{background:var(--hover)}
+.close{position:absolute;top:10px;right:10px;z-index:3;width:44px}
 .modal:has(.panel){width:min(94vw,540px)}
-.panel{display:grid;gap:18px;padding:36px}
+.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:16px;padding:36px}
+.panel>:not(:has(>[type=number])){grid-column:1/-1}
 .panel fieldset{border:none;min-width:0;padding:0}
-.panel legend{font-weight:600;margin-bottom:10px}
-.options{display:flex;gap:7px;flex-wrap:wrap;max-height:158px;overflow:auto;padding:3px}
-.options label,.panel>label{display:flex;align-items:center;gap:7px;min-height:38px;cursor:pointer}
-.options label{padding:6px 10px;border-radius:5px;background:var(--soft)}
-.panel input[type=checkbox]{accent-color:var(--brass)}
-.panel input[type=number]{border-bottom:1px solid var(--line);margin-left:auto;max-width:32%}
+.panel legend{padding:0;font-weight:600;margin-bottom:10px}
+/* Four rows and a half: the cut row says that a longer list goes on. */
+.options{display:flex;gap:8px;flex-wrap:wrap;max-height:233px;overflow:auto;margin-inline:-3px;padding:3px}
+.panel label:has(>[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.options label{padding:0 12px;border-radius:var(--corner);background:var(--soft)}
+/* The keyboard brings the whole row into sight, not only its box. */
+.options input{scroll-margin:16px}
 /* Loading, loaded or failed, the quick view keeps one size. A second press on a pager button then lands on the button, not behind the window. */
 .viewer{position:relative;min-height:min(700px,94dvh)}
 .viewer>:first-child{min-height:inherit}
@@ -297,10 +391,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .stage{min-width:0;padding-bottom:68px}
 .pictures{width:100%;min-width:0;touch-action:pan-y}
 .pictures [data-artwork=ready] :is(img,canvas){animation:enter .34s var(--motion)}
-.angles button:hover{color:var(--ink)}
 .angles,.controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.angles button{width:36px;min-height:36px;border-radius:50%}
-.angles button[aria-pressed=true]{background:#252424;color:white}
+.angles button{width:36px;min-height:36px;padding:0;--reach:-4px}
 .pager{position:absolute;bottom:12px;left:16px;width:calc(50% - 32px);justify-content:space-between;color:var(--ink);font:480 13px var(--display)}
 .pager button{width:44px}
 /* A quick view that never met its product has no picture side. The message fills the window and the pager takes its width. */
@@ -311,12 +403,13 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .copy h2{font-size:clamp(30px,3vw,44px)}
 /* The gap of the column is the only space between the parts of the description. */
 .viewer .copy>p{margin-block:0}
-.specs{font-size:14px;line-height:1.5;margin:6px 0}
-.specs>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;border-bottom:1px solid var(--line);padding:10px 0}
+.specs{font-size:14px;margin:6px 0}
+.specs>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;border-bottom:1px solid var(--line);padding:12px 0}
 .specs dd{text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
 .specs dt{color:var(--sub)}
 .proofs a{display:block;font-weight:400}
-.controls .save{position:static;color:var(--ink);border:1px solid var(--line);background:transparent;border-radius:5px}
+.controls .save{position:relative;inset:auto}
+.controls>[aria-pressed]:not(.save){padding-inline:16px}
 .controls .primary{flex:1}
 .wave{background:var(--ground);display:grid;place-items:center;min-height:inherit}
 .wave [data-signal]{width:min(82%,540px);height:156px}
@@ -336,8 +429,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .compare>article{scroll-snap-align:start}
 .compare>article>h1{font-size:clamp(17px,2.1vw,36px)}
 .site>.wrap>section,.site>.wrap>h2{margin-bottom:22px}
-.site>.wrap :is(section,.single,.compare) button{padding-inline:13px;border:1px solid var(--line);border-radius:5px}
-.site>.wrap section :is(textarea,input){display:block;border:1px solid var(--line);width:100%;padding:12px;margin:7px 0}
 .curve svg{max-width:700px;width:100%}
 .curve details{max-height:240px;overflow:auto}
 .curve summary{cursor:pointer}
@@ -356,7 +447,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 @media(max-width:920px){
   .grid{--columns:2}
   .bar,.group{gap:18px}.banner::before{width:119%;background-position:left center}.banner .search{width:305px}
-  .grid[data-list=true] .tile{min-block-size:11lh;grid-template-columns:150px 1fr 1fr 50px}
+  .grid[data-list=true] .tile{min-block-size:11lh;grid-template-columns:150px 1fr 1fr 60px}
   .grid[data-list=true] .meta{grid-column:2/4;grid-row:2}
   .grid[data-list=true] .photo{grid-row:1/3}
   /* The bookmark ends the row of buttons, so the eye and the keyboard reach it last. */
@@ -380,16 +471,14 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .filters{grid-area:filters;justify-self:start;padding:0 10px}.sort{grid-area:sort;justify-self:end;gap:5px;max-width:100%;font-size:13px}
   .sort span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .group{grid-area:group}.result{grid-area:total;margin-left:auto}
-  /* Keep the circular mark inside a full square touch target. */
-  .grid .save{border-radius:0;background:none}
-  .grid[data-list=false] .save::before{content:"";position:absolute;inset:4px;border-radius:50%;background:#ffffffa8;pointer-events:none;z-index:-1}
-  .grid[data-list=false] .save:hover::before{background:#fff}
-  .controls .save{flex:none;border-radius:0}
+  /* A smaller circle keeps the full touch target. */
+  .grid .save{width:36px;height:36px;min-height:36px;--reach:-5px}
+  .controls .save{flex:none}
   .site .save:active{transform:none}
-  .view{grid-area:view;margin-right:-7px;justify-content:flex-end}.view::before{margin-right:2px}
+  .view{grid-area:view;gap:8px;justify-content:flex-end}.view::before{margin-right:2px}.view button{width:36px;min-height:36px;--reach:-5px}
   .intro h1{font-size:42px}.banner .search{width:260px}
   .details{display:block}.stage{padding:25px 0 0;min-height:min(250px,50dvh)}
-  .pictures [data-artwork]{max-height:36dvh}.copy{padding:22px}
+  .pictures [data-artwork]{max-height:36dvh}.copy{padding:16px}
   /* The sticky pager below takes 53px of the window. */
   .viewer{min-height:calc(94dvh - 53px)}.pager{position:sticky;bottom:0;z-index:2;width:auto;padding:4px 16px;color:var(--ink);background:var(--ground);border-top:1px solid var(--line)}
   .modal:has(.pager){scroll-padding:48px 0 60px}
@@ -405,46 +494,63 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .viewer .pictures [data-artwork] img{padding:8px}
 }
 @media(max-width:600px){
-  .logo{font-size:clamp(14px,4.35vw,18px);gap:6px;line-height:1.04}.logo svg{width:27px}
-  .head>.wrap{column-gap:4px}
-  .actions{gap:0}.actions a{min-width:44px;padding-inline:5px;font-size:13px}
+  .site{--content:calc(100% - 32px);--small:36px}
+  .head{--bar:56px}
+  .head .logo{font-size:clamp(12px,calc(8.6vw - 15.5px),17px);gap:3px;line-height:1.04;white-space:nowrap}.logo svg{width:clamp(14px,calc(15.5vw - 36px),27px)}
+  .head>.wrap{column-gap:8px}
+  .actions{gap:0}.actions a{min-width:44px;padding-inline:0;font-size:13px}:is(.logo,.actions a):focus-visible{outline-offset:2px}
   .nav{margin-inline:-6px}
   .nav a{padding-inline:6px}
   nav.nav{justify-content:space-between;gap:0}
   nav.nav a{font-size:13.5px}
   nav .mark{--edge:6px}
   nav.nav a:not([aria-current])::after{inset-inline:6px}
-  .banner>.wrap{min-height:184px;padding-block:23px}
+  .banner>.wrap{min-height:0;padding-block:12px}
   .banner::before{width:max(122%,calc(267px + 74vw));background-position:left 53%}
-  .banner .search{width:min(53vw,238px);gap:6px;margin-top:12px}.search kbd{display:none}.search input{font-size:13px}
+  .banner .search{width:min(74vw,280px);gap:6px;margin-top:8px}.search kbd{display:none}
   .banner h1{font-size:clamp(31px,8.5vw,41px)}
   :global(html[data-theme=dark]) .banner::after{background:linear-gradient(90deg,#18181afc 0%,#18181afb 49%,#18181a12 87%)}
   .grid{gap:16px 12px}.title{padding:14px 10px 10px}.title svg{display:none}
-  .info{font-size:11.5px}.brand{font-size:10px}.model{font-size:clamp(16px,4.45vw,20px)}
+  .info,.brand{font-size:12px}.model{font-size:clamp(16px,4.45vw,20px)}
   .save svg{width:17px}
   .story{padding:0 10px 12px;font-size:13px}.crown{margin-inline:-10px;padding-inline:10px 0}
-  .facts{padding:0 10px 10px}.site small{font-size:11px}
+  .facts{padding:0 10px 10px}
   .meta{margin:0 10px;font-size:12px}.meta button svg,.pick span{display:none}
-  .pick{min-width:44px;justify-content:center}
-  .grid[data-list=true] .tile{min-block-size:calc(15lh + var(--link-height));grid-template-columns:34% minmax(0,1fr) 50px}
-  .grid[data-list=true] .photo{grid-row:1/4}.grid[data-list=true] .facts{grid-column:2/4}
+  .meta .pick{width:36px;min-height:36px;padding:0;justify-content:center;--reach:-5px}
+  .controls>:is(.primary,[aria-pressed]:not(.save)){padding-inline:12px}
+  .grid[data-list=true] .tile{min-block-size:0;grid-template-columns:34% minmax(0,1fr) 52px}
+  .grid[data-list=true] .photo{grid-row:1/4;align-self:stretch}.grid[data-list=true] .facts{grid-column:2/4}
   .grid[data-list=true] .title{grid-column:2/4}
   .grid[data-list=true] .meta{grid-column:2/3;grid-row:3;margin-inline:10px 0;gap:8px}.grid[data-list=true] .save{grid-column:3;grid-row:3}
-  .bar{grid-template-areas:"filters sort view" "group group group" "total total total"}
-  .group{justify-content:space-between}.result{margin-left:0}
-  .panel{padding:28px 18px}.group{gap:0 12px;font-size:13px}.result{font-size:11px}
-  /* One row on a phone. The chosen models scroll sideways and the compare button stays in view. */
-  .dock{gap:4px;padding:4px;flex-wrap:nowrap}
-  .picks{display:flex;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
-  .picks>div{max-width:none;white-space:nowrap}
-  .picks>div button{font-size:11px;min-height:38px}
-  .picks button:focus-visible{outline-offset:-2px}
-  .dock>button{flex:none}
-  /* The longer label of a replacement takes two lines, so the models keep most of the row. */
-  .dock>button:not(.primary){max-width:42%;font-size:11px;line-height:1.25}
+  .bar{grid-template-areas:"filters sort view" "group group group" "total total total";gap:8px;padding-block:12px}
+  /* The fits stay on one line and scroll sideways. They run to the edge of the screen, so a hidden one shows its start. */
+  .group{justify-content:space-between;flex-wrap:nowrap;gap:8px;margin:-5px -16px;padding:5px 16px;scroll-padding-inline:16px;font-size:13px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}.group>*{flex:none}
+  .result{margin-left:0;font-size:12px}
+  .notice{margin-bottom:8px}
+  .controls,.angles{gap:8px}
+  .single,.compare{margin-top:16px}.single>article,.site>.wrap>section{padding:16px}
+  /* The heading, the close button and the main action of the filters stay. Only the choices scroll. */
+  .modal:has(.panel){overflow:hidden}
+  .panel{max-height:94dvh;overflow:auto;padding:0 16px;border-block-end:16px solid var(--ground);scroll-padding-block:64px}
+  .panel>h2{position:sticky;top:0;z-index:2;margin-inline:-16px;padding:16px 64px 12px 16px;background:var(--ground)}
+  .panel .primary{position:sticky;bottom:0;z-index:2;--cover:0 -8px 0 var(--ground),0 -18px 12px -8px color-mix(in srgb,var(--sub) 45%,#0000)}
+  /* One row on a phone: how many models are chosen and the compare button. The count opens their names above, one to a line. */
+  .dock{gap:8px;padding:8px;width:calc(100% - 32px);max-width:none;max-height:none}
+  .dock .count{display:inline-flex;padding-inline:16px 12px}.count[aria-expanded=true] svg{rotate:180deg}
+  .dock>button:last-child{flex:1}
+  .picks{display:grid;gap:8px;order:-1;flex:0 0 100%;max-height:60dvh;overflow:auto}.picks button:focus-visible{outline-offset:-2px}
+  .count[aria-expanded=false]+.picks{display:none}
+  .picks>div button:last-child{flex:1;text-align:start}.picks>div button>span:not([hidden]){flex:1;overflow-wrap:anywhere}
+}
+/* The visible part of most phones. The picture of the quick view gives way, so the main button shows above the pager. */
+@media(max-width:600px) and (max-height:760px){
+  .stage{min-height:0;padding-top:0}.viewer .pictures [data-artwork]{max-height:24dvh}
+  .copy{gap:8px}
 }
 @media(max-width:360px){
-  .grid[data-list=true] .tile{min-block-size:calc(16lh + var(--link-height))}
+  /* Two words beside each other need the room of their icons. */
+  .controls>:is(.primary,[aria-pressed]:not(.save)) svg{display:none}
+  .grid[data-list=true] .meta{gap:4px}.grid[data-list=true] .meta button{padding-inline:5px}
 }
 @media(prefers-reduced-motion:reduce){
   .site *,.site *::before,.site *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

@@ -82,6 +82,9 @@ public sealed class AccessEventTests
     [InlineData("register",403,"register","denied")]
     [InlineData("factor",403,"factor","denied")]
     [InlineData("verify-email",403,"verify_email","denied")]
+    [InlineData("register/resend",403,"register_resend","denied")]
+    [InlineData("password/forgot",403,"password_forgot","denied")]
+    [InlineData("password/reset",403,"password_reset","denied")]
     [InlineData("provider",503,"google","error")]
     [InlineData("missing",404,"other",null)]
     [InlineData("disabled",404,"other",null)]
@@ -109,7 +112,8 @@ public sealed class AccessEventTests
             using var response = await (scenario switch
             {
                 "password-a" or "password-b" => client.PostAsJsonAsync("/auth/login?name="+scenario,form,Cancel),
-                "register" or "verify-email" or "factor" => client.PostAsJsonAsync("/auth/"+scenario,form,Cancel),
+                "register" or "verify-email" or "factor" or "register/resend" or "password/forgot" or "password/reset" =>
+                    client.PostAsJsonAsync("/auth/"+scenario,form,Cancel),
                 "session" or "problem" => client.GetAsync("/auth/session",Cancel),
                 "provider" => client.GetAsync("/auth/google",Cancel),
                 "disabled" => client.GetAsync("/auth/google/callback?state=sample&code=example",Cancel),
@@ -155,6 +159,9 @@ public sealed class AccessEventTests
     [InlineData("factor",429,false,"limited")]
     [InlineData("password",422,false,"invalid")]
     [InlineData("register",202,false,"accepted")]
+    [InlineData("register_resend",202,false,"accepted")]
+    [InlineData("password_forgot",202,false,"accepted")]
+    [InlineData("password_reset",204,false,"changed")]
     [InlineData("verify_email",204,false,"verified")]
     [InlineData("confirm",200,false,"enrolled")]
     [InlineData("logout",204,false,"signed_out")]

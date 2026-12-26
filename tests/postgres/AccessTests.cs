@@ -29,11 +29,19 @@ public sealed partial class CatalogTests
         private readonly System.Threading.Channels.Channel<string> codes =
             System.Threading.Channels.Channel.CreateUnbounded<string>();
         internal Task<string> ReadCode() => codes.Reader.ReadAsync(Cancel).AsTask().WaitAsync(TimeSpan.FromSeconds(5), Cancel);
+        internal readonly System.Collections.Concurrent.ConcurrentQueue<JsonNode> Mails = new();
+        internal bool Edge;
+        // Counts the messages that the provider turned down.
+        internal readonly SemaphoreSlim Refused = new(0);
         internal readonly TaskCompletionSource Attempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource? Hold;
+        // Counts the messages that reached the provider, also the ones it still holds back.
+        internal int Held;
         internal int Captchas;
         internal bool Offline;
         internal bool Risk;
+        // A service that was given no mail key.
+        internal bool Silent;
         internal DirectoryInfo? Ring;
         internal X509Certificate2? Certificate;
         private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
@@ -45,8 +53,8 @@ public sealed partial class CatalogTests
                     builder.SetApplicationName("Audiophile.Accounts").ProtectKeysWithCertificate(Certificate!)
                         .UnprotectKeysWithAnyCertificate(Certificate!)));
             services.AddSingleton<TimeProvider>(Clock);
-            services.AddSingleton(new AccessOptions(key, "test", "test@example.invalid", "test", "test",
-                Risk ? [System.Net.IPNetwork.Parse("127.0.0.0/8")] : []));
+            services.AddSingleton(new AccessOptions(key, Silent ? null : "test", "test@example.invalid", "test", "test",
+                Risk ? [System.Net.IPNetwork.Parse("127.0.0.0/8")] : [], Edge ? IPAddress.Loopback : null));
             services.AddHttpClient("access").ConfigurePrimaryHttpMessageHandler(() => this);
         }
 
@@ -55,11 +63,18 @@ public sealed partial class CatalogTests
             if (request.RequestUri?.AbsoluteUri == "https://api.resend.com/emails")
             {
                 Attempt.TrySetResult();
+                Interlocked.Increment(ref Held);
                 if (Hold != null) await Hold.Task.WaitAsync(ct);
-                if (Offline) return new(HttpStatusCode.ServiceUnavailable);
+                if (Offline)
+                {
+                    Refused.Release();
+                    return new(HttpStatusCode.ServiceUnavailable);
+                }
                 var mail = await request.Content!.ReadFromJsonAsync<JsonNode>(ct);
-                string code = ((string)mail!["text"]!).Split(' ')[4].TrimEnd('.');
+                // The code is the only word of eight capitals or digits, in either language.
+                string code = System.Text.RegularExpressions.Regex.Match((string)mail!["text"]!, @"\b[0-9A-Z]{8}\b").Value;
                 Assert.Equal(8, code.Length);
+                Mails.Enqueue(mail);
                 Assert.True(codes.Writer.TryWrite(code));
                 return new(HttpStatusCode.OK);
             }
@@ -71,7 +86,8 @@ public sealed partial class CatalogTests
                 Content = JsonContent.Create(new
                 {
                     success = response != "invalid", hostname = response == "host" ? "bad.invalid" : "127.0.0.1",
-                    action = response switch { "action" or "action-factor" => "login", "google" or "google-factor" or "google-register" or "google-matrix" => "google", _ => "register" },
+                    action = response switch { "action" or "action-factor" => "login", "google" or "google-factor" or "google-register" or "google-matrix" => "google",
+                        _ => response.StartsWith("forgot") ? "forgot" : "register" },
                     challenge_ts = Clock.Now.AddSeconds(response == "old" ? -300 : 0)
                 })
             };
@@ -161,7 +177,10 @@ public sealed partial class CatalogTests
     }
 
     private static string Receipt(HttpResponseMessage response) =>
-        Assert.Single(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-registration=")).Split(';')[0];
+        Receipt(response, "__Host-registration");
+
+    private static string Receipt(HttpResponseMessage response, string cookie) =>
+        Assert.Single(response.Headers.GetValues("Set-Cookie"), value => value.StartsWith(cookie + "=")).Split(';')[0];
 
     [Fact]
     public async Task UnusedExpiredEmailProofCannotCreateAnAccount()
@@ -202,7 +221,9 @@ public sealed partial class CatalogTests
         for (int i = 0; i < 5; i++) await Post(a, "/auth/verify-email", wrong, 401);
         await Post(a, "/auth/verify-email", proof, 401);
         Assert.Equal(5, await Scalar(admin, "SELECT attempts FROM accounts.registration"));
-        await Execute(admin, "UPDATE accounts.registration SET expires_at=now()");
+        await Execute(admin, "UPDATE accounts.registration SET expires_at=now(),code_expires_at=now()");
+        // A second message to the address leaves a minute after the first, and its code has a life of its own.
+        Later(provider);
         await Post(a, "/auth/register", RegistrationBody(), 202);
         var next = new { code = await provider.ReadCode() };
         var tasks = Enumerable.Range(0, 2).Select(_ =>
@@ -393,22 +414,30 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
-    public async Task DeliveryFailureDoesNotLeaveUsableRegistration()
+    public async Task ARegistrationWhoseMessageFailedCanStillGetACode()
     {
         var db = await Published();
         using var provider = new LocalAccess { Offline = true };
-        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure);
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 3, provider.Configure);
         using var client = await host.Client();
         await RefreshToken(client);
         await Post(client, "/auth/register", RegistrationBody(), 202);
-        await provider.Attempt.Task.WaitAsync(TimeSpan.FromSeconds(5), Cancel);
+        Assert.True(await provider.Refused.WaitAsync(TimeSpan.FromSeconds(5), Cancel));
         await using var admin = await fixture.Connect(db);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (await Scalar(admin, "SELECT count(*) FROM accounts.registration") is 1L)
-            await Task.Delay(10, deadline.Token);
-        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.registration"));
+        // The pending registration stays, with a code that nobody received and all of its tries.
+        Assert.Equal(0, await Scalar(admin, "SELECT attempts FROM accounts.registration"));
+        // A new code whose message fails as well leaves the registration where it was.
+        Later(provider);
+        using (await Resend(client, 202)) { }
+        Assert.True(await provider.Refused.WaitAsync(TimeSpan.FromSeconds(5), Cancel));
+        provider.Offline = false;
+        Later(provider);
+        using (await Resend(client, 202)) { }
+        await Post(client, "/auth/verify-email", new { code = await provider.ReadCode() }, 204);
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
         await using var account = await fixture.Connect(db, "test_account");
         foreach (string statement in new[] { "SELECT * FROM accounts.registration", "SELECT * FROM accounts.challenge",
+            "SELECT * FROM accounts.reset", "SELECT accounts.mail_gap(sha256('a'),1)",
             "SELECT * FROM accounts.throttle", "SELECT accounts.sign_in(sha256('a'),sha256('b'))" })
             Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => Execute(account, statement))).SqlState);
     }
@@ -769,12 +798,23 @@ public sealed partial class CatalogTests
         await using var host = new AccountHost(fixture.Connection(db, "test_account"), configure: provider.Configure);
         using var client = await host.Client();
         await Signup(client, provider);
+        Later(provider);
+        using var holder = await Guest(host);
+        await Forgot(holder, 202);
+        var code = await provider.ReadCode();
+        await using var admin = await fixture.Connect(db);
         var places = host.Access.Hashing;
         int held = 0;
         while (places.Wait(0, Cancel)) held++;
         try
         {
             Assert.InRange(held, 2, 16);
+            // A wrong code is refused before anything is hashed, however busy the service is. The right one waits
+            // its second and stays usable.
+            using (await ChangePassword(holder, 401, Wrong(code))) { }
+            using var reset = await ChangePassword(holder, 429, code);
+            Assert.Equal("1", Wait(reset));
+            Assert.Equal(1, await Scalar(admin, "SELECT attempts FROM accounts.reset"));
             await RefreshToken(client);
             using var login = await Post(client, "/auth/login", new { identifier = "listener", password = Pass }, 429);
             Assert.Equal("1", Wait(login));
@@ -787,8 +827,8 @@ public sealed partial class CatalogTests
         await RefreshToken(client);
         using var open = await Post(client, "/auth/login", new { identifier = "listener", password = Pass }, 204);
         Assert.Null(Wait(open));
-        await using var admin = await fixture.Connect(db);
         Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+        await ChangePassword(holder, 204, code);
     }
 
     [Fact]

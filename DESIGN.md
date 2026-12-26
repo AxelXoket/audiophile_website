@@ -4,7 +4,7 @@ This is the implementation brief for the catalog. [Brand](BRAND.md) defines colo
 
 ## Layout and navigation
 
-Keep four destinations in the header: Home, Catalog, Collection and Premium. Language, account and theme sit on the opposite side as tools. Search and filters belong to the page. Comparison belongs to a selection tray. In the tray, the reference arrow and the removal of each chosen model are targets at least 44 px wide that never overlap. On a phone the tray is one row: the chosen models scroll sideways and the compare button stays in view. The tray shows each chosen model by its name, never by its catalog code. Keep the wordmark usable without motion.
+Keep four destinations in the header: Home, Catalog, Collection and Premium. Language, account and theme sit on the opposite side as tools. Search and filters belong to the page. Comparison belongs to a selection tray. In the tray, the reference arrow and the removal of each chosen model are targets at least 44 px wide that never overlap. On a phone the tray is one row that says how many models are chosen beside the compare button. A press on the count opens every name above it, one to a line and never cut. The tray shows each chosen model by its name, never by its catalog code. Keep the wordmark usable without motion.
 
 Mark the open destination with `aria-current="page"`. A page below a destination, such as a product or a price watch, marks its parent with `aria-current="true"`. The mark moves to the chosen item on the press and keeps that position in the next document. Draw the mark as the wordmark wave: 13 px high, as wide as the label, with 2 px bars every 5 px. The bars move only while the next document loads. Hover shows a thin line, and press and keyboard focus each keep a separate look. Return the mark when a navigation is cancelled, and keep it when a second press replaces the first. Under forced colors, draw the mark in the system highlight color. Sign-in and registration show only the wordmark, one way back, language and theme. The landing page uses its own search and discovery layout. Do not reuse the product grid as its design.
 
@@ -16,8 +16,8 @@ From 1261 px up, the home lead never passes the right edge of the header, and it
 | 961 to 1180 px | Three columns, 70 px header, account shown as an icon | Wrap controls before cutting off labels |
 | 921 to 960 px | Three columns, 64 px header above a 48 px navigation row | Keep both rows free of overlap |
 | 761 to 920 px | Two columns, the same two header rows | Restrict horizontal scroll to the comparison area |
-| 760 px and below | The wordmark may take two lines | Let filters collapse and preserve state |
-| 600 px and below | Compact two-column cards, four navigation items spread across one row | Check 320 and 390 px, long titles and zoom |
+| 601 to 760 px | The wordmark may take two lines | Let filters collapse and preserve state |
+| 600 px and below | Compact two-column cards, a one-line wordmark, four navigation items spread across one row | Check 320 and 390 px, long titles and zoom |
 
 Read the card in this order. See the object, identify the manufacturer, read the full model, check fit and connection, then choose an action. Show the bookmark in a 44 px target and keep compare distinct. A press on either must not open the product. Give focus the same information as hover.
 
@@ -40,6 +40,36 @@ On a fine pointer, a single rim light sweeps clockwise while the card is hovered
 4. Put a source by the technical claim or clearly bounded group. Keep published measurements, manufacturer statements and community impressions distinct.
 5. Present Turkey first for a Turkish market. Label country, shipping destination, seller, condition, observation time and currency. Show a current offer only within its grant. Keep archives, listings, imports and comparison indexes outside live offers. Open the source on the seller's domain.
 6. Keep editorial video and discussion separate from technical data. A visitor sees a comment without the member identity. Members may reply and like subject to moderation.
+
+### Fields and buttons
+
+Draw every text field, list and search box with one frame. It is 48 px high with an 8 px corner, a 1 px edge of at least 3:1 and 16 px of room before the text. On a phone, the sign-in form may use less room between its rows, never a smaller field. Put the label 8 px above the field, or 4 px on that form. A pointer only colors the edge. A press or keyboard focus replaces the edge with one 2 px ring. No state moves the box or its text. A refused field takes the danger color together with its message.
+
+Every button takes its look from one block in `services/web/app/atelier.module.css`. Another rule may set the size, the place and the corner of a button, never its paint. The cover of a photo and the large model name on the home page are the only buttons without this look.
+
+| Form | Buttons | At rest | Under a pointer or the keyboard |
+|---|---|---|---|
+| Filled | Only the one that acts | An iridescent rim around a pale film by day and lit dark glass at night | Fine stars drift over a faint frequency line, and the film keeps its color |
+| Plain | Every other button with words | A thin iridescent rim | The same stars and frequency line |
+| Pressed | A chosen or pressed one | One flat ice tone inside the full rim | The same as before the press |
+| Small | An icon, or an action inside a line | A thin iridescent rim in a circle or a pill | The rim takes its full strength, without stars |
+| Final | One that deletes for good | A danger rim and danger words, with a softer rim inside a line | One soft danger tone, without stars |
+
+Nothing moves at rest, and only the button under the pointer moves. Reduced motion shows the same picture and holds it still. The words keep at least 4.5:1 over the film, and a halo keeps the stars away from the letters. The rim of a filled button keeps 3:1 against the surface behind it. A small button may be drawn smaller than 44 px, never pressed smaller. A final button is never filled, and no other button takes the danger color. A button that is shut for a while shows the time left in full ink.
+
+Separate the rows of a list by 8, 12 or 16 px above and below the text.
+
+### Phone
+
+Up to 600 px a page has its own sizes, gaps and places. They stand in the 600 px block of each style module, and a wider screen never reads them.
+
+- Gaps between controls take 4, 8, 12, 16, 24 or 32 px. The content starts 16 px from the edge of the screen, except where a drawing runs to it.
+- A button is 48, 44 or 36 px high. The one that sends a form is 48 px and as wide as its fields. 36 px is for an icon or an action inside a card.
+- The main action of the home page, the catalog, the filters, the quick view, a product and the sign-in form shows without a scroll from 320 x 568 up. The longer registration and price watch forms do so from 360 px.
+- The filters keep their heading, their close button and Apply in place while the choices scroll.
+- No text is smaller than 12 px. A label inside a button never breaks into two lines.
+- The words of a button keep 6 px or more from its rim.
+- A pointer color never stays behind after a tap.
 
 ### Photo and motion policy
 

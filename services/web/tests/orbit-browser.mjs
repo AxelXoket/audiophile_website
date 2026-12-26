@@ -322,6 +322,22 @@ const scenarios = {
     state.status = 503;
     await page.mouse.click(at.x,at.y);
     await stayed(page,"/tr","Kataloğa ulaşılamadı.");
+  },
+  async "the outline of the maker link and the retry button stays above the round buttons"() {
+    for (const [status,text] of [[200,"Katalogda henüz yok."],[503,"Kataloğa ulaşılamadı."]]) for (const width of [320,390,1280]) {
+      const { page, context } = await home("/tr",{ids:[lower,higher],status,viewport:{width,height:730}});
+      await page.locator(name).focus();
+      await reach(page,"dt",() => page.keyboard.press("ArrowRight"));
+      await stayed(page,"/tr",text);
+      await page.keyboard.press("Tab");
+      // The straight part of the lower line, with the round buttons and without them. Without the outline it must differ.
+      const at = await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return {x:Math.round(box.left)+8,y:Math.round(box.bottom)+4,width:Math.round(box.width)-16,height:2}; });
+      const line = async style => (await page.screenshot({clip:at,animations:"disabled",style})).toString("base64");
+      const whole = await line();
+      assert.notEqual(await line(":focus-visible{outline-color:transparent!important}"),whole,"the line is not in the picture at "+width);
+      assert.equal(await line("section[data-running] [data-model]+div{visibility:hidden!important}"),whole,"a round button covers the line at "+width+" with status "+status);
+      await context.close();
+    }
   }
 };
 

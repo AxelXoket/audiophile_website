@@ -127,6 +127,34 @@ test("captcha is scoped to the attempted action", async () => {
   assert.equal((await authenticate(captcha("login"), login, signal)).next, "captcha");
   await assert.rejects(authenticate(captcha("register"), login, signal), { status: 403 });
 });
+test("a reset and a new code each have their own answer", async () => {
+  const seen = [];
+  const send = reply => async (path, opts) => {
+    if (path === "/auth/session") return json({ csrfToken: "before" });
+    seen.push([path, opts.body, opts.headers["Content-Type"], opts.headers["X-CSRF-Token"]]);
+    return reply();
+  };
+  const empty = (status, more = {}) => () => new Response(null, { status, headers: { ...headers, ...more } });
+  const forgot = { path: "/auth/password/forgot", body: { email: "listener@example.invalid", language: "tr" } };
+  const reset = { path: "/auth/password/reset", body: { code: "ABCD2345", password: "synthetic", confirmation: "synthetic" } };
+  assert.equal((await authenticate(send(empty(202)), forgot, signal)).next, "reset");
+  assert.equal((await authenticate(send(empty(204)), reset, signal)).next, "login");
+  // A new registration code is asked for without a body.
+  assert.equal((await authenticate(send(empty(202)), { path: "/auth/register/resend" }, signal)).next, "email");
+  assert.deepEqual(seen.map(([path, body, type]) => [path, body && JSON.parse(body), type]), [[forgot.path, forgot.body, "application/json"],
+    [reset.path, reset.body, "application/json"], ["/auth/register/resend", undefined, undefined]]);
+  assert.deepEqual(seen.map(item => item[3]), ["before", "before", "before"]);
+  // The human check of a reset answers to its own name only.
+  const challenge = action => send(() => Response.json({ action, siteKey: "fixture", code: "captcha_required" },
+    { status: 403, headers: { ...headers, "Content-Type": "application/problem+json" } }));
+  assert.deepEqual(await authenticate(challenge("forgot"), forgot, signal), { next: "captcha", action: "forgot", siteKey: "fixture" });
+  await assert.rejects(authenticate(challenge("login"), forgot, signal), { status: 403 });
+  await assert.rejects(authenticate(challenge("forgot"), { path: "/auth/register/resend" }, signal), { status: 403 });
+  // The success of another address is no answer, and a wait reaches the page.
+  await assert.rejects(authenticate(send(empty(204)), forgot, signal), { status: 503 });
+  await assert.rejects(authenticate(send(empty(202)), reset, signal), { status: 503 });
+  await assert.rejects(authenticate(send(empty(429, { "Retry-After": "45" })), forgot, signal), { status: 429, retryAfter: 45 });
+});
 test("temporary errors never replay credentials", async () => {
   const calls = [];
   await assert.rejects(authenticate(authFixture(() => json({}, 429), calls), login, signal), { status: 429 });

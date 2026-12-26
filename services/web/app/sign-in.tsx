@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { HumanCheck, type Challenge } from "./challenge";
-import { authenticate, lapsedCheckpoint, registrationError, restoreCheckpoint, signInOptions, type Checkpoint, type RegistrationField } from "./access";
-import { arrival, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
+import { authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
+  type Checkpoint, type Operation, type RegistrationField } from "./access";
+import { arrival, carriedStep, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
 import { AccountError } from "./account";
 import { Icon } from "./Icons";
 import { Pending, refusals, retryIn } from "./Pending";
@@ -10,11 +11,30 @@ import m from "./motion.module.css";
 import { Starlight, type Playback } from "./Starlight";
 import entry from "./starlight.module.css";
 
-function rememberStep(step?: Checkpoint) {
+type Clock = ReturnType<typeof codeClock>;
+
+/** Keeps a step in this history entry: its name, when it began and the times of its code. Nothing that was typed. */
+function rememberStep(step?: Checkpoint, clock?: Clock) {
   const state = { ...history.state };
-  if (step) state.check = { step, time:Date.now() };
+  if (step) state.check = { step, time:state.check?.step === step ? state.check.time : Date.now(), ...clock };
   else delete state.check;
   history.replaceState(state, "", location.pathname + location.hash);
+}
+
+/** Asks for a new code. It stays shut until its time and shows what is left, read from the clock on every tick, so a
+ * tab that was away is right again within a second. Its name never changes, so nothing is read out each second. */
+function Again({ tr, open, shut, send }: { tr: boolean; open: number; shut: boolean; send: () => void }) {
+  const [, tick] = useReducer((count: number) => count + 1, 0);
+  const left = Math.ceil((open - Date.now()) / 1000), waiting = left > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [waiting, open]);
+  return <button type="button" disabled={shut || waiting} onClick={send}>
+    {tr ? "Yeni kod gönder" : "Send a new code"}
+    <span aria-hidden="true">{waiting && Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")}</span>
+  </button>;
 }
 
 export function SignIn({ target, mode, legacy, playback, identity, reason = "", leave }: {
@@ -25,19 +45,27 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   const [check, setCheck] = useState(() => {
     if (location.pathname === "/account" && location.search === "?factor=required") return "google-factor" as const;
     if (location.search === "?verify=google") return "google-check" as const;
+    // A step that came along from the page's other language settles in this history entry.
+    const carried = carriedStep("consume");
+    if (carried && !history.state?.check) history.replaceState({ ...history.state, check:carried }, "");
     return restoreCheckpoint(history.state?.check);
   });
-  const step = check === "email" ? "email" : check === "factor" || check === "google-factor" ? "authenticator" : mode;
+  const step = check === "email" || check === "forgot" || check === "reset" ? check :
+    check === "factor" || check === "google-factor" ? "authenticator" : mode;
   const registration = step === "register";
   const credentials = registration || step === "login";
+  // The two steps that wait for a mailed code, and the two that live on the sign-in page without being its form.
+  const mailed = step === "email" || step === "reset", aside = step === "forgot" || step === "reset";
+  const [clock, setClock] = useState(() => codeClock(history.state?.check));
   const [busy, setBusy] = useState(false);
+  const gone = tr ? "Kayıt süresi doldu. Formu yeniden gönder." : "Registration expired. Submit the form again.";
   const [notice, setNotice] = useState(() => {
     // A step that ran out of time left its mark in this history entry. The first form is back, so say why.
     const lapsed = lapsedCheckpoint(history.state?.check);
-    return lapsed === "email" ? tr ? "Kodun süresi doldu. Formu yeniden gönder." : "The code expired. Submit the form again." :
-      lapsed ? tr ? "Doğrulama adımının süresi doldu. Yeniden giriş yap." : "The verification step expired. Sign in again." : reason;
+    return lapsed === "email" ? gone : !lapsed || lapsed === "forgot" || lapsed === "reset" ? reason :
+      tr ? "Doğrulama adımının süresi doldu. Yeniden giriş yap." : "The verification step expired. Sign in again.";
   });
-  const [invalid, setInvalid] = useState<RegistrationField>();
+  const [invalid, setInvalid] = useState<RegistrationField | "code">();
   const [challenge, setChallenge] = useState<Challenge>();
   const [captcha, setCaptcha] = useState("");
   const [google, setGoogle] = useState("");
@@ -47,9 +75,13 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   const [remember, setRemember] = useState(() =>
     step === "login" && check === "google-check" && rememberGoogle("read"));
   const pending = useRef<AbortController | null>(null);
-  const code = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLInputElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
+  // The address a reset code was asked for. It lives in this page only, so a new code needs it typed again after a reload.
+  const address = useRef("");
+  const moved = useRef(false);
   const messages = {
+    code: tr ? "Kod sekiz karakter olmalı." : "The code has eight characters.",
     username: tr ? "3-32 karakter kullan. Harf veya rakamla başla." : "Use 3-32 characters. Start with a letter or digit.",
     email: tr ? "Geçerli bir e-posta adresi gir." : "Enter a valid email address.",
     password: tr ? "15-256 karakter ve en az iki farklı karakter kullan." : "Use 15-256 characters with at least two different characters.",
@@ -61,10 +93,21 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     else if (!check && history.state?.check) rememberStep();
     if (registration || check !== "google-check") rememberGoogle("clear");
     if (!check) googleSelection("clear", location);
-    return () => pending.current?.abort();
+    // The other language is another document. A step in progress moves there with the reader and leaves this entry,
+    // so the way back finds no half step. A click that opens another tab takes nothing along.
+    const carry = (event: MouseEvent) => {
+      if (!history.state?.check || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+          !(event.target as Element).closest("a[hreflang]")) return;
+      carriedStep("save", history.state.check);
+      rememberStep();
+    };
+    document.addEventListener("click", carry);
+    return () => { document.removeEventListener("click", carry); pending.current?.abort(); };
   }, []);
   useEffect(() => {
-    if (!credentials) { code.current?.focus(); return; }
+    if (!credentials) { setLoading(false); setFailed(false); first.current?.focus(); return; }
+    // A form that came back in place takes the focus its step held.
+    if (moved.current) first.current?.focus();
     const controller = new AbortController();
     setLoading(true);
     setFailed(false);
@@ -81,7 +124,28 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [credentials, attempt]);
+  }, [step, attempt]);
+  useEffect(() => {
+    if (!mailed) return;
+    const timer = setTimeout(() => setNotice(tr ? "Kodun süresi doldu. Yeni kod gönder." : "The code expired. Send a new code."),
+      Math.max(0, clock.sent + codeLife - Date.now()));
+    return () => clearTimeout(timer);
+  }, [mailed, clock.sent]);
+
+  /** Opens a step in place and keeps it in this history entry. Without a step the page's own form comes back. */
+  function move(next?: Checkpoint, times?: Clock) {
+    rememberStep(next, times);
+    if (times) setClock(times);
+    setInvalid(undefined);
+    setChallenge(undefined);
+    moved.current = true;
+    setCheck(next);
+  }
+  /** A link that changes the step in place. Its address is this page, so a new tab opens the sign-in form. */
+  const turn = (next?: Checkpoint) => (event: { preventDefault(): void }) => {
+    event.preventDefault();
+    if (!busy) { setNotice(""); move(next); }
+  };
 
   async function submit(form: HTMLFormElement) {
     if (pending.current || busy) return;
@@ -89,7 +153,10 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     const field = (key: string) => String(fields.get(key) ?? "");
     const signup = { username:field("username"), email:field("email"),
       password:field("password"), confirmation:field("confirmation") };
-    const error = registration && registrationError(signup);
+    // A pasted code may carry spaces. They go before the length is judged.
+    const typed = field("code").replace(/\s/g, "");
+    const error = registration ? registrationError(signup) : mailed && [...typed].length !== 8 ? "code" :
+      step === "reset" ? passwordError(signup.password, signup.confirmation) : null;
     setNotice("");
     if (error) {
       setInvalid(error);
@@ -99,28 +166,56 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     setInvalid(undefined);
     rememberGoogle("clear");
     if (check !== "google-factor") googleSelection("clear",location);
+    const proof = challenge?.action === step ? captcha : undefined;
+    if (step === "forgot") address.current = signup.email;
+    await request(step === "login" ? {
+      path:"/auth/login", body:{ identifier:field("identifier"), password:field("password"),
+        remember:fields.has("remember"), captcha:proof }
+    } : step === "register" ? {
+      path:"/auth/register", body:{ ...signup, captcha:proof, language:page.lang }
+    } : step === "forgot" ? forgot() : step === "reset" ? {
+      path:"/auth/password/reset", body:{ code:typed, password:signup.password, confirmation:signup.confirmation }
+    } : step === "email" ? { path:"/auth/verify-email", body:{ code:typed } } : { path:"/auth/factor", body:{ code:field("code") } });
+  }
+
+  /** The request for a reset code, to the address this page holds and with the human check it may have asked for. */
+  const forgot = (): Operation => ({ path:"/auth/password/forgot",
+    body:{ email:address.current, language:page.lang, captcha:challenge?.action === "forgot" ? captcha : undefined } });
+
+  /** A new code. The server knows the address of a registration. A reset has it only in this page. */
+  function again() {
+    if (pending.current || busy) return;
+    if (step === "reset" && !address.current) { setNotice(""); move("forgot"); return; }
+    setInvalid(undefined);
+    // The button shuts while the request runs. Focus moves first, so it never falls to the page.
+    first.current?.focus();
+    void request(step === "reset" ? forgot() : { path:"/auth/register/resend" }, true);
+  }
+
+  /** One request at a time: the form's own step, or a new code. Each answer moves the step or says why not. */
+  async function request(action: Operation, resent = false) {
     const controller = new AbortController();
     pending.current = controller;
-    const proof = challenge?.action === step ? captcha : undefined;
+    setNotice("");
     setCaptcha("");
     setChallenge(undefined);
     setBusy(true);
     let navigating = false;
     try {
-      const result = await authenticate(fetch, step === "login" ? {
-        path:"/auth/login", body:{ identifier:field("identifier"), password:field("password"),
-          remember:fields.has("remember"), captcha:proof }
-      } : step === "register" ? {
-        path:"/auth/register", body:{ ...signup, captcha:proof }
-      } : { path:step === "email" ? "/auth/verify-email" : "/auth/factor", body:{ code:field("code") } },
-      controller.signal, true);
+      const result = await authenticate(fetch, action, controller.signal, true);
       if (controller.signal.aborted) return;
+      const now = Date.now(), fresh = { sent:now, open:now + codeGap };
       if (result.next === "member") {
         rememberStep();
         const destination = check === "google-factor" ? googleSelection("consume",location) : null;
         navigating = true;
         leave();
         location.replace(arrival(destination || (legacy ? null : workspaceUrl(area,page,ids))));
+      } else if (result.next === "login" && step === "reset") {
+        // The password changed and nobody is signed in. The sign-in form says so until the next request or reload.
+        address.current = "";
+        move();
+        setNotice(tr ? "Parolan değişti. Giriş yap." : "Password changed. Sign in.");
       } else if (result.next === "login") {
         rememberStep();
         mailConfirmed("save");
@@ -129,19 +224,34 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       } else if (result.next === "captcha") {
         setChallenge(result);
         setNotice(tr ? "Doğrulamayı tamamlayıp yeniden dene." : "Complete verification and submit again.");
-      } else {
-        const next = result.next === "email" ? "email" : "factor";
-        rememberStep(next);
-        setCheck(next);
-      }
+      } else if (resent) {
+        // The earlier code is void. The field empties for the new one.
+        move(check, fresh);
+        if (first.current) first.current.value = "";
+        setNotice(tr ? "Yeni kod gönderildi." : "A new code was sent.");
+      } else if (result.next === "authenticator") move("factor");
+      else move(result.next, fresh);
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof AccountError ? error.status : 0;
       const wait = error instanceof AccountError && error.retryAfter;
-      setNotice(status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip tekrar dene." : "Wait before trying again." :
+      // A refused new code tells when the next one may be asked for. The button stays shut until then.
+      if (resent && wait) move(check, { sent:clock.sent, open:Date.now() + wait * 1000 });
+      // The pending registration is over. Its form comes back.
+      const over = resent && status === 401 && step === "email";
+      if (over) { rememberStep(); setCheck(undefined); }
+      if (status === 422 && step === "forgot") { setInvalid("email"); first.current?.focus(); return; }
+      // A limit on new passwords ends with the code itself, so waiting would not help.
+      const spent = step === "reset" && !resent && wait && wait >= 600;
+      setNotice(spent ? tr ? "Deneme hakkın doldu. Yeni kod iste." : "No tries left. Ask for a new code." :
+        status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip tekrar dene." : "Wait before trying again." :
+        over ? gone :
         status === 401 ? credentials ? tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details." :
+          mailed ? tr ? "Kod yanlış ya da süresi dolmuş. Yeni kod iste." : "The code is wrong or expired. Ask for a new code." :
           tr ? "Kodu kontrol et veya yeniden başla." : "Check the code or start again." :
-        status === 422 ? tr ? "Bilgilerini ve parolanı kontrol et." : "Check your details and password." :
+        status === 422 ? step === "reset" ? tr ? "Bu parola olmaz. Adından ve e-postandan farklı, daha zor bir parola seç." :
+            "Not this password. Choose a harder one, unlike your name and email." :
+          tr ? "Bilgilerini ve parolanı kontrol et." : "Check your details and password." :
         tr ? "İşlem tamamlanamadı. Tekrar dene." : "Request failed. Try again.");
       live.current?.focus();
     } finally {
@@ -150,21 +260,28 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     }
   }
 
-  function errors(key: RegistrationField) {
+  function errors(key: NonNullable<typeof invalid>) {
     return invalid === key ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
   }
   // The message stands with the field it is about.
-  const told = (key: RegistrationField) => invalid === key && <p id="access-error" role="alert">{messages[key]}</p>;
-  const title = {
-    login: tr ? "Giriş yap" : "Sign in", register:tr ? "Hesap oluştur" : "Create account",
-    email: tr ? "E-postanı doğrula" : "Verify your email",
-    authenticator:tr ? "İki adımlı doğrulama" : "Two-step verification"
+  const told = (key: NonNullable<typeof invalid>) => invalid === key && <p id="access-error" role="alert">{messages[key]}</p>;
+  const [title, lead] = {
+    login: [tr ? "Giriş yap" : "Sign in"], register:[tr ? "Hesap oluştur" : "Create account"],
+    email: [tr ? "E-postanı doğrula" : "Verify your email",
+      tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email."],
+    authenticator:[tr ? "İki adımlı doğrulama" : "Two-step verification"],
+    forgot: [tr ? "Parolanı sıfırla" : "Reset your password", tr ? "Hesabının e-postasını gir." : "Enter your account's email."],
+    // The same line for every address: it never tells whether an account exists.
+    reset: [tr ? "Yeni parola belirle" : "Set a new password",
+      tr ? "E-posta kayıtlıysa kod gönderildi." : "If the email is registered, a code was sent."]
   }[step];
   const ready = credentials && !legacy && !check && !busy && !loading && !failed &&
     !challenge && !invalid && !notice;
+  const link = ready ? c.switchEntry + " " + m.plainLink : c.switchEntry;
+  const widget = challenge && <HumanCheck tr={tr} request={challenge} accept={setCaptcha}/>;
   const form = <div className={ready ? c.auth + " " + m.readyEntry : c.auth}>
     <h1>{title}</h1>
-    {step === "email" && <p>{tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email."}</p>}
+    {lead && <p>{lead}</p>}
     {step === "login" && history.state?.registered && <p role="status">{history.state.registered === "mail" ?
       tr ? "E-posta doğrulandı. Giriş yap." : "Email confirmed. Sign in." :
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
@@ -204,43 +321,66 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     }}>
       {registration && <>
         <label>{tr ? "Kullanıcı adı" : "Username"}
-          <input name="username" autoComplete="username" required {...errors("username")} aria-details="name-guide"/></label>
+          <input ref={first} name="username" autoComplete="username" required {...errors("username")} aria-details="name-guide"/></label>
         <small id="name-guide">{tr ? "İngilizce harf, rakam, nokta, alt çizgi veya kısa çizgi kullan." :
           "Use English letters, numbers, dots, _ or -."}</small>
         {told("username")}
+      </>}
+      {(registration || step === "forgot") && <>
         <label>{tr ? "E-posta" : "Email"}
-          <input name="email" type="email" autoComplete="email" required {...errors("email")}/></label>
+          <input ref={registration ? undefined : first} name="email" type="email" autoComplete="email" required
+            defaultValue={registration ? undefined : address.current} {...errors("email")}/></label>
         {told("email")}
       </>}
       {step === "login" && <label>{tr ? "E-posta veya kullanıcı adı" : "Email or username"}
-        <input name="identifier" autoComplete="username" required/></label>}
-      {credentials ? <>
-        <label>{tr ? "Parola" : "Password"}
+        <input ref={first} name="identifier" autoComplete="username" required/></label>}
+      {!credentials && step !== "forgot" && <>
+        <label>{mailed ? tr ? "E-posta kodu" : "Email code" : tr ? "Doğrulama veya kurtarma kodu" : "Authenticator or recovery code"}
+          {/* A pasted code may carry spaces, so the field does not cut a mailed code at eight. */}
+          <input ref={first} name="code" maxLength={mailed ? 64 : 32} autoComplete="one-time-code" required
+            {...(mailed && { autoCapitalize:"characters", autoCorrect:"off", spellCheck:false })} {...errors("code")}/></label>
+        {told("code")}
+      </>}
+      {(credentials || step === "reset") && <>
+        <label>{step === "reset" ? tr ? "Yeni parola" : "New password" : tr ? "Parola" : "Password"}
           <input type="password" name="password" required {...errors("password")}
-            autoComplete={registration ? "new-password" : "current-password"}/></label>
-        {registration ? <>
-          <small>{tr ? "15-256 karakter kullan." : "Use 15-256 characters."}</small>
-          {told("password")}
-          <label>{tr ? "Parolayı doğrula" : "Confirm password"}
-            <input type="password" name="confirmation" autoComplete="new-password" required {...errors("confirmation")}/></label>
-          {told("confirmation")}
-        </> : <label className={c.remember}><input type="checkbox" name="remember" checked={remember} onChange={event => {
+            autoComplete={step === "login" ? "current-password" : "new-password"}/></label>
+        {step === "login" ? <div className={c.help}>
+          <label className={c.remember}><input type="checkbox" name="remember" checked={remember} onChange={event => {
             setRemember(event.currentTarget.checked);
             if (check === "google-check") rememberGoogle(event.currentTarget.checked ? "save" : "clear");
           }}/>
-          {tr ? "Beni 30 gün hatırla" : "Remember me for 30 days"}</label>}
-      </> : <label>{step === "email" ? tr ? "E-posta kodu" : "Email code" :
-        tr ? "Doğrulama veya kurtarma kodu" : "Authenticator or recovery code"}
-        <input ref={code} name="code" maxLength={step === "email" ? 8 : 32} autoComplete="one-time-code" required/></label>}
-      {challenge && <HumanCheck tr={tr} request={challenge} accept={setCaptcha}/>}
+          {tr ? "Beni 30 gün hatırla" : "Remember me for 30 days"}</label>
+          <a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>{tr ? "Parolamı unuttum" : "Forgot password"}</a>
+        </div> : <>
+          <small>{tr ? "15-256 karakter kullan." : "Use 15-256 characters."}</small>
+          {told("password")}
+          <label>{step === "reset" ? tr ? "Yeni parolayı doğrula" : "Confirm new password" : tr ? "Parolayı doğrula" : "Confirm password"}
+            <input type="password" name="confirmation" autoComplete="new-password" required {...errors("confirmation")}/></label>
+          {told("confirmation")}
+        </>}
+      </>}
+      {step !== "reset" && widget}
       <button disabled={busy || loading || (challenge?.action === step && !captcha)} className={ready ? c.submit + " " + m.entryAction : c.submit} type="submit">
         {tr ? "Devam et" : "Continue"} <Icon name="arrow"/>
       </button>
     </form>
     {busy && <Pending tr={tr} compact/>}
     <p role="status" ref={live} tabIndex={-1}>{notice}</p>
-    <a href={entryUrl(step === "login" ? "register" : "login",target)} className={ready ? c.switchEntry + " " + m.plainLink : c.switchEntry}
-      onClick={() => { googleSelection("clear",location); rememberGoogle("clear"); rememberStep(); }}>
+    {mailed && <>
+      {/* In a reset the human check belongs to the new code, so it stands with that button. */}
+      {step === "reset" && widget}
+      <Again tr={tr} open={clock.open} shut={busy || (!!challenge && !captcha)} send={again}/>
+      {step === "reset" && <p>{tr ? "Google ile kaydolduysan Google ile giriş yap." : "If you signed up with Google, sign in with Google."}</p>}
+    </>}
+    {step === "reset" && <><a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>
+      {tr ? "Adresi değiştir" : "Change address"}</a>{" "}</>}
+    <a href={entryUrl(step === "login" ? "register" : "login",target)} className={link}
+      onClick={aside ? turn() : () => {
+        // An answer that is still on its way must not write the step back into the entry being left.
+        pending.current?.abort();
+        googleSelection("clear",location); rememberGoogle("clear"); rememberStep();
+      }}>
       {step === "login" ? tr ? "Hesap oluştur" : "Create account" : tr ? "Girişe dön" : "Back to sign in"}
     </a>
   </div>;

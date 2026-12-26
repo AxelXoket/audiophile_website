@@ -14,13 +14,13 @@ The [catalog stylesheet](services/web/app/atelier.module.css) scopes tokens to t
 | --- | --- | --- | --- | --- |
 | Paper | `--base` | #fbfbfa | #0e0e10 | Page |
 | Ink | `--ink` | #191a1c · 16.82:1 | #fafafa · 18.48:1 | Model and specifications |
-| Action | `--brass` | #82542d · 6.23:1 | #edc5a0 · 12.03:1 | Selected action and source |
-| Accent | `--wave-hi` | #236786 · 6.04:1 | #b5edff · 15.17:1 | Signal highlight |
-| Danger | Reserved | #a12c32 · 6.94:1 | #ffaca5 · 10.74:1 | Destructive action plus explicit text |
+| Action | `--signal` | #3d616e · 6.47:1 | #c6e2ec · 14.23:1 | Links, selected items and sources |
+| Accent | `--wave-hi` | #4d93a9 · 3.35:1 | #c8eef9 · 15.66:1 | Signal highlight |
+| Danger | `--danger` | #a12c32 · 6.94:1 | #ffaca5 · 10.74:1 | Refused field or destructive action, always with text |
 | Secondary | `--sub` | #606164 · 5.98:1 | #b8b8bf · 9.78:1 | Units and credits |
-| Focus | `--focus` | #196387 · 6.39:1 | #90d3fa · 11.83:1 | Keyboard outline |
+| Focus | `--focus` | #2e7288 · 5.23:1 | #a6dcee · 12.94:1 | Keyboard outline |
 
-Danger is a proposed role. Introduce a token when a destructive catalog action ships. Cards use `--ground` (#fff or #19191c). Keep reflections outside text. Do not rely on color for selection or stock. Check the actual surface for each new pairing. The figures above cover flat colors only. Use [WCAG contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and at least 4.5:1 for ordinary text. Recheck overlays separately.
+By day, a filled button carries dark words, #15262d, on a pale film of ice, pearl and champagne. At night, it carries ice words, #eaf7fc, on dark glass lit with ice from below, because a bright surface glares there. Cards use `--ground` (#fff or #19191c). Keep reflections outside text. Do not rely on color for selection or stock. Check the actual surface for each new pairing. The figures above cover flat colors only. Use [WCAG contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and at least 4.5:1 for ordinary text. Recheck overlays separately.
 
 ## 3. Type
 
@@ -32,13 +32,14 @@ Load the local variable fonts. Use Space Grotesk for the name and model hierarch
 | Display | 54 to 82 px, weight 440 | One page heading |
 | Detail heading | 28 to 36 px | Wrap long names |
 | Model | 20 to 28 px, weight 515 | Keep suffix and generation |
-| Reading | 14 px, line height 1.48 | Allow zoom and text reflow |
+| Reading | 14 px, line height 1.55 | Allow zoom and text reflow. A long description takes 1.7 |
+| Field | 16 px, weight 400 | Even digits for prices, weights and codes |
 
 Use local fallbacks while loading. Check İ, ı, Ş, Ğ, Ü, 32 Ω and ATH-CKS30TW+ in the same card.
 
 ## 4. Shape, space and light
 
-Use an 8 px corner for product surfaces. Work in 4, 8, 12, 16, 24 and 32 px intervals. Keep the product plane consistent between cards. Light belongs at the edge, with a quiet neutral center. Use `--shade` (#21170c12 or #0003) for separation. Avoid a new shadow on every text group. Align the name, key fact and action across a row even if a photo is missing.
+Use an 8 px corner for product surfaces, fields and buttons. Work in 4, 8, 12, 16, 24 and 32 px intervals. Keep the product plane consistent between cards. Light belongs at the edge, with a quiet neutral center. Use `--shade` (#21170c12 or #0003) for separation. Avoid a new shadow on every text group. Align the name, key fact and action across a row even if a photo is missing.
 
 ## 5. Voice
 

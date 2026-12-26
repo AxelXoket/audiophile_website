@@ -35,6 +35,17 @@ public sealed class AccountSession(NpgsqlDataSource data, IAntiforgery antiforge
                 return Results.Problem(statusCode: 401);
         }
 
+        // A body that arrives slowly must not hold the locks this session takes, or it could keep a sign-out or a
+        // password reset waiting. Read it whole before the transaction opens.
+        if (!HttpMethods.IsGet(http.Request.Method))
+        {
+            http.Request.EnableBuffering(AccountServer.BodyLimit, AccountServer.BodyLimit);
+            // A body over the limit is refused with its own status, as it was when the endpoint read it.
+            try { await http.Request.Body.CopyToAsync(Stream.Null, cancel); }
+            catch (BadHttpRequestException error) { return Results.Problem(statusCode: error.StatusCode); }
+            http.Request.Body.Position = 0;
+        }
+
         TokenHash = Digest(token);
         await using var connection = await data.OpenConnectionAsync(cancel);
         await using var tx = await connection.BeginTransactionAsync(cancel);

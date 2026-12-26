@@ -488,7 +488,8 @@ public sealed partial class CatalogTests
         await using var reader=await fixture.Connect(db,"test_reader");
         await Denied("42501",()=>Execute(account,"SELECT accounts.begin_login(NULL,NULL,NULL,false)"));
         await Denied("42501",()=>Execute(account,"SELECT accounts.complete_factor(NULL,NULL,NULL,NULL)"));
-        foreach (var call in new[]{ "login_position()", "start_session(NULL,NULL,NULL,false,NULL,1)",
+        foreach (var call in new[]{ "login_position()", "start_session(NULL,NULL,NULL,false,NULL,1)", "start_session(NULL,NULL,NULL,false,NULL,1,NULL)",
+            "renew_registration(NULL,NULL,1)", "reserve_reset(NULL,NULL,NULL,1)", "reset_password(NULL,NULL,NULL,NULL,NULL)",
             "finish_session(NULL,NULL,NULL,NULL,NULL)", "active_sessions(NULL,1)", "end_sessions(NULL)" })
             await Denied("42501",()=>Execute(reader,"SELECT accounts."+call));
         Assert.Equal("signed",await Scalar(account,"""

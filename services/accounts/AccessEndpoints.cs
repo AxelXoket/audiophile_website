@@ -16,7 +16,11 @@ internal static class AccessEndpoints
 {
     private const string Registration = "__Host-registration";
     private const string Challenge = "__Host-factor";
-    internal sealed record Signup(string? Username, string? Email, string? Password, string? Confirmation, string? Captcha);
+    private const string Reset = "__Host-reset";
+    internal sealed record Signup(string? Username, string? Email, string? Password, string? Confirmation,
+        string? Captcha, string? Language = null);
+    internal sealed record Forgotten(string? Email, string? Language, string? Captcha);
+    internal sealed record NewPassword(string? Code, string? Password, string? Confirmation);
     internal sealed record Login(string? Identifier, string? Password, bool Remember, string? Captcha);
     internal sealed record Proof(string? Code, string? Enrollment = null);
     internal sealed record GoogleLogin(bool Remember, string? Captcha);
@@ -35,13 +39,21 @@ internal static class AccessEndpoints
         guest.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            if ((!http.Request.HasFormContentType && !http.Request.Headers.ContainsKey("X-CSRF-Token")) ||
-                !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
-                return Results.Problem(statusCode: 403);
+            try
+            {
+                if ((!http.Request.HasFormContentType && !http.Request.Headers.ContainsKey("X-CSRF-Token")) ||
+                    !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
+                    return Results.Problem(statusCode: 403);
+            }
+            // A form that cannot be read carries no token.
+            catch (AntiforgeryValidationException) { return Results.Problem(statusCode: 403); }
             return await next(context);
         });
         guest.MapPost("/register", Register);
+        guest.MapPost("/register/resend", Resend);
         guest.MapPost("/verify-email", Confirm);
+        guest.MapPost("/password/forgot", Forgot);
+        guest.MapPost("/password/reset", ChangePassword);
         guest.MapPost("/login", SignIn);
         guest.MapPost("/factor", Factor);
         guest.MapPost("/google", async (HttpContext http, AccessSecurity access) =>
@@ -131,11 +143,11 @@ internal static class AccessEndpoints
         return Results.Redirect("/" + language + "/login#registered");
     }
 
-    private static void Pending(HttpContext http, string name, string value, int minutes) =>
+    private static void Pending(HttpContext http, string name, string value, int minutes, int seconds = 0) =>
         http.Response.Cookies.Append(name, value, new CookieOptions
         {
             Path = "/", HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict,
-            MaxAge = TimeSpan.FromMinutes(minutes)
+            MaxAge = TimeSpan.FromSeconds(minutes * 60 + seconds)
         });
 
     private static byte[]? Ticket(HttpContext http, string name) =>
@@ -167,15 +179,81 @@ internal static class AccessEndpoints
         var mail = input.Email?.Trim().ToLowerInvariant() ?? "";
         if (!Regex.IsMatch(name, @"\A[a-z0-9][a-z0-9_.-]{2,31}\z") || !ValidMail(mail) ||
             input.Password is not { } password || password != input.Confirmation ||
-            !ValidPassword(password, name, mail)) return Results.Problem(statusCode: 422);
+            !ValidPassword(password, name, mail) || input.Language is not (null or "tr" or "en"))
+            return Results.Problem(statusCode: 422);
+        if (delivery.RegisterWait(http.Request.Cookies[Registration], name, mail) is > 0 and var seconds)
+            return AccessSecurity.Limited(http, seconds);
         if (await access.Check(http, "register", input.Captcha, mail) is { } denied) return denied;
         if (!access.MailEnabled) return Results.Problem(statusCode: 503);
         var hash = await access.Password(password, true, null, ct);
-        if (hash == null) return AccessSecurity.Limited(http, busy: true);
-        var receipt = delivery.Enqueue(name, mail, hash, http.Request.Cookies[Registration]);
+        if (hash == null) return AccessSecurity.Limited(http, 1);
+        var receipt = delivery.Enqueue(name, mail, hash, input.Language ?? "en", http.Request.Cookies[Registration]);
         if (receipt == null) return Results.Problem(statusCode: 503);
-        Pending(http, Registration, receipt, 10);
+        Pending(http, Registration, receipt, 30);
         return Results.Accepted();
+    }
+
+    // The answer depends on the cookie and on the counts alone. Whether a row still waits is found out later.
+    private static async Task<IResult> Resend(HttpContext http, AccessSecurity access, RegistrationMail delivery)
+    {
+        if (delivery.Pending(http.Request.Cookies[Registration]) is not { } waiting)
+            return Results.Problem(statusCode: 401);
+        if (delivery.Wait(waiting.Sent) is > 0 and var seconds) return AccessSecurity.Limited(http, seconds);
+        if (await access.Check(http, "register", null, waiting.Mail, challenge: false) is { } denied) return denied;
+        if (!access.MailEnabled || delivery.Renew(waiting) is not { } next) return Results.Problem(statusCode: 503);
+        Pending(http, Registration, next.Receipt, 0, next.Seconds);
+        return Results.Accepted();
+    }
+
+    private static async Task<IResult> Forgot(Forgotten input, HttpContext http, AccessSecurity access,
+        RegistrationMail delivery)
+    {
+        var mail = input.Email?.Trim().ToLowerInvariant() ?? "";
+        if (!ValidMail(mail) || input.Language is not ("tr" or "en")) return Results.Problem(statusCode: 422);
+        if (delivery.ResetWait(http.Request.Cookies[Reset], mail) is > 0 and var seconds)
+            return AccessSecurity.Limited(http, seconds);
+        if (await access.Check(http, "forgot", input.Captcha, mail) is { } denied) return denied;
+        if (!access.MailEnabled || delivery.Forget(mail, input.Language) is not { } receipt)
+            return Results.Problem(statusCode: 503);
+        Pending(http, Reset, receipt, 10);
+        return Results.Accepted();
+    }
+
+    // The code is judged before the new password is hashed, so a wrong code costs the service no hash.
+    private static async Task<IResult> ChangePassword(NewPassword input, HttpContext http, AccessSecurity access,
+        RegistrationMail delivery, NpgsqlDataSource data, CancellationToken ct)
+    {
+        if (input.Password is not { } password || password != input.Confirmation || !ValidPassword(password, "", ""))
+            return Results.Problem(statusCode: 422);
+        if (await access.Check(http, "reset", null, challenge: false) is { } denied) return denied;
+        var code = string.Concat((input.Code ?? "").Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
+        if (code.Length != 8 || delivery.ResetProof(http.Request.Cookies[Reset], code) is not { } proof)
+            return Results.Problem(statusCode: 401);
+        // The member's name and address are kept as keyed digests, so the password is compared in the same form.
+        var lowered = password.ToLowerInvariant();
+        async Task<object?> Judged(string? hash)
+        {
+            await using var cmd = data.CreateCommand(
+                "SELECT accounts.reset_password($1,$2,$3,$4,$5) WHERE row_security_active('accounts.collection')");
+            cmd.Parameters.AddWithValue(proof.Ticket);
+            cmd.Parameters.AddWithValue(proof.Code);
+            cmd.Parameters.Add(new() { Value = (object?)hash ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text });
+            cmd.Parameters.AddWithValue(access.Index("username", lowered));
+            cmd.Parameters.AddWithValue(access.Index("email", lowered));
+            return await cmd.ExecuteScalarAsync(ct);
+        }
+        static IResult Refused(object? result) => Results.Problem(statusCode: result is "invalid" ? 401 : 503);
+        // Without a password the database only says whether the code is right, and "weak" means that it is.
+        if (await Judged(null) is not "weak" and var wrong) return Refused(wrong);
+        // One code pays for ten hashes, so its holder cannot keep the service busy with it.
+        if (await access.Hit("reset/ticket", Convert.ToHexString(proof.Ticket), ct) > 10) return AccessSecurity.Limited(http);
+        var hash = await access.Password(password, true, null, ct);
+        if (hash == null) return AccessSecurity.Limited(http, 1);
+        var result = await Judged(hash);
+        if (result is "weak") return Results.Problem(statusCode: 422);
+        if (result is not "done") return Refused(result);
+        Pending(http, Reset, "", 0);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Confirm(Proof input, HttpContext http, RegistrationMail delivery, CancellationToken ct)
@@ -205,9 +283,9 @@ internal static class AccessEndpoints
             if (await rows.ReadAsync(ct)) (member, hash, started) = (rows.GetGuid(0), rows.GetString(1), rows.GetInt64(2));
         }
         var verified = await access.Password(password, false, hash, ct);
-        if (verified == null) return AccessSecurity.Limited(http, busy: true);
+        if (verified == null) return AccessSecurity.Limited(http, 1);
         if (verified.Length == 0) return Results.Problem(statusCode: 401);
-        return await Begin(http, null, member, input.Remember, started);
+        return await Begin(http, null, member, input.Remember, started, hash: verified);
     }
 
     // The browser may omit this preference. Never use it to authorize a request.
@@ -218,18 +296,24 @@ internal static class AccessEndpoints
         _ => DBNull.Value
     };
 
-    internal static async Task<IResult> Begin(HttpContext http, byte[]? subject, Guid? member, bool remember, long started, bool web = false)
+    // `hash` is the password hash that a local sign-in checked. The database refuses it once it is no longer the
+    // member's, so a password that was replaced meanwhile opens nothing. A sign-in without a password keeps the
+    // older form of the function, which refuses a member who has one.
+    internal static async Task<IResult> Begin(HttpContext http, byte[]? subject, Guid? member, bool remember, long started,
+        bool web = false, string? hash = null)
     {
         var data = http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         var token = AccessSecurity.RandomToken();
         await using var cmd = data.CreateCommand(
-            "SELECT accounts.start_session($1,$2,$3,$4,$5,$6) WHERE row_security_active('accounts.collection')");
+            "SELECT accounts.start_session($1,$2,$3,$4,$5,$6" + (hash == null ? "" : ",$7") +
+            ") WHERE row_security_active('accounts.collection')");
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bytea, (object?)subject ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)member ?? DBNull.Value);
         cmd.Parameters.AddWithValue(AccountSession.Digest(token));
         cmd.Parameters.AddWithValue(remember);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Boolean, MobileHint(http));
         cmd.Parameters.AddWithValue(started);
+        if (hash != null) cmd.Parameters.AddWithValue(hash);
         var result = await cmd.ExecuteScalarAsync(http.RequestAborted);
         if (result is "invalid") return Results.Problem(statusCode: 401);
         if (result is "factor")

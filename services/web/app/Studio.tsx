@@ -3,6 +3,7 @@ import { SelectedModel } from "./Reading";
 import { Crest, Icon } from "./Icons";
 import { createAccount, type Panel } from "./account";
 import { entryUrl, sections, workspaceUrl, type Workspace } from "./journey";
+import s from "./atelier.module.css";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 
@@ -167,8 +168,8 @@ export function Plans({ target }: {target:Workspace}) {
         <a className={m.nextLink} href={workspaceUrl("watches",page)!}>{tr ? "Takiplerim" : "My watches"}<Icon name="arrow"/></a>
       </article>
     </div>
-    <div className={c.links}>{(["research","assistant"] as const).map(key =>
-      <a className={m.plainLink} key={key} href={workspaceUrl(key,page)!}>{sections[key][tr ? 0 : 1]} · {tr ? "Önizleme" : "Preview"}</a>)}</div>
+    <div className={c.links+" "+s.row}>{(["research","assistant"] as const).map(key =>
+      <a key={key} href={workspaceUrl(key,page)!}>{sections[key][tr ? 0 : 1]} · {tr ? "Önizleme" : "Preview"}</a>)}</div>
   </>;
 }
 
@@ -177,9 +178,9 @@ export function Guest({ target, reason }: {target:Workspace; reason?:string}) {
   const tr = target.page.lang === "tr";
   return <div className={c.guest}>
     <p role={reason ? "status" : undefined}>{reason || (tr ? "Kişisel alanına erişmek için giriş yap." : "Sign in to access your account.")}</p>
-    <div className={c.links}>
-      <a className={m.nextLink} href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"} <Icon name="arrow"/></a>
-      <a className={m.plainLink} href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>
+    <div className={c.links+" "+s.row}>
+      <a className={s.tune} href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"} <Icon name="arrow"/></a>
+      <a href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>
     </div>
   </div>;
 }

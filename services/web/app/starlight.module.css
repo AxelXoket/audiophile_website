@@ -17,11 +17,7 @@
   box-shadow:0 14px 60px var(--shade);
 }
 .glass h1,.reserve + div h1{letter-spacing:-.05em;margin-block:18px 30px}
-.cosmos .glass form:has(input[type=password]){row-gap:15px}
-.cosmos .glass form button{min-height:52px}
-.cosmos .glass form input:not([type=checkbox]){min-height:51px}
-.glass input[type=checkbox]{accent-color:var(--brass)}
-.cosmos .glass :is(button,input:not([type="checkbox"])){border-radius:10px}
+.cosmos .glass form button{min-height:var(--field)}
 .feature{
   position:relative;
   min-width:0;
@@ -104,26 +100,21 @@
 
 .credit{display:grid;gap:5px}
 .credit a{display:grid;gap:5px;color:var(--ink);text-decoration:none}
-.credit a:hover strong{text-decoration:underline;text-underline-offset:4px}
-.credit span{font:600 13px/1.35 var(--display);letter-spacing:.2em;text-transform:uppercase;color:var(--brass)}
+@media(hover:hover){.credit a:hover strong{text-decoration:underline;text-underline-offset:4px}}
+.credit span{font:600 13px/1.35 var(--display);letter-spacing:.2em;text-transform:uppercase;color:var(--signal)}
 .credit strong{font:500 clamp(19px,2.05vw,34px)/1.15 var(--display);letter-spacing:-.028em}
-.credit svg{display:inline;margin-inline-start:9px;vertical-align:super;color:var(--brass)}
+.credit svg{display:inline;margin-inline-start:9px;vertical-align:super;color:var(--signal)}
 .feature .credit small{color:var(--sub)}
 .transport,.track{display:flex;align-items:center;gap:18px}
 .track{gap:7px}
 .track span{height:3px;width:15px;background:var(--line);border-radius:9px}
-.track span[data-current=true]{background:var(--brass)}
+.track span[data-current=true]{background:var(--signal)}
 .feature .transport button{
   width:44px;
   height:44px;
-  border-radius:50%;
-  color:var(--ink);
-  background:var(--ground);
-  border:1px solid var(--line);
 }
 .transport button[aria-disabled=true]{cursor:default}
-.feature .transport button[aria-disabled=false]:hover{background:var(--soft);border-color:var(--brass)}
-.options{min-height:calc(52px + 16px + 1lh);display:grid;align-items:center}
+.options{min-height:calc(var(--field) + 16px + 1lh);display:grid;align-items:center}
 .reserve{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .feature :is(img,canvas,.art){animation:none;transition:none}
@@ -199,18 +190,12 @@
     text-wrap:balance;
   }
   .cosmos .glass form{margin-block:7px}
-  .cosmos .glass form button{min-height:46px}
-  .cosmos .glass form input:not([type=checkbox]){
-    min-height:46px;
-    margin-top:4px;
-    padding-block:8px;
-  }
+  .cosmos .glass label:not(:has(>[type=checkbox])){gap:4px}
   .cosmos .glass form:has(input[name=password]){row-gap:7px}
-  .cosmos .glass form:has(input[name=confirmation]){row-gap:10px}
   .cosmos .glass form:has(input[name=confirmation]) > label:has(> input) + small{margin-top:0px}
   .cosmos .glass :is(input,button,a){scroll-margin-block:14px}
   /* Button, spacing and the separator line while sign-in options load. */
-  .options{min-height:calc(46px + 7px + 1lh)}
+  .options{min-height:calc(var(--field) + 7px + 1lh)}
 }
 @media(min-width:721px) and (max-width:768px){
   /* Anchor both states at the same edge regardless of their content height. */
@@ -241,4 +226,22 @@
     .feature figcaption{place-items:center;text-align:center}
     .space{top:calc(8px + var(--portrait)*.5 - var(--reach));left:-10%;right:-10%}
   }
+}
+@media(max-width:600px){
+  .credit span,.feature .credit small{font-size:12px}
+  .cosmos .glass form:has(input[name=password]){row-gap:8px}
+}
+/* The visible part of most phones. The drawing shrinks to one line beside its name, so the button of the form shows without a scroll. */
+@media(max-width:600px) and (max-height:760px) and (orientation:portrait){
+  .cosmos .layout,div:has(> .reserve){--portrait:56px;--overlap:0px}
+  .feature{grid-template-columns:56px minmax(0,1fr);column-gap:12px}
+  .feature figcaption{grid-template-columns:minmax(0,1fr) auto;align-items:center;width:100%;padding:0}
+  .credit{gap:4px}.credit a{position:relative;gap:0}
+  /* A finger gets more room than the two lines take. */
+  .credit a::after{content:"";position:absolute;inset:-6px 0}
+  .credit strong{font-size:15px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* The wave would run under the name. */
+  .track,.space{display:none}
+  .cosmos .glass,.reserve + div{padding-block-start:12px}
+  .cosmos .glass h1,.reserve + div h1{margin-block:0 12px}
 }

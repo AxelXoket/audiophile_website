@@ -2,7 +2,7 @@
 
 [Design and regeneration](../../ddd.md)
 
-98 relations · 761 columns · Table count 67 · View count 31
+99 relations · 767 columns · Table count 68 · View count 31
 
 Required means the catalog marks a column NOT NULL. A view can return non-null values without this flag.
 
@@ -179,18 +179,19 @@ Table · Row security off
 | `code_hash` | `bytea` | yes |  |
 | `attempts` | `integer` | yes | `0` |
 | `expires_at` | `timestamp with time zone` | yes |  |
+| `code_expires_at` | `timestamp with time zone` | yes |  |
 
 * `registration_attempts_not_null` `NOT NULL attempts`
+* `registration_code_expires_at_not_null` `NOT NULL code_expires_at`
 * `registration_code_hash_not_null` `NOT NULL code_hash`
 * `registration_expires_at_not_null` `NOT NULL expires_at`
 * `registration_login_key_not_null` `NOT NULL login_key`
-* `registration_mail_key_key` `UNIQUE (mail_key)`
 * `registration_mail_key_not_null` `NOT NULL mail_key`
 * `registration_password_hash_not_null` `NOT NULL password_hash`
 * `registration_pkey` `PRIMARY KEY (ticket)`
 * `registration_ticket_not_null` `NOT NULL ticket`
 * `CREATE INDEX registration_expiry ON accounts.registration USING btree (expires_at)`
-* `CREATE UNIQUE INDEX registration_mail_key_key ON accounts.registration USING btree (mail_key)`
+* `CREATE INDEX registration_mail ON accounts.registration USING btree (mail_key)`
 * `CREATE UNIQUE INDEX registration_pkey ON accounts.registration USING btree (ticket)`
 
 ### accounts.reported_comments
@@ -204,6 +205,28 @@ View · Row security off
 | `body` | `text` | no |  |
 | `reports` | `bigint` | no |  |
 | `first_report` | `timestamp with time zone` | no |  |
+
+### accounts.reset
+
+Table · Row security off
+
+| Column | Type | Required | Default or expression |
+| --- | --- | --- | --- |
+| `ticket` | `bytea` | yes |  |
+| `member_id` | `uuid` | no |  |
+| `code_hash` | `bytea` | yes |  |
+| `attempts` | `integer` | yes | `0` |
+| `expires_at` | `timestamp with time zone` | yes |  |
+
+* `reset_attempts_not_null` `NOT NULL attempts`
+* `reset_code_hash_not_null` `NOT NULL code_hash`
+* `reset_expires_at_not_null` `NOT NULL expires_at`
+* `reset_member_id_fkey` `FOREIGN KEY (member_id) REFERENCES accounts.member(id) ON DELETE CASCADE`
+* `reset_pkey` `PRIMARY KEY (ticket)`
+* `reset_ticket_not_null` `NOT NULL ticket`
+* `CREATE INDEX reset_expiry ON accounts.reset USING btree (expires_at)`
+* `CREATE INDEX reset_member ON accounts.reset USING btree (member_id)`
+* `CREATE UNIQUE INDEX reset_pkey ON accounts.reset USING btree (ticket)`
 
 ### accounts.session
 

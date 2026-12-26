@@ -115,7 +115,9 @@ export default function Member() {
           if (!premium || reading.current?.tag !== session.scopeTag) reading.current = null;
           setTools(actions(session));
         } else setTools(null);
-        setView(state);
+        // The sign-in form stays while a guest's account is read again. What was typed must not go when the tab returns.
+        const form = mode || selection().area === "account";
+        setView(shown => form && state.kind === "loading" && shown.kind === "signed-out" ? shown : state);
       });
       active.current = current;
       void current.refresh();
@@ -300,7 +302,7 @@ export default function Member() {
           </div>}
           {shown("collection") && <div className={c.block}>
             {view.collection?.length === 0 && <p>{tr ? "Henüz kayıtlı model yok." : "No saved models yet."}</p>}
-            <a className={view.collection?.length === 0 ? c.collect : undefined} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
+            <a className={view.collection?.length === 0 ? c.collect+" "+s.tune : undefined} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
             {view.collection?.length ?
               <ul>{view.collection.slice(offset,offset+6).map(item => <li key={item.variantId}>
                 {/* One item of the row: the name and, under it, the line on what the model is. */}
@@ -326,7 +328,7 @@ export default function Member() {
             restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
               <a href={workspaceUrl("premium",page)!}>{tr ? "Üyeliği incele" : "View membership"}</a></p> :
             !preview && tools && <AccountTools key={generation} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
-          {preview && <div className={c.links}><a className={m.plainLink} href={workspaceUrl(premium ? "history" : "premium",page)!}>
+          {preview && <div className={c.links+" "+s.row}><a href={workspaceUrl(premium ? "history" : "premium",page)!}>
             {premium ? tr ? "Önceki raporlar" : "Previous reports" : tr ? "Üyeliği incele" : "View membership"}
           </a></div>}
         </>}

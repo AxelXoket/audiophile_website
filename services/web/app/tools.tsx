@@ -8,6 +8,7 @@ import { watchDisplay } from "./display";
 
 import type { Workspace } from "./journey";
 import { LocalTime, ProductLink, Reading } from "./Reading";
+import s from "./atelier.module.css";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 
@@ -292,11 +293,12 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     {area === "security" && <><div className={c.block} onClickCapture={() => setOrigin("sessions")}>
     <h2>{tr ? "Cihazlar ve oturumlar" : "Devices and sessions"}</h2>
     {missing && <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>}
+    {!sessions && !missing && <p className={c.hold}>{"\u00a0"}</p>}
     {sessions && <>
       {!sessions.items.length && <p>{tr ? "Etkin oturum bulunamadı." : "No active sessions."}</p>}
       {sessions.items.map((row, index) => <p key={index}>
-        {row.current ? tr ? "Bu oturum" : "Current session" : tr ? "Diğer oturum" : "Other session"} · {row.issuedAt ? <>{tr ? "Başlangıç" : "Started"} <LocalTime value={row.issuedAt} tr={tr}/></> :
-          tr ? "Başlangıç bilinmiyor" : "Unknown start"} · {tr ? "Bitiş" : "Ends"} <LocalTime value={row.expiresAt} tr={tr}/>
+        {row.current ? tr ? "Bu oturum" : "Current session" : tr ? "Diğer oturum" : "Other session"} <span className={c.when}>· {row.issuedAt ? <>{tr ? "Başlangıç" : "Started"} <LocalTime value={row.issuedAt} tr={tr}/></> :
+          tr ? "Başlangıç bilinmiyor" : "Unknown start"}</span> <span className={c.when}>· {tr ? "Bitiş" : "Ends"} <LocalTime value={row.expiresAt} tr={tr}/></span>
       </p>)}
       {sessions.hasMore && <button disabled={busy} onClick={() => void run(() => list(page + 1))}>{tr ? "Sonraki oturumlar" : "Next sessions"}</button>}
     </>}
@@ -307,7 +309,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     </div>
     <div className={c.block} onClickCapture={() => setOrigin("factor")}>
     <h2>{tr ? "İki adımlı doğrulama" : "Two-step verification"}</h2>
-    {factor !== undefined && <p>{factor ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>}
+    <p>{factor === undefined ? "\u00a0" : factor ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>
     {/* An authenticator that is on cannot be set up a second time. */}
     {!factor && !spent && <button disabled={busy} onClick={() => void run(async () => {
       setCodes([]);
@@ -370,9 +372,9 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     ).map(item => <li key={item}>{item}</li>)}</ul>
     {erasing ? <>
       <p role="alert">{tr ? "Bu işlem geri alınamaz." : "This cannot be undone."}</p>
-      <button className={c.danger} disabled={busy} onClick={() => void exit("erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</button>
+      <button data-final disabled={busy} onClick={() => void exit("erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</button>
       <button autoFocus disabled={busy} onClick={() => setErasing(false)}>{tr ? "Vazgeç" : "Cancel"}</button>
-    </> : <button className={c.danger} autoFocus={erasing === false} disabled={busy} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
+    </> : <button data-final autoFocus={erasing === false} disabled={busy} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
     {said("erase")}
     </div></>}
     {archive && <div className={c.block}>
@@ -384,7 +386,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     {history && !history.items.length && <p>{tr ? "Geçmiş boş." : "No requests."}</p>}
     </div>}
     {premium && <>
-      {!!ids.length && <div className={c.links}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
+      {!!ids.length && <div className={c.links+" "+s.row}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
       {(watch || inbox) && <div className={c.block}>
       {missing && <button disabled={busy} onClick={() => void run(alerts)}>{
         watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</button>}

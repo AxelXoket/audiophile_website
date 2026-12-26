@@ -1,10 +1,20 @@
 import type { paths } from "./accounts.generated";
 import { AccountError } from "./account.ts";
 
-type Action = "/auth/login" | "/auth/register" | "/auth/verify-email" | "/auth/factor";
-type Operation = { [P in Action]: {
+type Action = "/auth/login" | "/auth/register" | "/auth/verify-email" | "/auth/factor" | "/auth/password/forgot" | "/auth/password/reset";
+// A new registration code has no body: the server knows the address from its own cookie.
+export type Operation = { [P in Action]: {
   path: P; body: paths[P]["post"]["requestBody"]["content"]["application/json"]
-} }[Action];
+} }[Action] | { path: "/auth/register/resend"; body?: undefined };
+
+/** What each address answers when it worked, and where the page goes next. */
+const answers = {
+  "/auth/register": [202, "email"], "/auth/register/resend": [202, "email"], "/auth/password/forgot": [202, "reset"],
+  "/auth/verify-email": [204, "login"], "/auth/password/reset": [204, "login"]
+} as const;
+/** The name under which each address asks for a human check. */
+const challenges: Partial<Record<Operation["path"], string>> = {
+  "/auth/login": "login", "/auth/register": "register", "/auth/password/forgot": "forgot" };
 
 export function broadcast() {
   if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
@@ -49,17 +59,18 @@ export async function signInOptions(send: typeof fetch, signal: AbortSignal) {
 export async function authenticate(send: typeof fetch, action: Operation, signal: AbortSignal, navigate = false) {
   const token = await preflight(send, "/auth/session", signal);
   const res = await privateFetch(send, action.path, signal, { method: "POST",
-    headers: { "X-CSRF-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(action.body) });
+    headers: { "X-CSRF-Token": token, ...(action.body && { "Content-Type": "application/json" }) },
+    body: action.body && JSON.stringify(action.body) });
   if (res.status === 403 && res.headers.get("content-type")?.split(";")[0] === "application/problem+json") {
     const error = await res.json();
     signal.throwIfAborted();
-    if ((action.path === "/auth/register" || action.path === "/auth/login") && error?.code === "captcha_required" && error.action === action.path.slice(6) &&
+    if (challenges[action.path] && error?.code === "captcha_required" && error.action === challenges[action.path] &&
         typeof error.siteKey === "string" && error.siteKey)
       return { next: "captcha", action: error.action as string, siteKey: error.siteKey as string } as const;
   }
   if (!res.ok) throw new AccountError(res.status, res.headers.get("retry-after"));
-  if (action.path === "/auth/register" && res.status === 202) return { next: "email" } as const;
-  if (action.path === "/auth/verify-email" && res.status === 204) return { next: "login" } as const;
+  const done = Object.hasOwn(answers, action.path) && answers[action.path as keyof typeof answers];
+  if (done && res.status === done[0]) return { next: done[1] };
   if (action.path === "/auth/login" && res.status === 202) {
     const value = await res.json();
     signal.throwIfAborted();
@@ -79,19 +90,41 @@ export function registrationError(fields: Record<RegistrationField, string>): Re
   const { username, email, password, confirmation } = fields;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,31}$/.test(username.trim())) return "username";
   if (email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "email";
+  return passwordError(password, confirmation);
+}
+
+/** The rule a new password breaks, for a registration and for a reset alike. */
+export function passwordError(password: string, confirmation: string): "password" | "confirmation" | null {
   const length = [...password].length;
   if (length < 15 || length > 256 || !password.trim() || new Set(password).size < 2) return "password";
   return confirmation === password ? null : "confirmation";
 }
 
-export type Checkpoint = "email" | "factor" | "google-factor" | "google-check";
+/** Minutes each step stays open in its history entry. A pending registration lives thirty, and a reset asks for its
+ * new code inside the same step. */
+export const stepMinutes = { email: 30, forgot: 30, reset: 30, factor: 5, "google-factor": 5, "google-check": 5 };
+export type Checkpoint = keyof typeof stepMinutes;
+/** A mailed code is good for ten minutes, and another may be asked for after one. */
+export const codeLife = 600_000, codeGap = 60_000;
 
 function readCheckpoint(value: unknown, now: number): { step: Checkpoint; live: boolean } | undefined {
   if (!value || typeof value !== "object" || !("step" in value) || !("time" in value)) return;
   const { step, time } = value;
-  if (step !== "email" && step !== "factor" && step !== "google-factor" && step !== "google-check") return;
+  if (typeof step !== "string" || !Object.hasOwn(stepMinutes, step)) return;
   if (typeof time !== "number" || !Number.isSafeInteger(time) || time > now) return;
-  return { step, live: now - time < (step === "email" ? 10 : 5) * 60_000 };
+  // A reset counts from its last code, since each new one starts it again. The thirty minutes of a registration are fixed.
+  const from = step === "reset" ? codeClock(value, now).sent : time;
+  return { step: step as Checkpoint, live: now - from < stepMinutes[step as Checkpoint] * 60_000 };
+}
+
+/** When the last code left and when another may be asked for, as a history entry kept them. An entry without them
+ * began with a code. A wait never ends later than the longest one the server gives. */
+export function codeClock(value: unknown, now = Date.now()) {
+  const kept: { time?: unknown; sent?: unknown; open?: unknown } = value && typeof value === "object" ? value : {};
+  const moment = (found: unknown, latest: number) =>
+    typeof found === "number" && Number.isSafeInteger(found) && found <= latest ? found : undefined;
+  const sent = moment(kept.sent, now) ?? moment(kept.time, now) ?? now;
+  return { sent, open: moment(kept.open, now + codeLife) ?? sent + codeGap };
 }
 
 // This is a display hint only. The server still validates its own short-lived HttpOnly ticket.

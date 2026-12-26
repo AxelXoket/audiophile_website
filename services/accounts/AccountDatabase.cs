@@ -55,14 +55,17 @@ internal static class AccountDatabase
             FROM pg_policies WHERE schemaname='accounts' AND tablename='collection'
         ), required(id) AS (
             SELECT unnest(ARRAY[
-                'accounts.hit(bytea)', 'accounts.reserve_registration(bytea,bytea,bytea,text,bytea)',
-                'accounts.verify_registration(bytea,bytea)', 'accounts.lookup(bytea)',
+                'accounts.hit(bytea)', 'accounts.reserve_registration(bytea,bytea,bytea,text,bytea,bigint)',
+                'accounts.verify_registration(bytea,bytea)', 'accounts.renew_registration(bytea,bytea,bigint)',
+                'accounts.reserve_reset(bytea,bytea,bytea,bigint)',
+                'accounts.reset_password(bytea,bytea,text,bytea,bytea)', 'accounts.lookup(bytea)',
                 'accounts.enroll(bytea,bytea,bigint,bytea[])', 'accounts.factor_secret(bytea)',
                 'accounts.enter_session(bytea,boolean)', 'accounts.sign_out(bytea)', 'accounts.erase_member(bytea)',
                 'accounts.discuss(bytea,text,text,uuid,uuid,text,text)', 'accounts.discussion_export(bytea,text,text)',
                 'accounts.export_page(bytea,text,text)', 'accounts.remove_request(bytea,uuid)',
                 'accounts.chat_history(bytea,boolean)', 'accounts.factor_enabled(bytea)', 'accounts.login_position()',
                 'accounts.start_session(bytea,uuid,bytea,boolean,boolean,bigint)',
+                'accounts.start_session(bytea,uuid,bytea,boolean,boolean,bigint,text)',
                 'accounts.finish_session(bytea,bigint,bytea,bytea,boolean)',
                 'accounts.active_sessions(bytea,integer)', 'accounts.end_sessions(bytea)',
                 'membership.status_for(bytea)', 'alerts.save(bytea,text,text,jsonb,text,text,numeric)',

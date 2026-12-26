@@ -139,9 +139,10 @@ function DetailPage({ params }: DetailProps) {
   // The last address that worked serves while the page is lost. A page that never loaded uses its own address.
   const speech = useRef<string | undefined>(initial.ok ? undefined : initial.other);
   if (page) speech.current = languageUrl;
-  const previews=page && <div className={params.id ? c.previews : c.links}>
-    <a className={params.id ? m.inkLink : m.plainLink} href={workspaceUrl("research",page.query,ids)!}>{tr ? "Derin araştırma önizlemesi" : "Deep research preview"}</a>
-    <a className={params.id ? m.inkLink : m.plainLink} href={workspaceUrl("assistant",page.query,ids)!}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>
+  // One block for a product and a comparison: two text links, which a 390 pixel phone shows side by side.
+  const previews=page && <div className={c.previews}>
+    <a className={m.inkLink} href={workspaceUrl("research",page.query,ids)!}>{tr ? "Derin araştırma önizlemesi" : "Deep research preview"}</a>
+    <a className={m.inkLink} href={workspaceUrl("assistant",page.query,ids)!}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>
   </div>;
   return <div className={s.site}>
     <Masthead tr={tr} place="catalog" inside page={page?.query} other={speech.current}/>
@@ -154,7 +155,7 @@ function DetailPage({ params }: DetailProps) {
         !initial.ok && initial.invalid ? tr ? "Karşılaştırma için iki ile beş farklı model seç." : "Choose two to five different models to compare." :
         tr ? "Karşılaştırma alınamadı. Yeniden dene." : "Comparison unavailable. Try again."}</p>
       {why?.rest && <p>{tr ? "Katalogda kalanlar: " : "Still in the catalog: "}{why.rest.names.join(", ")}</p>}
-      <div className={c.links}>
+      <div className={c.links+" "+s.row}>
         {why?.rest && <a href={why.rest.href}>{why.rest.names.length > 1 ? tr ? "Kalanları karşılaştır" : "Compare the rest" : tr ? "Kalan modeli aç" : "Open the remaining model"}</a>}
         <a href={back}>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
         {/* Asking again cannot bring a missing product back. */}
@@ -183,7 +184,7 @@ function DetailPage({ params }: DetailProps) {
         </div>}
         {params.id && <div className={c.offerSummary}>
           {row.lowestTotal == null && <span>{tr ? "Teslimat dahil fiyat yok." : "No delivered total available."}</span>}
-          <a className={c.watch} href={workspaceUrl("watches",page.query,[params.id])!}>{tr ? "Fiyatı takip et" : "Watch price"}</a>
+          <a className={c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>{tr ? "Fiyatı takip et" : "Watch price"}</a>
           <a href="#offers">{tr ? "Tekliflere git" : "Go to offers"} <Icon name="arrow" size={15}/></a>
         </div>}
       </div>
@@ -278,7 +279,7 @@ function Measurement({ field, tr }: { field: Field; tr: boolean }) {
     <h3>{kind} · {curve.channel}</h3>
     <svg viewBox="0 0 600 180" role="img" aria-label={kind + " · " + curve.rig}>
       <path d="M20 20V160H580 M20 90H580" fill="none" stroke="var(--line)"/>
-      <polyline points={points.join(" ")} fill="none" stroke="var(--brass)" strokeWidth="2"/>
+      <polyline points={points.join(" ")} fill="none" stroke="var(--signal)" strokeWidth="2"/>
     </svg>
     <p>{samples[0].hz} - {samples.at(-1)!.hz} Hz · {low} - {high} {unit}</p>
     <p>{curve.method} {curve.methodVersion} · {curve.rig} · {curve.calibration} · {curve.software} · {curve.fit} · {curve.baseline}</p>

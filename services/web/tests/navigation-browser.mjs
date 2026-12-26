@@ -732,6 +732,30 @@ check("a page that fails to draw offers another try and the way home",async () =
   }
 });
 
+check("every page shows its own content when the stylesheet fails",async () => {
+  const bare = (request,url) => url.pathname.endsWith(".css") ? {status:503} : undefined;
+  const opened = async (role,path,answer) => {
+    const ctx = await site.context(role,{viewport:{width:1280,height:800},hasTouch:false},answer);
+    const page = await ctx.newPage();
+    await page.goto(address(path));
+    return {ctx,page};
+  };
+  for (const [role,path] of [["free","/en"],["guest","/en/login"],["guest","/tr/register"],["free","/en/collection"],
+    ["free","/tr/catalog"],["free","/en/products/one"],["free","/tr/compare"]]) {
+    const tr = path.startsWith("/tr"), [styled,plain] = await Promise.all([opened(role,path),opened(role,path,bare)]);
+    await settled(styled.page);
+    // Each of these appears only after the page has drawn itself in the browser: the member in the header, the Google form.
+    await plain.page.locator(role === "guest" ? 'form[action="/auth/google"]' :
+      'header div > a[aria-label="'+(tr ? "Hesabım" : "Account")+'"]').waitFor({state:"attached"});
+    const heading = await styled.page.locator("h1").first().textContent();
+    assert.ok(heading,path);
+    await plain.page.locator("h1").filter({hasText:heading}).first().waitFor({state:"attached"});
+    assert.equal(await plain.page.getByRole("alert").count(),await styled.page.getByRole("alert").count(),path);
+    if (await styled.page.locator("main form").count()) await plain.page.locator("main form").first().waitFor({state:"attached"});
+    await Promise.all([styled.ctx.close(),plain.ctx.close()]);
+  }
+});
+
 check("the fit row marks the chosen fit and removes it",async () => {
   for (const width of [320,1280]) {
     const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/catalog");
@@ -769,48 +793,44 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
     await page.evaluate(ids => sessionStorage.setItem("catalog.compare",JSON.stringify(ids)),all);
     await page.goto(address("/"+lang+"/catalog")); await settled(page);
     const tray = page.locator("form[action$='/compare']");
-    const boxes = await tray.locator("button").evaluateAll(nodes => nodes.map(node => {
+    const area = part => part.evaluate(node => { const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; });
+    const count = tray.locator("button[aria-expanded]"), names = tray.locator(":scope > div");
+    if (phone) {
+      // Closed, the tray is one row that says how many models are chosen. A press opens every name.
+      assert.equal((await count.innerText()).trim(),lang === "tr" ? "5 model seçili" : "5 selected",where);
+      const closed = await area(tray);
+      assert.ok(await count.evaluate(node => { const words = document.createRange(); words.selectNodeContents(node.firstChild); return words.getBoundingClientRect().left-node.getBoundingClientRect().left; }) >= 8,where+" count edge");
+      assert.ok(!await names.isVisible() && closed.bottom-closed.top <= 68,where+" rows "+JSON.stringify(closed));
+      await count.click();
+      await names.waitFor();
+    } else assert.equal(await count.isVisible(),false,where);
+    const boxes = await tray.locator("button:visible").evaluateAll(nodes => nodes.map(node => {
       const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; }));
-    // Four reference arrows, five removals and the compare button.
-    assert.equal(boxes.length,10,where);
-    // The phone layout keeps its 38 px row.
-    for (const box of boxes) assert.ok(box.right-box.left >= 44 && box.bottom-box.top >= (phone ? 38 : 44),where+" "+JSON.stringify(box));
-    // On a phone the row of models scrolls, so only the part of a model inside the row can meet another control.
-    const row = phone ? await tray.locator(":scope > div").evaluate(node => { const {left,right} = node.getBoundingClientRect(); return {left,right}; }) : null;
-    const seenBoxes = boxes.map((box,i) => row && i < 9 ? {...box,left:Math.max(box.left,row.left),right:Math.min(box.right,row.right)} : box)
-      .filter(box => box.right > box.left);
-    assert.ok(seenBoxes.length > 1 && (!row || row.right <= boxes[9].left+.5),where+" row "+JSON.stringify([row,boxes[9]]));
-    for (const [i,a] of seenBoxes.entries()) for (const b of seenBoxes.slice(i+1))
+    // Four reference arrows, five removals and the compare button, on a phone also the count.
+    assert.equal(boxes.length,phone ? 11 : 10,where);
+    for (const box of boxes) assert.ok(box.right-box.left >= 44 && box.bottom-box.top >= 44,where+" "+JSON.stringify(box));
+    for (const [i,a] of boxes.entries()) for (const b of boxes.slice(i+1))
       assert.ok(a.right <= b.left+.5 || b.right <= a.left+.5 || a.bottom <= b.top+.5 || b.bottom <= a.top+.5,
         where+" overlap "+JSON.stringify([a,b]));
-    // The tray and its compare button are always in view. Above a phone every model is in view too.
-    const frame = await tray.evaluate(node => { const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; });
-    for (const box of phone ? [frame,boxes.at(-1)] : [frame,...boxes])
+    // The tray and all its controls are in view, and no name is cut.
+    for (const box of [await area(tray),...boxes])
       assert.ok(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height,where+" outside "+JSON.stringify(box));
-    if (phone) {
-      // One row on a phone. A model outside the row comes into view with the keyboard focus.
-      assert.ok(frame.bottom-frame.top <= 60,where+" rows "+JSON.stringify(frame));
-      const last = tray.locator(":scope > div > div > button").last();
-      await last.focus();
-      const seen = await last.evaluate(node => { const {left,right} = node.getBoundingClientRect(); return {left,right}; });
-      assert.ok(Math.min(seen.right,row.right)-Math.max(seen.left,row.left) >= 44,where+" hidden "+JSON.stringify([row,seen]));
-    }
+    assert.deepEqual(await names.locator("[id^=tray-pick-]").evaluateAll(nodes => nodes.map(node => { const {left,right,top,bottom} = node.getBoundingClientRect();
+      return [left+1,right-1].every(x => node.contains(document.elementFromPoint(x,(top+bottom)/2))); })),all.map(() => true),where+" cut");
     if (phone && all === long) {
-      // A sixth model asks which one to replace. The row stays one row and every label stays on one line.
+      // A sixth model asks which one to replace. The names open by themselves, whole.
+      await count.click();
+      await names.waitFor({state:"hidden"});
       await page.locator("article label:has(> input[type=checkbox])").first().click();
       const cancel = tray.getByRole("button",{name:lang === "tr" ? "Beş model seçili · Vazgeç" : "Five selected · Cancel",exact:true});
       await cancel.waitFor();
-      const [bar,end] = await Promise.all([tray,cancel].map(part => part.evaluate(node => {
-        const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; })));
-      assert.ok(bar.bottom-bar.top <= 60 && end.left >= 0 && end.right <= width && end.bottom <= height,where+" replace "+JSON.stringify([bar,end]));
+      const end = await area(cancel);
+      assert.ok(await names.isVisible() && end.left >= 0 && end.right <= width && end.bottom <= height,where+" replace "+JSON.stringify(end));
       const labels = await tray.locator(":scope > div > div > button:last-child").evaluateAll(nodes => nodes.map(node => {
-        const walker = document.createTreeWalker(node,NodeFilter.SHOW_TEXT), texts = [], range = document.createRange();
-        while (walker.nextNode()) texts.push(walker.currentNode);
-        range.setStart(texts[0],0); range.setEnd(texts.at(-1),texts.at(-1).length);
-        return [node.textContent,new Set([...range.getClientRects()].map(box => Math.round(box.top))).size]; }));
-      assert.deepEqual(labels,all.map(id => [(lang === "tr" ? "Değiştir " : "Replace ")+shown(id),1]),where);
-      const room = await tray.locator(":scope > div").evaluate(node => node.clientWidth);
-      assert.ok(room >= 150,where+" room "+room);
+        const words = document.createRange(), edge = node.getBoundingClientRect(); words.selectNodeContents(node);
+        const lines = [...words.getClientRects()];
+        return [node.textContent,lines.length > 0 && lines.every(line => line.left >= edge.left+8 && line.right <= edge.right-8)]; }));
+      assert.deepEqual(labels,all.map(id => [(lang === "tr" ? "Değiştir " : "Replace ")+shown(id),true]),where);
       // Cancel keeps the reader on the catalog page with the same five models, and the keyboard stays on the button.
       await cancel.focus();
       await page.keyboard.press("Enter");
@@ -818,6 +838,8 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
       assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()),lang === "tr" ? "Karşılaştır" : "Compare products",where);
       assert.equal(new URL(page.url()).pathname,"/"+lang+"/catalog",where);
       assert.deepEqual(await tray.locator("input[name=id]").evaluateAll(nodes => nodes.map(node => node.value)),all,where);
+      await count.click();
+      await names.waitFor();
     }
     // The arrow starts at the edge of its model's box and the removal follows it without a gap.
     const chips = await tray.locator("div:has(> button + button)").evaluateAll(nodes => nodes.map(node =>
@@ -865,7 +887,8 @@ check("the sign-in page shows its five drawings in order",async () => {
       return next?.complete && next.naturalWidth > 0; });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const before = await page.locator("img[data-layer=current]").getAttribute("src");
-    await page.clock.fastForward(15000);
+    // The clock of the page stops there. A slow machine cannot run past the drawing that leaves.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()+15000));
     await page.waitForFunction(name => document.querySelector("figure[data-model]").dataset.model !== name,seen[turn]);
     // The drawing that gave way dissolves over the new one. It is not gone within one frame.
     const leaving = page.locator("img[data-layer=leaving]");
@@ -875,6 +898,7 @@ check("the sign-in page shows its five drawings in order",async () => {
     assert.equal(await page.locator("img[data-layer=current]").evaluate(el => el.getAnimations().length),1,"the new drawing fades in");
     await page.clock.fastForward(900);
     await leaving.waitFor({state:"detached"});
+    await page.clock.resume();
   }
   assert.deepEqual(seen,["HiFiMAN SUSVARA UNVEILED","Meze Audio Elite","Sennheiser HD 660S2","Focal Stellia","Audeze LCD-3","HiFiMAN SUSVARA UNVEILED"]);
   await ctx.close();
@@ -1082,7 +1106,9 @@ check("the header never overflows and keeps 44 px targets",async () => {
   for (const lang of ["tr","en"]) for (const width of [320,360,390,414,430,589,590,600,601,720,721,760,768,920,960,961,1020,1180,1181,1280,1440]) {
     const {ctx,page} = await open("free",{viewport:{width,height:730},reducedMotion:"reduce"},"/"+lang+"/catalog");
     const report = await page.locator("header").evaluate(head => {
-      const box = node => { const r = node.getBoundingClientRect(); return [r.left,r.top,r.right,r.bottom]; };
+      // A round button is drawn smaller than the area a finger can press around it.
+      const box = node => { const r = node.getBoundingClientRect(), around = node.localName === "button" && getComputedStyle(node,"::after"), out = side => around ? 1+parseFloat(around[side]) : 0;
+        return [r.left+out("left"),r.top+out("top"),r.right-out("right"),r.bottom-out("bottom")]; };
       const items = [...head.querySelectorAll("a,button")].map(node => ({name:node.ariaLabel ?? node.innerText,box:box(node),clip:node.scrollWidth-node.clientWidth}));
       const overlaps = items.flatMap((a,i) => items.slice(i+1).filter(b =>
         a.box[0] < b.box[2]-.5 && b.box[0] < a.box[2]-.5 && a.box[1] < b.box[3]-.5 && b.box[1] < a.box[3]-.5).map(b => a.name+" / "+b.name));

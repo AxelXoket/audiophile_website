@@ -12,22 +12,22 @@
   place-items: center;
   overflow: hidden;
   background: radial-gradient(ellipse at 42% 32%, #fffefa, #f3f0ec 58%, #e3ddd7);
-  color: #716457;
+  color: #58616f;
 }
 
 :global(html[data-theme=dark]) .frame {
   background: radial-gradient(ellipse at 44% 38%, #36363b, #252529 62%, #1d1d20);
-  color: #cdbca9;
+  color: #b9c1cd;
 }
 
 .mount .frame:is([data-artwork=empty],[data-artwork=unavailable],[data-artwork=pending]) {
   background: var(--art-surface, #f1f0ef);
-  color: var(--art-ink, #716457);
+  color: var(--art-ink, #58616f);
 }
 
 .frame[data-artwork=empty] + .caption {
   background: var(--art-surface, #f1f0ef);
-  color: var(--art-ink, #716457);
+  color: var(--art-ink, #58616f);
 }
 .frame svg {
   width: clamp(30px, 21%, 66px);
@@ -72,10 +72,11 @@
   --caption-size: 4.3em;
   height: var(--caption-size);
   font-size: 11px;
-  line-height: 1.5;
   color: var(--sub);
   background: var(--ground);
 }
+
+@media(max-width:600px){.caption{font-size:12px}}
 
 @container (width < 205px) {
   .caption { --caption-size: 6em; }

@@ -1,27 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { readFile, writeFile, appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { chromium } from "playwright";
 import { catalog } from "../app/catalog.ts";
 import { watchJob } from "../app/research.ts";
+import { exchange, failureLine, hostLine, input, launch, origin, passed, sameOrigin, startRenderer } from "./production-site.mjs";
 import { memberReady } from "./screen-matrix.mjs";
 
-const origin = process.env.BFF_ORIGIN;
-const input = createInterface({ input: process.stdin });
-const { a, b, discussionSession, c, d, screens, job, pass, factor } = JSON.parse((await once(input, "line"))[0]);
-const renderer = spawn(process.execPath, ["start.mjs"], {
-  stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true
-});
-const stopped = once(renderer, "exit");
+const { a, b, discussionSession, c, d, screens, job, pass, factor } = JSON.parse(await hostLine());
+const site = startRenderer();
 let stage = "renderer startup";
 let browser;
 // What broke in a page, in fixed words and with the path alone. None of it carries page content or a request.
 const failures = [];
-function passed(name) { console.log("PASS " + name); }
 /** Returns a wait for the reads of one address: until none is on its way and the page has acted on the last answer. */
 function pendingReads(tab, read) {
   let open = 0;
@@ -49,9 +40,7 @@ async function nextRead(tab, read, settled) {
   assert.fail("The page did not read again.");
 }
 try {
-  const ready = createInterface({ input: renderer.stdout });
-  const line = await Promise.race([once(ready, "line"), stopped]);
-  assert.equal(line[0], "Renderer listening on 127.0.0.1:" + process.env.PORT);
+  await site.ready();
   stage = "catalog";
   const api = catalog(origin);
   const signal = AbortSignal.timeout(20000);
@@ -132,11 +121,7 @@ try {
   }
   passed("server documents, nonce rotation and no private hydration");
   stage = "browser launch";
-  browser = await chromium.launch({ executablePath: process.env.WEB_TEST_BROWSER, headless: true,
-    args: ["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking",
-      "--disable-component-update","--disable-sync","--proxy-server=http://127.0.0.1:1",
-      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-      "--ignore-certificate-errors-spki-list=" + process.env.BFF_PIN] });
+  browser = await launch();
   const profile = await browser.newContext({ serviceWorkers: "block" });
   const rejected = [];
   let challengeScripts = 0;
@@ -168,9 +153,7 @@ try {
         (route.request().url() === origin + "/auth/login" && ["challenge","second factor"].includes(stage)) ||
         (route.request().url() === origin + "/auth/register" && stage === "registration"))
       return route.continue({ headers: { ...route.request().headers(), "X-Network-Risk": "verify" } });
-    if (new URL(route.request().url()).origin === origin) return route.continue();
-    rejected.push(true);
-    return route.abort();
+    return sameOrigin(route, rejected);
   });
   const page = await profile.newPage();
   profile.on("page", tab => tab.on("popup",()=>rejected.push("popup")));
@@ -187,11 +170,6 @@ try {
   const button = name => page.getByRole("button", { name, exact: true });
   const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value);
   const proceed = () => button("Continue").click();
-  const exchange = async request => {
-    const reply = once(input, "line");
-    process.stdout.write(request + "\n");
-    return (await reply)[0];
-  };
   // Signing in opens the home page. From the fixed address a member reaches the account page.
   const arrived = async path => {
     await page.waitForURL(origin + path);
@@ -244,9 +222,7 @@ try {
   await text("Complete verification and submit again.");
   await proceed();
   await page.getByLabel("Email code").waitFor();
-  const receipt = once(input, "line");
-  console.log("MAIL");
-  const [code] = await receipt;
+  const code = await exchange("MAIL");
   await page.reload();
   await fill("Email code", code);
   await proceed();
@@ -1959,14 +1935,10 @@ try {
   passed("isolated sessions");
 } catch (error) {
   // Keep credential-bearing requests, assertions and provider data out of logs.
-  const frame = error.stack?.match(/production\.mjs:(\d+):/);
-  console.error("stage=" + stage + " type=" + error.name + " line=" + frame?.[1] +
-    " cause=" + (error.cause?.code ?? "none") + (Number.isInteger(error.actual) ? " actual=" + error.actual : "") +
-    (failures.length ? " failures=" + failures.join(",") : ""));
+  console.error(failureLine("production.mjs", stage, error, failures));
   process.exitCode = 1;
 } finally {
   input.close();
   await browser?.close();
-  if (renderer.connected) renderer.disconnect();
-  await stopped;
+  await site.stop();
 }

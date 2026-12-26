@@ -159,17 +159,24 @@ export function rememberGoogle(action: "read" | "save" | "clear", storage?: Stor
   return false;
 }
 
-// A confirmed e-mail address is told once, on the sign-in page that follows in this tab.
-export function mailConfirmed(action: "save" | "consume", storage?: Store): boolean {
-  const key = "catalog.mail.confirmed";
+/** One value handed to the next sign-in page of this tab and read there once. Without storage nothing is handed over. */
+function handOver(key: string, action: "save" | "consume", value: unknown, storage?: Store): unknown {
   try {
     const tab = storage ?? window.sessionStorage;
-    if (action === "save") { tab.setItem(key,"1"); return true; }
-    const found = tab.getItem(key) === "1";
+    if (action === "save") { tab.setItem(key,JSON.stringify(value)); return value; }
+    const found = tab.getItem(key);
     tab.removeItem(key);
-    return found;
+    return found ? JSON.parse(found) : undefined;
   } catch {
-    // Without storage the sign-in page opens without the note.
-    return false;
+    return undefined;
   }
 }
+
+// A step in progress goes with the reader to the page's other language: its name and its times, never what was typed.
+// The page that takes it judges it like any kept step.
+export const carriedStep = (action: "save" | "consume", step?: unknown, storage?: Store) =>
+  handOver("catalog.entry.step",action,step,storage);
+
+// A confirmed e-mail address is told once, on the sign-in page that follows.
+export const mailConfirmed = (action: "save" | "consume", storage?: Store) =>
+  handOver("catalog.mail.confirmed",action,1,storage) === 1;

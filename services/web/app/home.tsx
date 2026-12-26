@@ -108,10 +108,10 @@ export default function Home() {
               location.assign(browseUrl(market, { q:value("q") || undefined, market:value("market").toUpperCase(),
                 shipTo:value("shipTo").toUpperCase(), currency:value("currency").toUpperCase() }));
             }}>
-            <label><Icon name="search"/><input type="search" maxLength={100} name="q"
+            <label className={s.field}><Icon name="search"/><input type="search" maxLength={100} name="q"
               aria-label={tr ? "Model ara" : "Search models"}
               placeholder={tr ? "Marka veya model" : "Brand or model"}/></label>
-            <button type="submit" className={u.submit} aria-label={tr ? "Kataloğu aç" : "Open catalog"}><Icon name="arrow" size={24}/></button>
+            <button type="submit" className={u.submit+" "+s.tune} aria-label={tr ? "Kataloğu aç" : "Open catalog"}><Icon name="arrow" size={24}/></button>
             <details ref={filters} className={c.market}>
               <summary>{tr ? "Pazar ve teslimat" : "Market and delivery"}</summary>
               <div>{(["market","shipTo","currency"] as const).map((key,i) =>
@@ -145,7 +145,7 @@ export default function Home() {
     </div>
     <div className={u.join}><div className={s.wrap}>
       <div><h2>{invitation[0]}</h2><p>{invitation[1]}</p></div>
-      <a href={invitation[3]}>{invitation[2]}<Icon name="arrow"/></a>
+      <a className={s.tune} href={invitation[3]}>{invitation[2]}<Icon name="arrow"/></a>
     </div></div>
     <div className={s.wrap}>
       <div className={c.paths}>{routes.map(([href,title,body],i) =>

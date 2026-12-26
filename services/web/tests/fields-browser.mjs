@@ -1,0 +1,352 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { address, openSite, parallel, productReply, settled } from "./local-site.mjs";
+
+// Every text field on every page shares one frame, one typeface and one behaviour. Every button on every page takes its look from one rule: a rim and stars, and a film when it acts or is pressed.
+const capture = process.env.WEB_CAPTURE, headers = {"Cache-Control":"private, no-store","X-Session-Scope":"F".repeat(64)};
+const later = kind => async page => {
+  await page.evaluate(step => history.replaceState({...history.state,check:{step,time:Date.now()}},""),kind);
+  await page.reload(); await settled(page);
+};
+const setup = {headers,json:{enrollment:"x",uri:"otpauth://totp/Audiophile?secret="+"A".repeat(32)+"&algorithm=SHA1&digits=6&period=30"}};
+// page: who reads it, its address, how many fields it has, and what opens them.
+const pages = {
+  home:["guest","/tr",4,page => page.locator("form[role=search] summary").click()],
+  catalog:["guest","/tr/catalog",1],
+  filters:["guest","/tr/catalog",2,async page => { await page.getByRole("button",{name:"Filtreler"}).click(); await page.locator("dialog[open] form").waitFor(); }],
+  product:["free","/tr/products/one",3,page => page.locator("textarea").waitFor()],
+  login:["guest","/tr/login",2], register:["guest","/tr/register",4],
+  email:["guest","/tr/register",1,later("email")], factor:["guest","/tr/login",1,later("factor")],
+  security:["premium","/tr/security",1,async page => { await page.getByRole("button",{name:"Doğrulayıcı kur"}).click(); await page.locator("input[name=code]").waitFor(); }],
+  watches:["premium","/tr/watches#currency=TRY&market=TR&shipTo=TR&id=one",2,page => page.locator("input[name=maximum]").waitFor()]
+};
+
+const time = "2026-12-20T12:00:00Z", id = n => "019f2868-2100-7001-9000-"+String(n).padStart(12,"0"), destination = {market:"TR",shipTo:"TR",currency:"TRY"};
+const note = (n,more) => ({id:id(n),text:"Fits well.",parent:null,createdAt:time,likes:1,replies:n === 25 ? 2 : 0,name:"Listener",mine:n === 24,liked:n === 25,...more});
+const answers = {
+  collection:["one","two","three","four","five","six","seven"].map(variantId => ({variantId,available:true})),
+  watchlist:[{id:id(1),topic:"price",variantId:"one",seller:null,alternative:null,maximum:11000,destination,paused:false}],
+  notifications:[{id:id(3),watchId:id(1),read:false,variantId:"one",topic:"price",occurredAt:time,destination,details:{source:"Store",condition:"new",url:"https://store.example/one",total:10999}}],
+  "member-comments/one":{items:Array.from({length:25},(_,index) => note(25-index)),next:id(1),myName:"Listener",remainingMs:55000},
+  "member-comments/two":{items:[],next:null,myName:"Listener",remainingMs:55000}
+};
+const rich = url => { const key = url.pathname.slice("/api/v1/".length); return Object.hasOwn(answers,key) && !url.searchParams.has("parent") ? {headers,json:answers[key]} : undefined; };
+// room: who reads it, its address, and what brings more buttons into view.
+const rooms = {
+  home:["guest","/tr"], login:["guest","/tr/login"], missing:["guest","/tr/nowhere"], filters:pages.filters.toSpliced(2,1),
+  catalog:["premium","/tr/catalog",async page => { for (const index of [0,1,2]) await page.locator("article input[type=checkbox]").nth(index).check(); }],
+  story:["premium","/tr/catalog",async page => { await page.locator("article button[aria-expanded]").first().click(); await page.locator("[data-open] [class*=_reactions_]").first().waitFor(); }],
+  list:["premium","/tr/catalog",page => page.getByRole("button",{name:"Liste",exact:true}).click()],
+  look:["premium","/tr/catalog",async page => { await page.getByRole("button",{name:/^Hızlı incele/}).first().click(); await page.locator("dialog[open] [class*=_reactions_]").first().waitFor(); }],
+  product:["free","/tr/products/one",async page => { await page.getByRole("button",{name:"Yanıtla"}).first().click(); await page.getByRole("button",{name:"Vazgeç"}).waitFor(); }],
+  compare:["premium","/tr/compare"], collection:["premium","/tr/collection"], watches:pages.watches.toSpliced(2,1), notifications:["premium","/tr/notifications"],
+  security:["premium","/tr/security"], erase:["premium","/tr/security",page => page.getByRole("button",{name:"Hesabı sil"}).click()], privacy:["premium","/tr/privacy"], account:["free","/tr/account"]
+};
+
+/** Mark the box of each visible field: the field itself, or the frame around a search input and its icon. */
+function boxes() {
+  const root = document.querySelector("dialog[open]") ?? document.querySelector("main") ?? document.body;
+  const seen = [...root.querySelectorAll("input:not([type=checkbox],[type=hidden]),textarea,select")].filter(node => !node.closest("[inert]") && node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+  return seen.map((node,index) => {
+    let box = node;
+    while (getComputedStyle(box).borderBottomStyle !== "solid" && box.parentElement !== root) box = box.parentElement;
+    node.dataset.field = box.dataset.box = String(index);
+    return node.name;
+  });
+}
+function look(index) {
+  const node = document.querySelector(`[data-field="${index}"]`), box = document.querySelector(`[data-box="${index}"]`), css = getComputedStyle(box), type = getComputedStyle(node), area = box.getBoundingClientRect(), text = node.getBoundingClientRect();
+  const number = value => +parseFloat(value).toFixed(1), rings = [];
+  for (let at = node; at; at = at.parentElement) { const line = getComputedStyle(at); if (line.outlineStyle === "solid") rings.push([line.outlineWidth,line.outlineOffset,line.outlineColor].join(" ")); }
+  return {frame:{corner:css.borderRadius,width:css.borderTopWidth,paper:css.backgroundColor,font:type.fontFamily.split(",")[0]+" "+type.fontSize+" "+type.fontWeight,ink:type.color},
+    edge:css.borderTopColor,height:number(area.height),place:[area.x,area.y,area.width,area.height,text.x+number(type.paddingLeft),text.y].map(number),
+    hint:node.placeholder ? getComputedStyle(node,"::placeholder").color : null,rings};
+}
+const frames = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+/** The painted pixels of one part of the screen, row by row, and how far apart the tones of a list of them lie. */
+const pixels = async (page,clip) => page.evaluate(async bytes => {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes),c => c.charCodeAt(0))],{type:"image/png"})), {width,height} = bitmap, pen = new OffscreenCanvas(width,height).getContext("2d"); pen.drawImage(bitmap,0,0);
+  const {data} = pen.getImageData(0,0,width,height); return Array.from({length:height},(_,y) => Array.from({length:width},(_,x) => [...data.slice((y*width+x)*4,(y*width+x)*4+3)]));
+},(await page.screenshot({clip})).toString("base64"));
+const spread = list => Math.max(...[0,1,2].map(part => { const tones = list.map(pixel => pixel[part]); return Math.max(...tones)-Math.min(...tones); }));
+const ring = el => { const css = getComputedStyle(el); return [el.matches(":focus-visible"),css.outlineStyle,parseFloat(css.outlineWidth) >= 2,parseFloat(css.outlineOffset) >= 2,css.borderRadius]; };
+const channel = value => (value /= 255) <= .04045 ? value/12.92 : ((value+.055)/1.055)**2.4;
+const parse = colour => { const parts = colour.match(/[\d.]+/g).map(Number); return colour.startsWith("color(") ? parts.slice(0,3).map(part => part*255) : parts.slice(0,3); };
+const light = colour => { const [r,g,b] = parse(colour).map(channel); return .2126*r+.7152*g+.0722*b; };
+const contrast = (a,b) => { const [low,high] = [light(a),light(b)].sort((x,y) => x-y); return (high+.05)/(low+.05); };
+
+/** What one phone screen breaks. It reads the place of the main button, then the size, the words and the touch area of every control. */
+async function phone({name,main,view:[width,height]}) {
+  const faults = [], say = (rule,list) => faults.push(...list.map(item => rule+": "+item)), dialog = document.querySelector("dialog[open]"), root = dialog ?? document.body;
+  const shown = el => !el.closest("[inert]") && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}), label = el => (el.getAttribute("aria-label") ?? (el.innerText || el.name)).trim().slice(0,24), box = el => el.getBoundingClientRect();
+  const hit = (el,x,y) => { const top = document.elementFromPoint(x,y); return !!top && (el.contains(top) || top.closest("label")?.contains(el)); };
+  const cover = el => el.matches("[class*=_photo_]>button,[class*=_name_]"), controls = [...root.querySelectorAll("a[href],button,select,textarea,summary,input:not([type=hidden],[type=checkbox]),label:has(input[type=checkbox])")].filter(el => shown(el) && !cover(el));
+  const buttons = controls.filter(el => el.matches("button,[class*=_tune_],[class*=_primary_],[class*=_pick_]"));
+  if (main) { const r = box([...root.querySelectorAll("main button,main a,dialog button,dialog a")].filter(shown).find(el => label(el) === main) ?? root); if (r.top < 0 || r.bottom > height || !document.elementFromPoint((r.left+r.right)/2,r.bottom-6)?.closest("button,a")?.matches("[class*=_primary_],[class*=_tune_],button")) say("main action",[main+" "+Math.round(r.bottom)]); }
+  say("height",buttons.filter(el => ![36,44,48].includes(Math.round(box(el).height))).map(el => label(el)+" "+Math.round(box(el).height)));
+  // Words: no small type, no button on two lines, and the name of the site on one.
+  const lines = el => { const range = document.createRange(), tops = []; range.selectNodeContents(el); for (const r of range.getClientRects()) if (r.width > 2) tops.push((r.top+r.bottom)/2); tops.sort((a,b) => a-b); return tops.filter((y,i) => !i || y-tops[i-1] > 8).length; };
+  say("two lines",[...buttons.filter(el => el.innerText?.trim()),...dialog ? [] : [document.querySelector("[class*=_logo_]")]].filter(el => lines(el) > 1).map(label));
+  // The words of a button keep clear of its rim, and each date of a session stands beside its own word, in one piece from 390 px.
+  const words = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
+  say("tight",buttons.filter(el => el.innerText?.trim() && !el.matches("[class*=_name_],[class*=_photo_]>button") && Math.min(words(el).left-box(el).left,box(el).right-words(el).right) < 5.5).map(label));
+  if (name === "security") { const dates = [...root.querySelectorAll("main time")].filter(shown); if (dates.length < 2) say("dates",[dates.length]);
+    say("dates",dates.filter(el => { const word = document.createRange(); word.selectNode(el.parentElement.firstChild); return Math.abs(word.getClientRects()[0].top-el.getClientRects()[0].top) > 2 || width >= 390 && el.getClientRects().length > 1; }).map(el => el.parentElement.innerText)); }
+  // Every way out of the sign-in form looks like a link.
+  if (name === "login") { const looks = [...root.querySelectorAll("[class*=_switchEntry_]")].filter(shown).map(el => { const css = getComputedStyle(el); return [css.color !== getComputedStyle(root.querySelector("main h1")).color,css.textDecorationLine].join(" "); }); if (looks.join() !== "true underline,true underline") say("links",[looks.join()]); }
+  const type = new Set(), walk = document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let read = 0, pressed = 0;
+  while (walk.nextNode()) { const el = walk.currentNode.parentElement, text = walk.currentNode.data.trim(); if (!text || !shown(el) || el.closest("[aria-hidden=true]")) continue; read++; if (parseFloat(getComputedStyle(el).fontSize) < 12) type.add(text.slice(0,24)); }
+  say("small type",[...type]);
+  if (document.documentElement.scrollWidth > width) say("overflow",[document.documentElement.scrollWidth]);
+  if (["catalog","compare"].includes(name) && box(document.querySelector("main article")).top > 400) say("first product",[box(document.querySelector("main article")).top]);
+  // The heading, the close button and the main action of the filters stay where they are while the choices scroll.
+  if (name === "filters") {
+    const fixed = () => [dialog.querySelector("h2"),dialog.querySelector("button[aria-label]"),dialog.querySelector("form button")].map(el => Math.round(box(el).top)), first = fixed(), form = dialog.querySelector("form");
+    form.scrollTop = 1e5; if (!form.scrollTop) say("filters",["nothing scrolls"]); if (fixed().some((y,i) => Math.abs(y-first[i]) > 1)) say("filters",[first+" > "+fixed()]); form.scrollTop = 0;
+  }
+  // A finger that lands 21 px from the middle still finds its target. A link inside a sentence is as high as its line.
+  for (const el of controls) {
+    if (el.matches("a") && getComputedStyle(el).display === "inline" && [...el.parentElement.childNodes].some(n => n !== el && n.textContent.trim() && (n.nodeType === 3 || getComputedStyle(n).display.startsWith("inline")))) continue;
+    el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}); const r = box(el), x = (r.left+r.right)/2, y = (r.top+r.bottom)/2; if (x < 0 || x > width || y < 0 || y > height) continue; pressed++;
+    const lost = [[-21,0],[21,0],[0,-21],[0,21]].filter(([dx,dy]) => x+dx >= 0 && x+dx < width && y+dy >= 0 && y+dy < height && !hit(el,x+dx,y+dy)); if (lost.length) say("touch",[label(el)+" "+lost.join(" ")]);
+  }
+  // An empty page breaks no rule, so the counts go along.
+  return {faults,read,buttons:buttons.length,pressed};
+}
+
+const site = await openSite();
+try {
+  if (capture) await mkdir(capture,{recursive:true});
+  const jobs = Object.entries(pages).flatMap(([name,rest]) => [[1440,"light"],[1440,"dark"],[390,"light"]].map(([width,theme]) => ({name,rest,width,theme})));
+  const shots = await parallel(jobs,8,async ({name,rest:[role,path,count,open],width,theme}) => {
+    const ctx = await site.context(role,{theme,hasTouch:width === 390,viewport:{width,height:844},reducedMotion:"reduce"},(request,url) => request.method() === "POST" && url.pathname === "/api/v1/authenticator/setup" ? setup : undefined);
+    const page = await ctx.newPage(), at = name+" "+width+" "+theme;
+    await page.goto(address(path)); await settled(page); await open?.(page);
+    const names = await page.evaluate(boxes), rows = [];
+    assert.equal(names.length,count,at+" fields: "+names);
+    for (const [index,field] of names.entries()) {
+      const node = page.locator(`[data-field="${index}"]`), tag = at+" "+field;
+      await node.scrollIntoViewIfNeeded(); await page.mouse.move(1,1); await page.evaluate(() => document.activeElement?.blur());
+      const rest = await page.evaluate(look,index);
+      assert.equal(rest.rings.length,0,tag+" rests without a ring");
+      assert.ok(rest.height >= 48,tag+" height "+rest.height);
+      assert.ok(contrast(rest.edge,rest.frame.paper) >= 3,tag+" edge");
+      if (rest.hint) assert.ok(contrast(rest.hint,rest.frame.paper) >= 4.5 && rest.hint !== rest.frame.ink,tag+" hint");
+      await node.hover(); await frames(page);
+      const hover = await page.evaluate(look,index);
+      assert.equal(hover.edge !== rest.edge,width !== 390,tag+" colors its frame under a pointer, never under a finger");
+      assert.deepEqual(hover.frame,rest.frame,tag+" keeps its frame under a pointer");
+      assert.deepEqual(hover.place,rest.place,tag+" stays in place under a pointer");
+      // A press on a select opens the native list, so the keyboard focus stands for it.
+      if (await node.evaluate(el => el.localName === "select")) await node.focus(); else await node.click();
+      const pressed = await page.evaluate(look,index);
+      assert.equal(pressed.rings.length,1,tag+" shows one ring: "+pressed.rings);
+      assert.match(pressed.rings[0],/^2px -1px /,tag+" ring lies on the frame");
+      assert.deepEqual([pressed.place,pressed.frame],[rest.place,rest.frame],tag+" stays in place when pressed");
+      rows.push([tag,JSON.stringify(rest.frame),field]);
+    }
+    if (capture) await page.screenshot({path:join(capture,at.replaceAll(" ","-")+".png")});
+    // The control: a field with its own corner must break the comparison.
+    if (at === "login 1440 light") {
+      await page.locator("input[name=password]").evaluate(el => { el.style.borderRadius = "3px"; });
+      assert.notEqual(JSON.stringify((await page.evaluate(look,1)).frame),rows[1][1]);
+    }
+    await ctx.close();
+    return {theme,rows};
+  });
+  for (const theme of ["light","dark"]) {
+    const rows = shots.filter(shot => shot.theme === theme).flatMap(shot => shot.rows), kinds = Map.groupBy(rows,row => row[1]);
+    assert.equal(kinds.size,1,theme+" frames:\n"+[...kinds].map(([key,list]) => key+" "+list.map(row => row[0]).join(", ")).join("\n"));
+    console.log(theme,"fields",rows.length,[...kinds.keys()][0]);
+  }
+
+  // At rest a button shows its film and nothing moves. Under a pointer fine stars and a frequency line appear, the film keeps its color, and reduced motion holds everything still.
+  const buttons = [["guest","/tr/login","form button:has-text('Devam et')"],["guest","/tr","a:has-text('Hesap oluştur')"],["guest","/tr","form[role=search] button"],["free","/tr/products/one","a:has-text('Fiyatı takip et')"],
+    ["free","/tr/products/one","button:has-text('Yorum gönder')"],["free","/tr/products/one","button:has-text('Teklifleri getir')"],["premium","/tr/watches#currency=TRY&market=TR&shipTo=TR&id=one","button:has-text('Takibi kaydet')"],["premium","/tr/collection","a:has-text('Katalogdan ekle')"]];
+  const films = await parallel(buttons.flatMap(button => [["no-preference","light"],["no-preference","dark"],["reduce","light"],["reduce","dark"]].map(kind => [...button,...kind])),6,async ([role,path,find,reducedMotion,theme]) => {
+    const ctx = await site.context(role,{theme,hasTouch:false,viewport:{width:1440,height:844},reducedMotion}), page = await ctx.newPage(), tag = [path,find,reducedMotion,theme].join(" ");
+    await page.goto(address(path)); await settled(page);
+    const button = page.locator("main").locator(find).last();
+    await button.waitFor(); await button.scrollIntoViewIfNeeded(); await page.mouse.move(1,1); await frames(page);
+    const sky = () => button.evaluate(el => ({layers:["::before","::after"].map(part => +getComputedStyle(el,part).opacity),film:getComputedStyle(el).backgroundImage,
+      moving:el.getAnimations({subtree:true}).filter(one => one.animationName && one.playState === "running").length}));
+    const rest = await sky();
+    assert.deepEqual([rest.layers,rest.moving],[[0,0],0],tag+" rests");
+    // The rim sets the button off from whatever lies behind it.
+    const [rim,behind] = await button.evaluate(el => { let node = el.parentElement; while (/, 0\)$|transparent/.test(getComputedStyle(node).backgroundColor)) node = node.parentElement; return [getComputedStyle(el).backgroundImage.split("conic-gradient(")[1].match(/rgba?\([^)]*\)/g),getComputedStyle(node).backgroundColor]; });
+    assert.ok(rim.length > 3 && rim.every(stop => contrast(stop,behind) >= 3),tag+" rim on "+behind+": "+rim.map(stop => contrast(stop,behind).toFixed(1)));
+    await button.hover(); await page.waitForTimeout(600);
+    const over = await sky();
+    assert.ok(over.layers.every(opacity => opacity > .8),tag+" shows the stars and the frequency line: "+over.layers);
+    assert.equal(over.moving,reducedMotion === "reduce" ? 0 : 3,tag+" motion");
+    // Read every painted pixel without the words against the color of the words. A bright star is a point, so at night the stars may pass behind a few.
+    await page.addStyleTag({content:"[data-bare],[data-bare] *{color:transparent!important;transition:none!important}[data-bare=stars]::after,[data-bare=bars]::before{visibility:hidden}"});
+    const words = parse(await button.evaluate(el => getComputedStyle(el).color));
+    const read = async bare => {
+      await button.evaluate((el,value) => { el.dataset.bare = value; },bare); await frames(page);
+      const box = await button.boundingBox(), png = await page.screenshot({clip:{x:box.x+3,y:box.y+3,width:box.width-6,height:box.height-6}});
+      return {png,...await page.evaluate(async ([bytes,words]) => {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes),c => c.charCodeAt(0))],{type:"image/png"})), canvas = new OffscreenCanvas(bitmap.width,bitmap.height), pen = canvas.getContext("2d");
+        pen.drawImage(bitmap,0,0);
+        const one = v => (v /= 255) <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4, light = (r,g,b) => .2126*one(r)+.7152*one(g)+.0722*one(b)+.05, ink = light(...words);
+        const {data} = pen.getImageData(0,0,bitmap.width,bitmap.height);
+        let least = 21, low = 0; const mean = [0,0,0];
+        for (let i = 0; i < data.length; i += 4) { mean.forEach((_,at) => { mean[at] += data[i+at]*4/data.length; }); const paper = light(data[i],data[i+1],data[i+2]); const ratio = Math.max(ink,paper)/Math.min(ink,paper); least = Math.min(least,ratio); if (ratio < 4.5) low++; }
+        return {least,mean,share:low*4/data.length};
+      },[png.toString("base64"),words])};
+    };
+    let least = 21, share = 0, png, mean;
+    for (let moment = 0; moment < (reducedMotion === "reduce" ? 1 : 5); moment++) {
+      least = Math.min(least,(await read("stars")).least);
+      const seen = await read("sky"); share = Math.max(share,seen.share); ({png,mean} = seen);
+      if (reducedMotion === "reduce") for (const layer of ["stars","bars"]) assert.ok(!png.equals((await read(layer)).png),tag+" paints "+layer);
+      else if (moment < 4) await page.waitForTimeout(1300);
+    }
+    await page.mouse.move(1,1); await page.waitForTimeout(600);
+    const still = await read("sky"), shift = Math.max(...still.mean.map((value,at) => Math.abs(value-mean[at])));
+    least = Math.min(least,still.least);
+    assert.ok(shift > 0 && shift < 10,tag+" keeps the color of its film: "+shift.toFixed(1));
+    assert.ok(least >= 4.5,tag+" words on the film: "+least.toFixed(2));
+    assert.ok(share <= (theme === "dark" ? .06 : 0),tag+" stars behind the words: "+(share*100).toFixed(1)+"%");
+    // The keyboard opens the same sky, and its ring keeps clear of the button.
+    const corner = await button.evaluate(el => getComputedStyle(el).borderRadius);
+    await page.keyboard.press("Tab"); await button.focus(); await page.waitForTimeout(600);
+    assert.deepEqual(await button.evaluate(ring),[true,"solid",true,true,corner],tag+" ring");
+    assert.ok((await sky()).layers.every(opacity => opacity > .8),tag+" opens the sky for the keyboard");
+    if (capture) await writeFile(join(capture,"button-"+buttons.findIndex(row => row[1] === path && row[2] === find)+"-"+reducedMotion+"-"+theme+".png"),png);
+    await ctx.close();
+    return {theme,film:rest.film,least,shift,share};
+  });
+  assert.deepEqual(["light","dark"].map(theme => new Set(films.filter(row => row.theme === theme).map(row => row.film)).size),[1,1],"one film for each theme");
+  assert.match(films[0].film,/conic-gradient/);
+  console.log("buttons",films.length,"least contrast",Math.min(...films.map(row => row.least)).toFixed(2),"color shift",Math.max(...films.map(row => row.shift)).toFixed(1),"star share",(Math.max(...films.map(row => row.share))*100).toFixed(1)+"%");
+  // Every visible button of the site has one paint for its kind in each theme: the film of the one that acts, the flat tone of a pressed one, the danger rim of a final one, strong or soft, and the plain face of the rest. The cover of a photo and the large name on the home page are the only ones without the look.
+  const census = await parallel([["light",1440],["dark",1440],["light",390]].flatMap(([theme,width]) => Object.entries(rooms).map(([name,room]) => ({name,room,theme,width}))),6,async ({name,room:[role,path,open],theme,width}) => {
+    const ctx = await site.context(role,{theme,viewport:{width,height:1000},reducedMotion:"reduce"},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+theme+" "+width;
+    await page.goto(address(path)); await settled(page); await open?.(page); await page.keyboard.press("Tab");
+    const seen = await page.evaluate(() => {
+      const paint = el => { const css = getComputedStyle(el); return {back:css.backgroundImage,edge:css.borderTopWidth,ink:css.color,corner:css.borderRadius,glow:css.boxShadow !== "none",stars:getComputedStyle(el,"::before").opacity,dust:getComputedStyle(el,"::after").backgroundImage}; };
+      const shown = el => !el.closest("[inert]") && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+      return [...(document.querySelector("dialog[open]") ?? document).querySelectorAll("button,[class*=_tune_],label[class*=_pick_]")].filter(shown).map(el => {
+        const rest = paint(el), area = el.getBoundingClientRect(), reach = getComputedStyle(el,"::after"), small = reach.pointerEvents === "auto", spare = side => small ? parseFloat(reach[side]) : 0;
+        (el.querySelector("input") ?? el).focus({preventScroll:true});
+        return {name:(el.getAttribute("aria-label") ?? el.textContent).trim().slice(0,30),bare:el.matches("[title]:not([aria-label]),[class*=_photo_]>button"),disabled:el.disabled,small,final:el.matches("[data-final]"),pressed:el.matches("[aria-pressed=true]:not([class*=_theme_]),:has(:checked)"),rest,lit:paint(el),
+          size:[area.width-spare("left")-spare("right"),area.height-spare("top")-spare("bottom")]};
+      });
+    });
+    // The row above the cards ends where the cards end.
+    const ends = await page.evaluate(() => { const right = el => el?.getBoundingClientRect().right; return [right([...document.querySelectorAll("[class*=_view_] button")].at(-1)),right(document.querySelector("article")?.closest("[data-list]"))]; });
+    if (["catalog","list","story"].includes(name)) assert.ok(ends[0] <= ends[1]+.5,at+" view buttons that pass the edge of the cards: "+ends);
+    // Buttons that stand side by side in one card never touch.
+    const near = await page.locator("article").evaluateAll(cards => cards.flatMap(card => { const list = [...card.querySelectorAll("button,label[class*=_pick_]")].filter(el => !el.closest("[inert]") && !el.matches("[class*=_photo_]>button") && el.checkVisibility()).map(el => ({row:card.closest("[data-list=true]") ?? el.parentElement,...el.getBoundingClientRect().toJSON()}));
+      return list.flatMap((a,i) => list.slice(i+1).filter(b => a.row === b.row && a.top < b.bottom && b.top < a.bottom).map(b => Math.max(a.left,b.left)-Math.min(a.right,b.right))); }));
+    assert.ok(near.every(gap => gap >= 4),at+" buttons that touch: "+near.map(gap => gap.toFixed(1)));
+    await ctx.close(); return seen.map(button => ({...button,theme,tag:at+" "+button.name}));
+  });
+  for (const theme of ["light","dark"]) {
+    const all = census.flat().filter(button => button.theme === theme), drawn = all.filter(button => !button.bare), live = drawn.filter(button => !button.disabled);
+    assert.deepEqual(all.filter(button => button.bare === button.rest.back.includes("conic-gradient")).map(button => button.tag),[],theme+" buttons without the rim");
+    const kind = ({rest,pressed,final,small}) => final ? small ? "soft" : "final" : [rest.glow,pressed].join(" ");
+    const paints = Object.fromEntries(["true false","false true","false false","final","soft"].map(name => [name,[...new Set(drawn.filter(button => kind(button) === name).map(({rest}) => [rest.edge,rest.back].join(" ")))]]));
+    assert.deepEqual(drawn.filter(button => kind(button) === "true true").map(button => button.tag),[],theme+" pressed buttons that look like the one that acts");
+    assert.deepEqual(Object.values(paints).map(list => list.length),[1,1,1,1,1],theme+" has one paint for each kind: "+Object.values(paints).flat().map(value => value.slice(0,160)).join("\n"));
+    assert.equal(new Set(Object.values(paints).flat()).size,5,theme+" kinds look different");
+    // What deletes for good, and nothing else, speaks in the danger color. Its words and its rim stand off from its face, and no star falls on it.
+    const finals = drawn.filter(button => button.final), danger = finals[0]?.rest.ink;
+    assert.deepEqual([...new Set(finals.map(button => button.name))].sort(),["Hesabı sil","Kalıcı olarak sil","Yorumu sil"],theme+" buttons that delete");
+    assert.deepEqual(drawn.filter(button => button.final !== (button.rest.ink === danger)).map(button => button.tag),[],theme+" buttons in the danger color");
+    assert.deepEqual(live.filter(button => !button.small && button.final !== (button.rest.dust === "none")).map(button => button.tag),[],theme+" stars on a button that deletes");
+    for (const {rest,tag} of finals) { const [paper,...stops] = rest.back.match(/(rgba?|color)\([^)]*\)/g).filter((_,i) => i !== 1); assert.ok(contrast(rest.ink,paper) >= 4.5 && stops.length > 1 && stops.every(stop => contrast(stop,paper) >= 3),tag+" "+[rest.ink,paper,...stops]); }
+    // A small button keeps its face under the keyboard and its rim takes the strength of a pressed one.
+    const [face,rim] = [0,1].map(part => back => back.split("conic-gradient(")[part]);
+    assert.deepEqual(live.filter(({small,rest,lit,final}) => small && (face(lit.back) !== face(rest.back) || rim(lit.back) !== rim(paints[final ? "final" : "false true"][0]))).map(button => button.tag),[],theme+" small buttons that do not light their rim");
+    assert.deepEqual(drawn.filter(button => button.small !== (button.rest.corner === "22px")).map(button => button.tag+" "+button.rest.corner),[],theme+" small buttons are round");
+    assert.deepEqual(live.filter(button => !button.small && button.rest.stars+button.lit.stars !== "01").map(button => button.tag),[],theme+" buttons that do not open their stars");
+    assert.deepEqual(live.filter(button => Math.min(...button.size) < 43.5).map(button => button.tag+" "+button.size.map(Math.round)),[],theme+" small targets");
+    assert.ok(live.length >= 80 && live.some(button => button.small && button.pressed),theme+" buttons: "+live.length);
+    console.log(theme,"every button",all.length,"small",live.filter(button => button.small).length,"filled",live.filter(button => button.rest.glow).length);
+  }
+  // Under a pointer a final button takes one soft flat tone, and its words stay readable on it.
+  for (const theme of ["light","dark"]) {
+    const ctx = await site.context("premium",{theme,hasTouch:false,viewport:{width:1440,height:844},reducedMotion:"reduce"}), page = await ctx.newPage(); await page.goto(address("/tr/security")); await settled(page);
+    const erase = page.getByRole("button",{name:"Hesabı sil"}); await erase.scrollIntoViewIfNeeded(); await page.addStyleTag({content:"[data-final]{-webkit-text-fill-color:#0000;text-shadow:none!important}"});
+    const face = async () => { await page.waitForTimeout(600); const r = await erase.boundingBox(), list = (await pixels(page,{x:r.x+6,y:r.y+6,width:r.width-12,height:r.height-12})).flat(); return {tone:"rgb("+list[0].join(", ")+")",spread:spread(list)}; };
+    const rest = await face(); await erase.hover(); const over = await face(), ink = await erase.evaluate(el => getComputedStyle(el).color);
+    assert.ok(rest.spread <= 2 && over.spread <= 2 && rest.tone !== over.tone,theme+" face of a final button: "+JSON.stringify([rest,over])); assert.ok(contrast(ink,over.tone) >= 4.5,theme+" words of a final button "+ink+" on "+over.tone);
+    // It stands clear of the list above it, and the last question stands out from the text around it.
+    assert.ok(await erase.evaluate(el => el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom) >= 16,theme+" room above a final button");
+    await erase.click(); const [words,edge,title] = await page.getByRole("alert").evaluate(el => { const css = getComputedStyle(el); return [css.color,css.borderInlineStartColor,getComputedStyle(el.closest("main").querySelector("h2")).color]; });
+    assert.deepEqual([words,edge],[title,ink],theme+" last question before a deletion");
+    // A shadow over Apply says that the choices go on below it.
+    const [role,path,open] = rooms.filters, hand = await site.context(role,{theme,hasTouch:true,isMobile:true,viewport:{width:320,height:568},reducedMotion:"reduce"}), small = await hand.newPage(); await small.goto(address(path)); await settled(small); await open(small); await frames(small);
+    const apply = await small.getByRole("button",{name:"Uygula"}).boundingBox(), column = (await pixels(small,{x:apply.x+apply.width-18,y:apply.y-12,width:1,height:12})).flat(), tones = [column[2][0],column[8][0]];
+    assert.ok(Math.abs(tones[0]-tones[1]) >= 16,theme+" shadow above Apply "+tones); await hand.close();
+    await ctx.close();
+  }
+  // A chosen item is close to the color of the ring, so the ring stands clear of it and leaves its corner alone.
+  const chosen = await parallel(["light","dark"].flatMap(theme => [["guest","/tr/login"],["guest","/tr/catalog"],["premium","/tr/watches"],["premium","/tr/collection"]].map(row => [...row,theme])),4,async ([role,path,theme]) => {
+    const ctx = await site.context(role,{theme,hasTouch:false,viewport:{width:1440,height:844},reducedMotion:"reduce"}), page = await ctx.newPage();
+    await page.goto(address(path)); await settled(page);
+    if (path.endsWith("login")) await page.locator("[name=remember][type=checkbox]").check();
+    const items = await page.locator("main").locator("button[aria-pressed=true],a[href][aria-current],input:checked").filter({visible:true}).all();
+    for (const item of items) {
+      const corner = await item.evaluate(el => { el.blur(); return getComputedStyle(el).borderRadius; }), name = await item.evaluate(el => (el.getAttribute("aria-label") ?? el.name ?? el.textContent).slice(0,30));
+      await page.keyboard.press("Tab"); await item.focus();
+      const seen = await item.evaluate(ring);
+      assert.deepEqual(seen,[true,"solid",true,true,corner === "0px" ? "3px" : corner],[path,theme,name].join(" ")+" ring of a chosen item");
+    }
+    await ctx.close(); return items.length;
+  });
+  assert.ok(chosen.reduce((sum,n) => sum+n,0) >= 8,"chosen items: "+chosen);
+  console.log("chosen items",chosen.join(" "));
+  // A phone gets its own sizes, gaps and places from the same rules.
+  const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Fiyatı takip et",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
+  const screens = await parallel(Object.entries({...rooms,register:pages.register.toSpliced(2,1)}).filter(([name]) => name !== "missing").flatMap(([name,room]) => [[320,568],[390,844]].map(view => ({name,room,view}))),6,async ({name,room:[role,path,open],view}) => {
+    const ctx = await site.context(role,{theme:"light",...finger,viewport:{width:view[0],height:view[1]}},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+view[0];
+    await page.goto(address(path)); await settled(page); await open?.(page); if (!["filters","look"].includes(name)) await page.evaluate(() => scrollTo(0,0)); await frames(page);
+    // The two longest forms need a taller phone than 320 x 568.
+    const main = view[0] === 320 && ["register","watches"].includes(name) ? undefined : act[name], {faults,read,buttons,pressed} = await page.evaluate(phone,{name,main,view});
+    assert.ok(read >= 12 && buttons >= 2 && pressed >= 8,at+" was read: "+[read,buttons,pressed]);
+    // The control: a smaller button with smaller words must show up.
+    if (at === "account 390") { await page.addStyleTag({content:"main button{min-height:40px!important;font-size:11px!important}"}); assert.deepEqual([...new Set((await page.evaluate(phone,{name,view})).faults.map(row => row.split(":")[0]))],["height","small type","touch"],"the control on "+at); }
+    // The button that sends a form is as wide as its fields and close enough to the last one to show above the keyboard.
+    const send = await page.evaluate(() => { const form = [...document.querySelectorAll("[data-open] form,main form")].find(el => el.checkVisibility() && el.querySelector("textarea,input[name=password],input[name=maximum]")); if (!form) return null;
+      const field = [...form.querySelectorAll("textarea,input:not([type=hidden],[type=checkbox])")].at(-1).getBoundingClientRect(), button = [...form.querySelectorAll("button:not([type=button],[aria-label])")].at(-1).getBoundingClientRect(); return [Math.round(field.width-button.width),Math.round(button.bottom-field.top)]; });
+    if (["login","register","watches","product","story"].includes(name)) assert.ok(send && Math.abs(send[0]) <= 1 && send[1] <= 220,at+" send button "+send);
+    // A finger leaves no color behind on what it touched.
+    if (["catalog","security"].includes(name)) { const link = name === "catalog" ? page.locator("[class*=_group_] a").first() : page.getByRole("button",{name:"Hesabı sil"}), tone = () => link.evaluate(el => getComputedStyle(el).color+getComputedStyle(el).backgroundImage), rest = await tone(); await link.hover(); assert.equal(await tone(),rest,at+" keeps the color of what was touched"); }
+    // Whatever scrolls past, the strip above Apply shows one color from side to side.
+    if (name === "filters") { const apply = await page.getByRole("button",{name:"Uygula"}).boundingBox(); for (const top of [0,60,120,180,240]) {
+      await page.locator("dialog[open] form").evaluate((form,top) => { form.scrollTop = top; },top); await frames(page);
+      const most = Math.max(...(await pixels(page,{x:apply.x+24,y:apply.y-6,width:apply.width-48,height:4})).map(spread));
+      assert.ok(most <= 6,at+" strip above Apply "+top+" "+most); } }
+    await ctx.close(); return faults.map(row => at+" "+row);
+  });
+  assert.equal(screens.length,34); assert.deepEqual(screens.flat(),[],"phone screens "+screens.flat().slice(0,5).join(", "));
+  // A list that does not fit ends in the middle of a row, so it never looks complete. One that fits leaves no spare room. The keyboard brings every hidden row into sight.
+  const brands = Array.from({length:24},(_,i) => (i%3 ? "Brand " : "A longer brand ")+(i+1)), widths = [320,390,768,1440], languages = ["tr","en"];
+  const lists = await parallel(languages.flatMap(lang => widths.map(width => [lang,width])),4,async ([lang,width]) => {
+    const ctx = await site.context("free",{...finger,isMobile:width < 600,viewport:{width,height:width < 600 ? 568 : 900}},(request,url) => { if (url.pathname !== "/api/v1/filters") return; const reply = productReply(url); reply.json.data = {brands,forms:["over-ear"]}; return reply; }), page = await ctx.newPage(), hidden = [];
+    await page.goto(address("/"+lang+"/catalog")); await settled(page); await page.getByRole("button",{name:lang === "tr" ? "Filtreler" : "Filters"}).click(); await page.getByLabel(brands.at(-1),{exact:true}).waitFor({state:"attached"});
+    const ends = await page.locator("dialog fieldset>div").evaluateAll(list => list.map(box => { const end = box.getBoundingClientRect().bottom, rows = [...box.children].map(el => el.getBoundingClientRect());
+      return box.scrollHeight > box.clientHeight ? rows.some(row => row.top < end-12 && row.bottom > end+12) ? "cut" : "looks complete" : Math.abs(end-Math.max(...rows.map(row => row.bottom))) <= 4 ? "whole" : "spare room"; }));
+    await page.getByLabel(brands[0],{exact:true}).focus();
+    for (const brand of brands) {
+      const [value,seen] = await page.evaluate(() => { const el = document.activeElement, row = el.closest("label").getBoundingClientRect(), box = el.closest("fieldset").querySelector("div").getBoundingClientRect(); return [el.value,row.top >= box.top-1 && row.bottom <= box.bottom+1]; });
+      if (value !== brand.toLowerCase() || !seen) hidden.push(value); await page.keyboard.press("Tab"); }
+    await ctx.close(); return [lang,width,...ends,...hidden].join(" ");
+  });
+  assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" cut whole whole whole")),"lists of the filters");
+  // The loading line stands beside the heading of an account page, so an answer that comes late moves nothing above it.
+  let answerNow; const late = new Promise(done => { answerNow = done; });
+  const slow = await site.context("premium",{...finger,viewport:{width:320,height:568}},async (request,url) => { if (url.pathname.endsWith("/sessions")) await late; }), waiting = await slow.newPage();
+  await waiting.goto(address("/tr/security"));
+  const first = waiting.getByRole("heading",{name:"Cihazlar ve oturumlar"}), line = waiting.locator("main").getByText("Yükleniyor",{exact:true}).filter({visible:true});
+  await first.waitFor(); await line.waitFor(); const early = await first.boundingBox();
+  answerNow(); await waiting.getByText("Bu oturum").waitFor(); await line.waitFor({state:"detached"});
+  assert.equal((await first.boundingBox()).y,early.y,"the loading line moves nothing"); await slow.close();
+  console.log("phone screens",screens.length);
+  assert.deepEqual(site.errors,[]); assert.deepEqual(site.rejected,[]);
+} finally { await site.close(); }

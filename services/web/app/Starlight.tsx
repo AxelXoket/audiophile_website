@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { features as collection } from "./illustrations";
 import { Pending } from "./Pending";
+import { waveColors } from "./Signal";
 import f from "./starlight.module.css";
 
 const period = 15_000;
@@ -10,10 +11,11 @@ function paint(canvas: HTMLCanvasElement, depth: number) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = canvas.width / 2, h = canvas.height;
-  const style = getComputedStyle(canvas);
-  const copper = style.getPropertyValue("--wave").trim();
-  const blue = style.getPropertyValue("--wave-hi").trim();
-  const crest = Number(style.getPropertyValue("--amplitude"));
+  // Without its colours the canvas stays empty.
+  const tints = waveColors(canvas);
+  if (!tints) return;
+  const [copper, blue] = tints;
+  const crest = Number(getComputedStyle(canvas).getPropertyValue("--amplitude"));
   const tau = 2 * Math.PI;
   let seed = 1309 + 417 * depth;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;

@@ -369,7 +369,7 @@ function issuesForPreview(state) {
 
 async function productAlternatives(stem,product,shot) {
   const css=product?
-    'article:has(>h1){grid-template-columns:minmax(0,1fr)!important}article>div:has([data-artwork=empty]){grid-column:1!important;grid-row:2!important;width:100%!important}article>div:has([data-artwork=empty])>div{display:flex;align-items:center;width:100%}article [data-artwork=empty]{max-width:56px!important;border-radius:4px!important}article [data-artwork=empty]+span{padding:10px!important;text-align:left!important}article a[href*="/watches"]{background:var(--ground)!important;color:var(--brass)!important;border:1px solid currentColor}':
+    'article:has(>h1){grid-template-columns:minmax(0,1fr)!important}article>div:has([data-artwork=empty]){grid-column:1!important;grid-row:2!important;width:100%!important}article>div:has([data-artwork=empty])>div{display:flex;align-items:center;width:100%}article [data-artwork=empty]{max-width:56px!important;border-radius:4px!important}article [data-artwork=empty]+span{padding:10px!important;text-align:left!important}article a[href*="/watches"]{background:var(--ground)!important;color:var(--signal)!important;border:1px solid currentColor}':
     '[data-preview]>div:first-child{background:var(--soft)}[data-preview]>div:first-child small{background:var(--ground)!important;border:1px solid currentColor}[data-preview] fieldset{border-style:solid!important;background:var(--ground)!important}[data-preview] button:disabled{border-style:solid!important}';
   await compareAlternative(stem,shot,css);
 }
@@ -785,6 +785,26 @@ async function mobileHeaders() {
           delete page.screenshot;
           if(down) await liftFinger(touch);
         }
+        // The scroll check waits for that rest itself. A finger that comes down after its Home key keeps the page
+        // stretched, so the check has to fail: the layout is in place and only the painted page shows the stretch.
+        // Either message is that failure: the frames never come to rest, or they rest with the logo out of place.
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight-innerHeight)<=2,"this control needs a page with no room to scroll");
+        const press=page.keyboard.press.bind(page.keyboard);
+        let held=false;
+        page.keyboard.press=async key=>{
+          await press(key);
+          held=true;
+          await pressPage(touch);
+        };
+        try {
+          await assert.rejects(checkScroll(page,touch,width),/painted logo|overscroll in progress/);
+          assert.equal(held,true);
+          console.log("positive control","scroll check on a stretched page");
+        } finally {
+          delete page.keyboard.press;
+          if(held) await liftFinger(touch);
+        }
+        await settledTop(page);
       }
     }
   }
@@ -2093,6 +2113,10 @@ async function matrix() {
           assert.equal(order[0],path.startsWith("/tr/")?"Üyeliğim":"Membership");
         }
         if (path.endsWith("/compare")) {
+          // The two previews stand side by side down to a 390 pixel phone. At 320 pixels their words are wider than the page and wrap.
+          const previews=await Promise.all((path.startsWith("/tr/")?["Derin araştırma önizlemesi","Asistan önizlemesi"]:["Deep research preview","Assistant preview"]).map(name=>
+            page.getByRole("link",{name,exact:true}).evaluate(link=>Math.round(link.getBoundingClientRect().top))));
+          if (width>=390) assert.equal(previews[0],previews[1],stage);
           const fit=await page.locator("article dl dt:first-child").evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
           assert.equal(fit.length,2);
           const empty=await page.locator("article [data-artwork=empty]").evaluateAll(items=>items.map(item=>item.getBoundingClientRect().height));
@@ -2163,7 +2187,8 @@ async function checkFilters(key,theme,tr) {
     const action=(x)=>el.contains(document.elementFromPoint(x,rect.top+rect.height/2));
     const edges=action(rect.left+1) && action(rect.right-1);
     const inputHit=el.nextElementSibling===document.elementFromPoint(el.nextElementSibling.getBoundingClientRect().left+2,rect.top+rect.height/2);
-    return {edges,inputHit,iconOffset:mark.left-document.querySelector("h1").getBoundingClientRect().left,left:rect.left,width:rect.width,height:rect.height,overlap:rect.right-el.nextElementSibling.getBoundingClientRect().left,
+    const x=rect.left+rect.width/2, y=rect.top+rect.height/2, press=[[-21.5,0],[21.5,0],[0,-21.5],[0,21.5]].every(([dx,dy])=>el.contains(document.elementFromPoint(x+dx,y+dy)));
+    return {edges,inputHit,press,iconOffset:mark.left-document.querySelector("h1").getBoundingClientRect().left,left:rect.left,width:rect.width,height:rect.height,overlap:rect.right-el.nextElementSibling.getBoundingClientRect().left,
       minWidth:css.minWidth,iconLeft:mark.left,iconWidth:mark.width,input:el.nextElementSibling.getBoundingClientRect().left,
       focused:document.activeElement===el,outline:css.outlineWidth,offset:css.outlineOffset,outlineColor:css.outlineColor};
   });
@@ -2200,7 +2225,7 @@ function validateFilters(list) {
     [before.surface===before.background,"surface"],
     [locked.overflow==="hidden" && delta===0,"scroll lock"],
     [resumed>0 && focused,"release"],
-    [search.edges && search.inputHit && search.iconWidth===20 && Math.abs(search.iconOffset-2)<.02 && search.width>=44 && search.height>=44 && search.overlap<=0 && search.left>=0 && search.focused &&
+    [search.edges && search.inputHit && search.iconWidth===20 && Math.abs(search.iconOffset-14)<.02 && search.press && search.overlap<=0 && search.left>=0 && search.focused &&
       parseFloat(search.outline)>=2 && search.left>=parseFloat(search.offset)+parseFloat(search.outline),"search hit area"]
   ].filter(([ok])=>!ok).map(([,name])=>theme+" "+name)),[],"catalog viewport and dialog");
 }

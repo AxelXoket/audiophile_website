@@ -47,7 +47,8 @@ function conversation(rows = []) {
     calls.push({ method, member:!!member, id, action, parent, after, body:method === "POST" ? request.postDataJSON() : undefined });
     const status = code => ({ status:code, headers, body:"" });
     if (method === "GET") {
-      if (member) await state.pause;
+      // A pause may choose its reads by the comment whose replies they ask for.
+      if (member) await (typeof state.pause === "function" ? state.pause(parent) : state.pause);
       if (state.down) return status(503);
       if (state.out && member) return status(401);
       if (after && state.vanish) { state.vanish = undefined; state.remove(after); }
@@ -152,7 +153,7 @@ const pixels = async (page,x,y,width,height) => page.evaluate(async png => {
   ctx.drawImage(bitmap,0,0);
   return Array.from({length:bitmap.height},(_,row) => Array.from({length:bitmap.width},(_,i) => [...ctx.getImageData(i,row,1,1).data.slice(0,3)]));
 },(await page.screenshot({ clip:{ x, y, width, height } })).toString("base64"));
-const focusColour = theme => pixel => pixel.every((value,i) => Math.abs(value-(theme === "dark" ? [144,211,250] : [25,99,135])[i]) < 12);
+const focusColour = (theme,spread = 12) => pixel => pixel.every((value,i) => Math.abs(value-(theme === "dark" ? [166,220,238] : [46,114,136])[i]) < spread);
 const first = page => page.locator("li[id=card-one]");
 const more = (page,name = "More Studio Reference 01") => page.getByRole("button",{ name, exact:true });
 const opened = (page,id = "one") => page.locator("#story-"+id+"[data-open]");
@@ -191,14 +192,20 @@ async function follow(page,move) {
   assert.fail("the page stays held at the end of the story");
 }
 
+/** A finger on any side of the middle still presses the button, also where its rim is smaller. */
+const misses = button => button.evaluate(el => {
+  el.scrollIntoView({block:"nearest"});
+  const { left, right, top, bottom } = el.getBoundingClientRect(), x = (left+right)/2, y = (top+bottom)/2;
+  return [[-21.5,0],[21.5,0],[0,-21.5],[0,21.5]].filter(([dx,dy]) => !el.contains(document.elementFromPoint(x+dx,y+dy))).join(" ");
+});
+
 const scenarios = {
   async "card keeps every outer size and holds the whole story in order"() {
     for (const [width,height] of [[1280,800],[768,1024],[390,844],[320,568]]) {
       const { page } = await visit("/en/catalog",{ viewport:{width,height}, talk:conversation(chain) });
       await more(page).waitFor();
       const before = await sizes(page);
-      const button = await more(page).boundingBox();
-      assert.ok(button.width >= 44 && button.height >= 44,"button size at "+width);
+      assert.equal(await misses(more(page)),"","press area at "+width);
       // The tallest front decides the height. No card keeps empty room above its buttons on top of that.
       const spare = await page.locator("li[id^=card-] article").evaluateAll(cards => cards.map(card =>
         card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p)")].map(el => el.getBoundingClientRect().bottom))));
@@ -425,14 +432,15 @@ const scenarios = {
       const talk = conversation(chain);
       Object.assign(talk,{ photo, version:2, sources });
       const { page } = await visit("/en/catalog",{ viewport:{width,height:800}, theme, talk });
-      const near = focusColour(theme), inside = opened(page), button = more(page), story = inside.getByRole("region",{name:"Studio Reference 01",exact:true});
+      // The edge of a circle is softened, so its outer line may stand a little off the ink.
+      const near = focusColour(theme,20), inside = opened(page), button = more(page), story = inside.getByRole("region",{name:"Studio Reference 01",exact:true});
       // The story starts at a fraction of a pixel, so one pixel of difference is the same place.
       const top = () => inside.evaluate(el => el.scrollTop), same = async depth => Math.abs(await top()-depth) <= 1;
-      // Count the two lines of an outline across one side of a box. The strip reaches six pixels to both sides of the edge.
+      // Count the two lines of an outline at the middle of one side, the one place where a round button is as flat as a square one. The strip reaches six pixels to both sides of the edge.
       const lines = async (box,side) => {
         const upright = side === "left" || side === "right", edge = Math.round(side === "left" ? box.x : side === "right" ? box.x+box.width : side === "top" ? box.y : box.y+box.height);
-        const along = Math.round(upright ? box.y+box.height/2 : box.x+box.width/2)-5;
-        const rows = await (upright ? pixels(page,edge-6,along,12,10) : pixels(page,along,edge-6,10,12));
+        const along = Math.round(upright ? box.y+box.height/2-.5 : box.x+box.width/2-.5);
+        const rows = await (upright ? pixels(page,edge-6,along,12,1) : pixels(page,along,edge-6,1,12));
         return (upright ? rows[0].map((_,i) => rows.map(row => row[i])) : rows).filter(line => line.every(near)).length;
       };
       const whole = async (place,name) => {
@@ -1285,25 +1293,50 @@ const scenarios = {
     await page.context().close();
   },
   async "a comment found gone as the deadline passes is still called gone"() {
-    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
-    await freeze(page);
-    talk.remaining = 5000;
-    await refresh(page);
-    talk.remaining = 55000;
-    // The comment leaves. The like learns it, and the list that follows misses the deadline.
-    talk.remove(uuid(2));
-    let release;
-    talk.pause = new Promise(done => { release = done; });
-    await press(note(page,2),"Like");
-    await arrived(page,talk,"PUT",true);
-    await page.clock.fastForward(5100);
-    await page.getByText("This comment is no longer available.",{exact:true}).waitFor();
-    assert.equal(await page.getByText(/Check your session|Your session ended|Saved/).count(),0);
-    release();
-    await note(page,1).waitFor();
-    assert.equal(await note(page,2).count(),0);
-    assert.equal(await page.getByText("This comment is no longer available.",{exact:true}).count(),1,"the list that came back does not take the answer away");
-    await page.context().close();
+    for (const way of ["Like","Show replies"]) {
+      const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy",2]],{ clock:true });
+      await freeze(page);
+      talk.remaining = 5000;
+      await refresh(page);
+      talk.remaining = 55000;
+      // The comment leaves with its reply. The like or the look at its replies learns it, and the list that follows misses the deadline.
+      talk.remove(uuid(3));
+      talk.remove(uuid(2));
+      let release, reached;
+      const held = new Promise(done => { release = done; }), asked = new Promise(done => { reached = done; });
+      talk.pause = parent => { if (!parent) { reached(); return held; } };
+      await press(note(page,2),way);
+      await asked;
+      await page.clock.fastForward(5100);
+      await page.getByText("This comment is no longer available.",{exact:true}).waitFor();
+      assert.equal(await page.getByText(/Check your session|Your session ended|Saved/).count(),0,way);
+      release();
+      await note(page,1).waitFor();
+      assert.equal(await note(page,2).count(),0,way);
+      assert.equal(await page.getByText("This comment is no longer available.",{exact:true}).count(),1,"the list that came back does not take the answer away: "+way);
+      await page.context().close();
+    }
+  },
+  async "replies asked of a comment that left say what is known when the list that follows fails"() {
+    for (const way of ["out","down"]) {
+      const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy",2]],{ clock:true });
+      await freeze(page);
+      talk.remove(uuid(3));
+      talk.remove(uuid(2));
+      // The read of the replies learns that the comment left. The list that follows is refused, or meets an outage.
+      talk.pause = parent => { if (!parent) talk[way] = true; };
+      await press(note(page,2),"Show replies");
+      if (way === "out") {
+        // An ended session is told at once.
+        await page.getByText("Your session ended.",{exact:true}).waitFor();
+        assert.equal(await page.locator("article[id^=comment-], form textarea").count(),0,"nothing of a member stays on screen");
+        assert.equal(await page.getByText("This comment is no longer available.").count(),0);
+      } else {
+        await page.getByText("This comment is no longer available.",{exact:true}).waitFor();
+        assert.equal(await page.getByText(/Not completed|Check your session|Your session ended/).count(),0);
+      }
+      await page.context().close();
+    }
   },
   async "a saved comment whose list misses the deadline is called saved"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
@@ -1549,7 +1582,7 @@ const scenarios = {
       const top = way === "top", rewritten = top || way === "typed";
       const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
       const form = top ? page.locator("section[aria-label='Product comments'] > form") : note(page,1).locator(":scope > form");
-      const field = form.locator("textarea");
+      const field = form.locator("textarea"), inField = form.getByText("It may be saved. Check the list before trying again.");
       if (!top) await press(note(page,1),"Reply");
       await field.fill("An answer");
       let free;
@@ -1565,20 +1598,70 @@ const scenarios = {
       await settle(page);
       // In the field while it holds the words that were sent, next to the comment when it does not. Never both.
       assert.equal(await warning.count(),1,way);
-      assert.equal(await form.getByText("It may be saved. Check the list before trying again.").count(),way === "open" ? 1 : 0,way);
+      assert.equal(await inField.count(),way === "open" ? 1 : 0,way);
+      if (way === "cancel") {
+        // The next action takes the line next to the comment away. The words that were given up keep their warning.
+        await press(note(page,1),"Report");
+        await note(page,1).getByText("Report sent.").waitFor();
+        assert.equal(await warning.count(),0,way);
+      }
       if (way === "cancel" || way === "other") await press(note(page,1),"Reply");
       if (rewritten) await field.fill("Other words and more");
       await field.waitFor();
+      // The field that opens with the words that were sent takes the warning over. Other words leave it next to the comment.
       assert.equal(await warning.count(),1,way);
+      assert.equal(await inField.count(),rewritten ? 0 : 1,way);
       assert.equal(await field.inputValue(),rewritten ? "Other words and more" : "An answer",way);
+      // Only the warning moved. Another answer next to the comment stays.
+      if (way === "cancel") assert.equal(await note(page,1).getByText("Report sent.").count(),1);
+      if (rewritten) {
+        // Words typed again do not repeat the warning that stands next to the comment.
+        await field.fill("An answer");
+        assert.equal(await warning.count(),1,way);
+        assert.equal(await inField.count(),0,way);
+        await field.fill("Other words and more");
+      }
+      if (way === "typed") {
+        await form.getByRole("button",{name:"Cancel"}).click();
+        await press(note(page,1),"Reply");
+        await field.waitFor();
+        assert.equal(await warning.count(),1,way);
+        assert.equal(await inField.count(),0,way);
+      }
       await page.context().close();
     }
   },
+  async "the warning next to one comment stays when the reply to another opens"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+    const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
+    const [first,second] = [1,2].map(n => note(page,n).locator(":scope > form"));
+    talk.lost = true;
+    // The reply to the second comment loses its answer in its field and is put away.
+    await press(note(page,2),"Reply");
+    await second.locator("textarea").fill("Second answer");
+    await second.getByRole("button",{name:"Post reply"}).click();
+    await second.getByText("It may be saved. Check the list before trying again.").waitFor();
+    await second.getByRole("button",{name:"Cancel"}).click();
+    // The reply to the first comment is given up while it is on its way.
+    await press(note(page,1),"Reply");
+    await first.locator("textarea").fill("First answer");
+    let free;
+    talk.hold = new Promise(done => { free = done; });
+    await first.getByRole("button",{name:"Post reply"}).click();
+    await first.getByRole("button",{name:"Cancel"}).click();
+    free();
+    await note(page,1).getByText("It may be saved. Check the list before trying again.").waitFor();
+    await press(note(page,2),"Reply");
+    await second.getByText("It may be saved. Check the list before trying again.").waitFor();
+    assert.equal(await note(page,1).locator(":scope > p[role=status]").innerText(),"It may be saved. Check the list before trying again.");
+    assert.equal(await warning.count(),2);
+    await page.context().close();
+  },
   async "a reply cut off by the member deadline is told so once, whether its field stays or not"() {
-    for (const way of ["open","cancel","other"]) {
+    for (const way of ["open","cancel","other","down"]) {
       const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
       const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
-      const form = note(page,1).locator(":scope > form");
+      const form = note(page,1).locator(":scope > form"), inField = form.getByText("It may be saved. Check the list before trying again.");
       await press(note(page,1),"Reply");
       await form.locator("textarea").fill("An answer");
       await freeze(page);
@@ -1589,19 +1672,53 @@ const scenarios = {
       talk.late = new Promise(() => {});
       await form.getByRole("button",{name:"Post reply"}).click();
       await arrived(page,talk,"POST");
-      if (way === "cancel") await form.getByRole("button",{name:"Cancel"}).click();
+      if (way === "cancel" || way === "down") await form.getByRole("button",{name:"Cancel"}).click();
       if (way === "other") await press(note(page,2),"Reply");
+      // The list that follows the deadline is late, or cannot be read at all.
       let release;
-      talk.pause = new Promise(done => { release = done; });
+      if (way === "down") talk.down = true; else talk.pause = new Promise(done => { release = done; });
       await page.clock.fastForward(5100);
       await note(page,1).waitFor({state:"detached"});
-      release();
+      if (way === "down") {
+        await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+        talk.down = false;
+        await page.getByRole("button",{name:"Reopen comments"}).click();
+      } else release();
       await note(page,1).waitFor();
-      await warning.waitFor();
-      assert.equal(await warning.count(),1,way);
-      assert.equal(await form.getByText("It may be saved. Check the list before trying again.").count(),way === "open" ? 1 : 0,way);
+      // The outage took the line of the reply that was given up. Its words still carry the warning.
+      if (way !== "down") await warning.waitFor();
+      assert.equal(await warning.count(),way === "down" ? 0 : 1,way);
+      assert.equal(await inField.count(),way === "open" ? 1 : 0,way);
+      if (way !== "open") {
+        await press(note(page,1),"Reply");
+        await form.locator("textarea").waitFor();
+        assert.equal(await form.locator("textarea").inputValue(),"An answer",way);
+        assert.equal(await warning.count(),1,way);
+        assert.equal(await inField.count(),1,way);
+      }
       await page.context().close();
     }
+  },
+  async "a reply given up before its card closed warns when its words return"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:conversation([["Ada"],["Bo"]]) });
+    await more(page).waitFor();
+    const inside = await openCard(page), form = note(page,1).locator(":scope > form");
+    await press(note(page,1),"Reply");
+    await form.locator("textarea").fill("An answer");
+    // The server saves the reply. Its answer is still on its way when the reader gives the reply up and closes the card.
+    let free;
+    talk.late = new Promise(done => { free = done; });
+    await form.getByRole("button",{name:"Post reply"}).click();
+    await arrived(page,talk,"POST");
+    await form.getByRole("button",{name:"Cancel"}).click();
+    await page.getByRole("button",{name:"Close Studio Reference 01",exact:true}).click();
+    await inside.waitFor({state:"detached"});
+    free();
+    await openCard(page);
+    await press(note(page,1),"Reply");
+    assert.equal(await form.locator("textarea").inputValue(),"An answer");
+    assert.equal(await form.getByText("It may be saved. Check the list before trying again.").count(),1);
+    await page.context().close();
   },
   async "a saved comment keeps its note until a list shows it"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
@@ -1648,17 +1765,10 @@ const scenarios = {
     page.on("dialog",dialog => { asked.push(dialog.message()); return accept ? dialog.accept() : dialog.dismiss(); });
     const remove = note(page,2).getByRole("button",{name:"Delete comment"}), like = note(page,2).getByRole("button",{name:"Like",exact:true});
     await remove.scrollIntoViewIfNeeded();
-    // The word that deletes ends its row, so it is as wide as a finger itself.
-    const whole = await remove.boundingBox();
-    assert.ok(whole.width >= 44 && whole.height >= 44,JSON.stringify(whole));
-    // A short word inside the row keeps its width. Its press area is wider, and stops short of the word after it.
-    const reach = await like.evaluate(el => {
-      const { left, right, top, height } = el.getBoundingClientRect(), y = top+height/2, spare = (44-(right-left))/2, after = el.nextElementSibling;
-      const hit = x => document.elementFromPoint(x,y) === el;
-      return { width:right-left, height, inside:[hit(left-spare+1),hit(right+spare-1)], outside:[hit(left-spare-1),hit(right+spare+1)],
-        after:document.elementFromPoint(after.getBoundingClientRect().left+1,y) === after };
-    });
-    assert.ok(reach.width < 44 && reach.height >= 44 && reach.inside.every(Boolean) && !reach.outside.some(Boolean) && reach.after,JSON.stringify(reach));
+    assert.equal(await misses(remove),"");
+    // The press area of a short word stops short of the word after it.
+    assert.equal(await misses(like),"");
+    assert.ok(await like.evaluate(el => { const after = el.nextElementSibling, { left, top, height } = after.getBoundingClientRect(); return document.elementFromPoint(left+1,top+height/2) === after; }));
     // While another action is on its way, the question is not even asked.
     let free;
     talk.hold = new Promise(done => { free = done; });
@@ -1688,11 +1798,8 @@ const scenarios = {
     const remove = opened(page).getByRole("button",{name:"Yorumu sil"});
     await remove.scrollIntoViewIfNeeded();
     // "Sil" is three letters wide. The card cuts nothing off its press area.
-    const reach = await remove.evaluate(el => {
-      const { left, right, top, height } = el.getBoundingClientRect(), y = top+height/2;
-      return { text:el.innerText, width:right-left, height, edges:[left+1,right-1].map(x => document.elementFromPoint(x,y) === el) };
-    });
-    assert.ok(reach.text === "Sil" && reach.width >= 44 && reach.height >= 44 && reach.edges.every(Boolean),JSON.stringify(reach));
+    assert.equal(await remove.innerText(),"Sil");
+    assert.equal(await misses(remove),"");
   },
   async "a reply whose comment left while it was sent is told so once"() {
     const { page, talk } = await talkPage([["Ada"],["Bo"]]);

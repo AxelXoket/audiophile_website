@@ -8,6 +8,8 @@ import { discussion, type Comment, type Thread, type Write } from "./discussion"
 // `unsure` holds the words whose answer was lost: they may be saved already.
 type Draft = { text?: string; pen?: string; unsure?: string };
 const maybeSaved = (tr: boolean) => tr ? "Kaydedilmiş olabilir. Yeniden denemeden önce listeyi kontrol et." : "It may be saved. Check the list before trying again.";
+/** A field warns while it holds the words whose answer was lost. */
+const warns = (draft: Draft) => draft.unsure !== undefined && draft.unsure === draft.text;
 type Drafts = Map<string, Draft>;
 // The session that wrote the unsent words of a page. Null stands for a guest.
 const owners = new WeakMap<Drafts, string | null>();
@@ -100,7 +102,7 @@ function Composer({ at, claim, myName, draft, reply = false, working, tr, submit
       <label>{tr ? "Görünen ad" : "Display name"} <input name="pen" defaultValue={draft.pen} required minLength={2} maxLength={32}/></label>}
     {!reply && <p>{tr ? "Yorumlarını herkes, görünen adını üyeler okuyabilir." : "Everyone can read your comments. Members see your display name."}</p>}
     <label>{reply ? tr ? "Yanıt" : "Reply" : tr ? "Yorum" : "Comment"} <textarea ref={field} name="text" required maxLength={2000}/></label>
-    {draft.unsure !== undefined && draft.unsure === draft.text && <p role="status">{maybeSaved(tr)}</p>}
+    {warns(draft) && <p role="status">{maybeSaved(tr)}</p>}
     <button aria-disabled={working}>{reply ? tr ? "Yanıtı gönder" : "Post reply" : tr ? "Yorum gönder" : "Post comment"}</button>
     {cancel && <button type="button" onClick={cancel}>{tr ? "Vazgeç" : "Cancel"}</button>}
   </form>;
@@ -276,10 +278,11 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       drafts.delete(slot(parent));
       if (parent) reply(now => now === parent ? undefined : now); else count(value => value + 1);
     }, () => {
-      // The top field is always there, also after a closed conversation returns. A reply has a field while it is open.
-      if (draft.text !== text || parent && answering.current !== parent) return false;
+      if (draft.text !== text) return false;
+      // The words keep the mark, so a reply that was given up brings its warning back when it opens again.
       draft.unsure = text;
-      return true;
+      // The top field is always there, also after a closed conversation returns. A reply has a field while it is open.
+      return !parent || answering.current === parent;
     });
   }
   function focusLatest(parent: string) {
@@ -302,7 +305,8 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
         return;
       }
       revision.current++;
-      await sync(api);
+      // The comment is known to be gone, whatever becomes of the list. Only an ended session says more.
+      try { await sync(api); } catch (error) { if (api.signedOut) throw error; }
       return gone;
     });
   }
@@ -345,13 +349,16 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
               {item.liked ? tr ? "Beğeniyi geri al" : "Unlike" : tr ? "Beğen" : "Like"}</button>}
             {!removed && member && <button type="button" aria-expanded={replying === id} onClick={() => {
               due.current = { at:id, field:"text", back:false };
+              // The field that opens with the marked words takes the warning over from the line next to the comment.
+              const waiting = drafts.get(slot(id));
+              if (waiting && warns(waiting)) notice(now => now?.from === id && now.text === maybeSaved(tr) ? undefined : now);
               reply(replying === id ? undefined : id);
             }}>
               {tr ? "Yanıtla" : "Reply"}</button>}
             {(shown || item.replies > 0) && <button type="button" aria-disabled={locked} aria-expanded={shown}
               aria-controls={shown ? "replies-" + id : undefined} onClick={() => { if (!shown) expand(id,1); else if (!locked) fold(id); }}>
               {shown ? tr ? "Yanıtları gizle" : "Hide replies" : tr ? "Yanıtları göster" : "Show replies"} ({item.replies})</button>}
-            {!removed && "mine" in item && (item.mine ? <button type="button" aria-disabled={locked} aria-label={tr ? "Yorumu sil" : "Delete comment"}
+            {!removed && "mine" in item && (item.mine ? <button type="button" data-final aria-disabled={locked} aria-label={tr ? "Yorumu sil" : "Delete comment"}
               onClick={() => {
                 if (!locked && window.confirm(tr ? "Yorum silinsin mi? Geri alınamaz." : "Delete this comment? This cannot be undone."))
                   void change(id, { method:"DELETE", id, like:false });

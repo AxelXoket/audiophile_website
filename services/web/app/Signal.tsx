@@ -41,6 +41,14 @@ const resting = <>
   </g>
 </>;
 
+/** The two colours of the wave as the styles give them to an element. Null when the styles are missing: a canvas
+ * refuses an empty colour. */
+export function waveColors(node: Element) {
+  const style = getComputedStyle(node);
+  const edge = style.getPropertyValue("--wave").trim(), crest = style.getPropertyValue("--wave-hi").trim();
+  return edge && crest ? [edge, crest] as const : null;
+}
+
 export function Signal() {
   const gradient = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -52,7 +60,7 @@ export function Signal() {
     let frame = 0, last = 0, elapsed = 0;
     const levels = new Float32Array(peaks);
     function render(now: number) {
-      const profile = getComputedStyle(node);
+      const colors = waveColors(node);
       const dt = last ? Math.min(42,now-last) : 16;
       last = now;
       elapsed += dt;
@@ -60,7 +68,8 @@ export function Signal() {
       const scale = Math.min(4, Math.max(2, devicePixelRatio || 1));
       const width = node.clientWidth;
       const height = node.clientHeight;
-      if (!width || !height) {
+      // Without a size or its colours the canvas stays empty and the still drawing shows.
+      if (!width || !height || !colors) {
         delete node.dataset.painted;
         return;
       }
@@ -72,10 +81,9 @@ export function Signal() {
       c.setTransform(scale, 0, 0, scale, 0, 0);
       c.clearRect(0, 0, width, height);
       const ink = c.createLinearGradient(0, 0, width, 0);
-      const edge = profile.getPropertyValue("--wave").trim();
-      ink.addColorStop(0, edge);
-      ink.addColorStop(.5, profile.getPropertyValue("--wave-hi").trim());
-      ink.addColorStop(1, edge);
+      ink.addColorStop(0, colors[0]);
+      ink.addColorStop(.5, colors[1]);
+      ink.addColorStop(1, colors[0]);
       c.strokeStyle = ink;
       c.lineWidth = .7;
       c.globalAlpha = .32;

@@ -24,12 +24,12 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    &:not(.entryAction, .inkLink, :focus-visible) {
+    &:not(.entryAction, .inkLink, .nextLink, .topLink, :focus-visible) {
       text-decoration-line: underline;
       text-decoration-color: transparent;
     }
-    &:hover:not(.entryAction, :focus-visible) {
-      color: var(--brass);
+    &:hover:not(.entryAction, .nextLink, .topLink, :focus-visible) {
+      color: var(--signal);
       text-decoration-color: currentColor;
     }
   }

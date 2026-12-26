@@ -92,7 +92,7 @@ paths:
   /search:
     get:
       operationId: searchProducts
-      description: Prefer catalog identifiers and spelling corrections. For queries without digits, try all significant words within one approved document in the requested language.
+      description: Prefer catalog identifiers and spelling corrections. For queries without digits, match all terms left after stop word removal within one approved document in the requested language.
       parameters:
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'

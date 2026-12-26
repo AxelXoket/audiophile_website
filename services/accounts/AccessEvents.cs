@@ -27,7 +27,8 @@ internal sealed class AccessEvents : EventSource, IRequestEvents
             (_, >= 500) => "error",
             (_, 400 or 415 or 422) => "invalid",
             ("google", 302) => "redirect",
-            ("register", 202) => "accepted",
+            ("register" or "register_resend" or "password_forgot", 202) => "accepted",
+            ("password_reset", 204) => "changed",
             ("verify_email", 204) => "verified",
             ("password" or "google_callback", 202) => "factor_required",
             ("google_callback", 302) or ("password" or "factor", 204) =>

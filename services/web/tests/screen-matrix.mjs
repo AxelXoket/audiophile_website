@@ -189,8 +189,10 @@ async function focusReport(png) {
   for(let p=el.parentElement;p && bg===null;p=p.parentElement) bg=luminance(getComputedStyle(p).backgroundColor);
   const ratio=ink===null || bg===null ? 0 : (Math.max(ink,bg)+.05)/(Math.min(ink,bg)+.05);
   const targets=[...document.querySelectorAll("header button[aria-pressed],form[role=search] button,form[action='/auth/google'] button,button[type=submit]")].filter(b=>b.offsetWidth && !b.disabled);
+  // A small button is drawn smaller than its press area, and that area is the box after its words.
+  const press=(b,side,drawn)=>{const after=getComputedStyle(b,"::after"); return Math.max(drawn,after.pointerEvents==="auto" && parseFloat(after[side]) || 0)>=44;};
   return {tag:el.localName,color:css.outlineColor,ratio:+ratio.toFixed(3),count:targets.length,
-    target:targets.length>0 && targets.every(b=>b.offsetWidth>=44 && b.offsetHeight>=44),
+    target:targets.length>0 && targets.every(b=>press(b,"width",b.offsetWidth) && press(b,"height",b.offsetHeight)),
     shown:el.getBoundingClientRect().width>0 && !el.closest("[inert]"),
     visible:css.outlineStyle!=="none" && parseFloat(css.outlineWidth)>=2 && ratio>=3};
 }

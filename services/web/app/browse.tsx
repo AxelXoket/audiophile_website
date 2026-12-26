@@ -117,6 +117,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   const tr = params.lang === "tr";
   const [chosen, setChosen] = useState<string[]>([]);
   const [replacement, setReplacement] = useState("");
+  const [tray, showTray] = useState(false);
   const [list, setList] = useState(false);
   const [filters, setFilters] = useState(false);
   const [current, view] = useState("");
@@ -337,6 +338,8 @@ export default function Browse({ params }: Route.ComponentProps) {
     </div>
     {chosen.length > 0 && <form className={s.dock} method="get" action={"/"+query.lang+"/compare"}>
       {Object.entries(destination).map(([name,value]) => <input type="hidden" key={name} name={name} value={value}/>)}
+      {!replacement && <button type="button" className={s.count} aria-expanded={tray} onClick={() => showTray(!tray)}>
+        {tr ? chosen.length + " model seçili" : chosen.length + " selected"}<Icon name="up" size={14}/></button>}
       <div className={s.picks}>{chosen.map((id,i) => <div key={id}>
         <input type="hidden" name="id" value={id}/>
         {i > 0 && <button type="button" aria-labelledby={"tray-lead-" + i + " tray-pick-" + i}

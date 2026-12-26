@@ -87,6 +87,17 @@ for (const lang of ["tr","en"]) for (const mode of ["login","register"])
     await ctx.close();
   });
 
+// A refused field holds the focus, and its message stands between it and the next field.
+const under = async (page,name) => {
+  const place = await page.evaluate(name => {
+    const box = node => { const {top,bottom} = node.getBoundingClientRect(); return {top:Math.round(top),bottom:Math.round(bottom)}; };
+    const fields = [...document.querySelectorAll("main form input:not([type=hidden],[type=checkbox])")], field = fields.find(item => item.name === name);
+    const next = fields[fields.indexOf(field)+1] ?? document.querySelector("main form button[type=submit]");
+    return {field:box(field),message:box(document.getElementById(field.getAttribute("aria-describedby"))),next:box(next),focused:document.activeElement === field};
+  },name);
+  assert.ok(place.focused,name);
+  assert.ok(place.message.top >= place.field.bottom && place.message.bottom <= place.next.top,name+" "+JSON.stringify(place));
+};
 // A page of its own for the states that need no human check.
 const visit = async (path,answer) => {
   const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false},answer);
@@ -97,9 +108,9 @@ const visit = async (path,answer) => {
 };
 const fill = async (page,mode) => { for (const [name,value] of Object.entries(forms[mode])) await page.locator("input[name="+name+"]").fill(value); };
 const told = {
-  tr:{mail:"E-posta doğrulandı. Giriş yap.",step:"Doğrulama adımının süresi doldu. Yeniden giriş yap.",code:"Kodun süresi doldu. Formu yeniden gönder.",
+  tr:{mail:"E-posta doğrulandı. Giriş yap.",step:"Doğrulama adımının süresi doldu. Yeniden giriş yap.",code:"Kayıt süresi doldu. Formu yeniden gönder.",expired:"Kodun süresi doldu. Yeni kod gönder.",
 one:"1 saniye sonra dene.",soon:"89 saniye sonra dene.",next:"2 dakika sonra dene.",later:"11 dakika sonra dene.",wait:"Biraz bekleyip tekrar dene."},
-  en:{mail:"Email confirmed. Sign in.",step:"The verification step expired. Sign in again.",code:"The code expired. Submit the form again.",
+  en:{mail:"Email confirmed. Sign in.",step:"The verification step expired. Sign in again.",code:"Registration expired. Submit the form again.",expired:"The code expired. Send a new code.",
 one:"Retry in 1 second.",soon:"Retry in 89 seconds.",next:"Retry in 2 minutes.",later:"Retry in 11 minutes.",wait:"Wait before trying again."}
 };
 for (const lang of ["tr","en"]) {
@@ -148,15 +159,7 @@ for (const lang of ["tr","en"]) {
       await page.locator("button[type=submit]:enabled").click();
       await page.getByRole("alert").first().waitFor({timeout:3000});
       assert.equal(await page.getByRole("alert").count(),1,name);
-      const place = await page.evaluate(name => {
-        const box = node => { const {top,bottom} = node.getBoundingClientRect(); return {top:Math.round(top),bottom:Math.round(bottom)}; };
-        const fields = [...document.querySelectorAll("main form input:not([type=hidden],[type=checkbox])")], field = fields.find(item => item.name === name);
-        const next = fields[fields.indexOf(field)+1] ?? document.querySelector("main form button[type=submit]");
-        return {field:box(field),message:box(document.getElementById(field.getAttribute("aria-describedby"))),next:box(next),focused:document.activeElement === field};
-      },name);
-      assert.ok(place.focused,name);
-      // The message follows its own field and stands before the next one.
-      assert.ok(place.message.top >= place.field.bottom && place.message.bottom <= place.next.top,name+" "+JSON.stringify(place));
+      await under(page,name);
       await ctx.close();
     }
   });
@@ -174,7 +177,7 @@ for (const lang of ["tr","en"]) {
   check("a step that ran out of time says why once, "+lang,async () => {
     const mark = (page,step,minutes) => page.evaluate(([step,minutes]) =>
       history.replaceState({...history.state,check:{step,time:Date.now()-minutes*60_000}},""),[step,minutes]);
-    for (const [mode,step,minutes,text] of [["login","factor",6,t.step],["register","email",11,t.code]]) {
+    for (const [mode,step,minutes,text] of [["login","factor",6,t.step],["register","email",31,t.code]]) {
       const {ctx,page} = await visit("/"+lang+"/"+mode);
       await mark(page,step,minutes);
       await page.reload(); await settled(page);
@@ -195,8 +198,435 @@ for (const lang of ["tr","en"]) {
     await page.locator("input[name=code]").waitFor();
     assert.equal(await page.getByText(t.step,{exact:true}).count(),0);
     await ctx.close();
+    // A registration outlives its code. The step stays and offers a new one.
+    const late = await visit("/"+lang+"/register");
+    await mark(late.page,"email",11);
+    await late.page.reload(); await settled(late.page);
+    await late.page.locator("input[name=code]").waitFor();
+    await late.page.getByText(t.expired,{exact:true}).waitFor();
+    assert.equal(await late.page.locator("input[name=username]").count(),0);
+    await late.ctx.close();
+    // A reset counts from its last code: one that left five minutes ago keeps a step that began long before.
+    // The same times do not stretch a registration.
+    for (const [mode,step,field] of [["login","reset","code"],["register","email","username"]]) {
+      const {ctx,page} = await visit("/"+lang+"/"+mode);
+      await page.evaluate(step => history.replaceState({...history.state,check:{step,time:Date.now()-31*60_000,sent:Date.now()-5*60_000}},""),step);
+      await page.reload(); await settled(page);
+      await page.locator("input[name="+field+"]").waitFor();
+      assert.equal(await page.locator("input[name=code]").count(),+(field === "code"),step);
+      await ctx.close();
+    }
+    // A reset that ran out opens the sign-in form and says nothing.
+    const over = await visit("/"+lang+"/login");
+    await mark(over.page,"reset",31);
+    await over.page.reload(); await settled(over.page);
+    await over.page.locator("input[name=identifier]").waitFor();
+    assert.equal(await over.page.locator("input[name=code]").count(),0);
+    assert.equal(await over.page.getByRole("status").filter({hasText:/\S/}).count(),0);
+    await over.ctx.close();
   });
 }
+
+// One page whose account answers come from a table: a status, a whole answer, or a function of how often the address was asked.
+const flow = async (lang,mode,replies,clock) => {
+  const sent = [];
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false},(request,url) => {
+    if (!Object.hasOwn(replies,url.pathname)) return;
+    sent.push({path:url.pathname,body:request.postData(),type:request.headers()["content-type"] ?? null});
+    const reply = replies[url.pathname], answer = typeof reply === "function" ? reply(sent.filter(item => item.path === url.pathname).length) : reply;
+    return typeof answer === "number" ? {status:answer,headers:quiet,body:""} : answer;
+  });
+  const page = await ctx.newPage();
+  if (clock) await page.clock.install({time:new Date("2026-12-26T09:00:00Z")});
+  await page.goto(address("/"+lang+"/"+mode));
+  await settled(page);
+  return {ctx,page,sent};
+};
+const limit = seconds => ({status:429,headers:{...quiet,"Retry-After":String(seconds)},body:""});
+const human = {status:403,headers:quiet,contentType:"application/problem+json",body:JSON.stringify({code:"captcha_required",action:"forgot",siteKey:"test"})};
+const secret = {email:forms.register.email,password:forms.register.password,code:"abcd efgh"};
+const said = {
+  tr:{forgot:"Parolamı unuttum",address:"Parolanı sıfırla",fresh:"Yeni parola belirle",mailed:"E-posta kayıtlıysa kod gönderildi.",
+    changed:"Parolan değişti. Giriş yap.",again:"Yeni kod gönder",resent:"Yeni kod gönderildi.",google:"Google ile kaydolduysan Google ile giriş yap.",
+    wrong:"Kod yanlış ya da süresi dolmuş. Yeni kod iste.",refused:"Bu parola olmaz. Adından ve e-postandan farklı, daha zor bir parola seç.",
+    failed:"İşlem tamamlanamadı. Tekrar dene.",length:"Kod sekiz karakter olmalı.",short:"15-256 karakter ve en az iki farklı karakter kullan.",
+    differ:"Parolalar eşleşmiyor.",spent:"Deneme hakkın doldu. Yeni kod iste.",change:"Adresi değiştir",back:"Girişe dön",verify:"E-postanı doğrula",enter:"Giriş yap",old:"Formu yeniden gönder.",
+    mail:"Geçerli bir e-posta adresi gir.",ten:"10 dakika sonra dene.",soon:"45 saniye sonra dene."},
+  en:{forgot:"Forgot password",address:"Reset your password",fresh:"Set a new password",mailed:"If the email is registered, a code was sent.",
+    changed:"Password changed. Sign in.",again:"Send a new code",resent:"A new code was sent.",google:"If you signed up with Google, sign in with Google.",
+    wrong:"The code is wrong or expired. Ask for a new code.",refused:"Not this password. Choose a harder one, unlike your name and email.",
+    failed:"Request failed. Try again.",length:"The code has eight characters.",short:"Use 15-256 characters with at least two different characters.",
+    differ:"Passwords do not match.",spent:"No tries left. Ask for a new code.",change:"Change address",back:"Back to sign in",verify:"Verify your email",enter:"Sign in",old:"Submit the form again.",
+    mail:"Enter a valid email address.",ten:"Retry in 10 minutes.",soon:"Retry in 45 seconds."}
+};
+const heading = (page,name) => page.getByRole("heading",{name,exact:true,level:1}).waitFor();
+const focused = page => page.evaluate(() => document.activeElement?.getAttribute("name") ?? document.activeElement?.getAttribute("role") ?? document.activeElement?.textContent);
+const toReset = async (page,w,email = secret.email) => {
+  await page.getByRole("link",{name:w.forgot,exact:true}).click();
+  await heading(page,w.address);
+  await page.locator("input[name=email]").fill(email);
+  await page.locator("button[type=submit]:enabled").click();
+  await heading(page,w.fresh);
+};
+// The seconds a shut button still shows.
+const left = async button => { const [minutes,seconds] = (await button.locator("span").textContent()).split(":").map(Number); return minutes*60+seconds; };
+const near = (found,expected) => assert.ok(Math.abs(found-expected) <= 2,found+" for "+expected);
+// The page's own clock, and the seconds it still has to a moment. A check that reads them does not depend on how long a run takes.
+const now = page => page.evaluate(() => Date.now());
+const until = async (page,moment) => (moment-await now(page))/1000;
+// Where a typed value was left behind. A page keeps none of them.
+const traces = (page,values) => page.evaluate(values => [["address",location.href+" "+decodeURIComponent(location.href)],["history",JSON.stringify(history.state)],
+  ["local",JSON.stringify(localStorage)],["session",JSON.stringify(sessionStorage)],["title",document.title]]
+  .filter(([,text]) => values.some(value => text.includes(value))).map(([name]) => name),values);
+// Counts what a screen reader is told from now on: every change inside a live region of the page.
+const listen = page => page.evaluate(() => {
+  window.told = 0;
+  new MutationObserver(changes => { window.told += changes.filter(change =>
+    (change.target.nodeType === 1 ? change.target : change.target.parentElement)?.closest("[role=status],[role=alert],[aria-live]")).length; })
+    .observe(document.querySelector("main"),{subtree:true,childList:true,characterData:true});
+});
+
+for (const lang of ["tr","en"]) {
+  const w = said[lang], other = lang === "tr" ? "en" : "tr";
+  check("a forgotten password is reset by keyboard and nobody is signed in, "+lang,async () => {
+    const {ctx,page,sent} = await flow(lang,"login",{"/auth/password/forgot":202,"/auth/password/reset":204});
+    // The thirty days and then the link follow the password field, in the order of the eye.
+    await page.locator("input[name=password]").focus();
+    const order = [];
+    for (let step = 0; step < 2; step++) { await page.keyboard.press("Tab"); order.push(await focused(page)); }
+    assert.deepEqual(order,["remember",w.forgot]);
+    const [days,link] = await Promise.all([page.locator("label:has(input[name=remember])"),page.getByRole("link",{name:w.forgot,exact:true})].map(part => part.boundingBox()));
+    assert.ok(days.x+days.width <= link.x && Math.abs(days.y+days.height/2-link.y-link.height/2) <= 1,JSON.stringify([days,link]));
+    await page.keyboard.press("Enter");
+    await heading(page,w.address);
+    assert.equal(await focused(page),"email");
+    assert.equal(await page.locator("input[name=email]").getAttribute("autocomplete"),"email");
+    await page.keyboard.type(secret.email);
+    await page.keyboard.press("Enter");
+    await heading(page,w.fresh);
+    await page.getByText(w.mailed,{exact:true}).waitFor();
+    await page.getByText(w.google,{exact:true}).waitFor();
+    assert.equal(await focused(page),"code");
+    assert.deepEqual(JSON.parse(sent[0].body),{email:secret.email,language:lang});
+    assert.deepEqual(await page.locator("main form input").evaluateAll(fields => fields.map(field => [field.name,field.autocomplete])),
+      [["code","one-time-code"],["password","new-password"],["confirmation","new-password"]]);
+    assert.deepEqual(await page.locator("input[name=code]").evaluate(field => [field.getAttribute("autocorrect"),field.spellcheck,field.maxLength >= 16]),
+      ["off",false,true]);
+    assert.deepEqual(await traces(page,[secret.email]),[]);
+    // A pasted code keeps its spaces in the field and loses them on the way.
+    await page.keyboard.type(secret.code);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(secret.password);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(secret.password);
+    assert.equal(await page.locator("input[name=code]").inputValue(),secret.code);
+    const typed = [secret.email,secret.password,"abcd","efgh"];
+    assert.deepEqual(await traces(page,typed),[]);
+    // The search for a trace finds one that is left on purpose.
+    await page.evaluate(value => sessionStorage.setItem("probe",value),secret.password);
+    assert.deepEqual(await traces(page,typed),["session"]);
+    await page.evaluate(() => sessionStorage.removeItem("probe"));
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").filter({hasText:w.changed}).waitFor();
+    await heading(page,w.enter);
+    assert.deepEqual(JSON.parse(sent[1].body),{code:"abcdefgh",password:secret.password,confirmation:secret.password});
+    assert.equal(sent.length,2);
+    assert.equal(new URL(page.url()).pathname,"/"+lang+"/login");
+    assert.equal(await focused(page),"identifier");
+    assert.equal(await page.locator("input[name=password]").inputValue(),"");
+    assert.deepEqual(await traces(page,typed),[]);
+    // A reload brings no note back.
+    await page.reload(); await settled(page);
+    await page.locator("input[name=password]").waitFor();
+    assert.equal(await page.getByText(w.changed,{exact:true}).count(),0);
+    await ctx.close();
+  });
+  check("the reset step says what to do after each refusal and keeps what was typed, "+lang,async () => {
+    const replies = [401,422,limit(600),503];
+    const {ctx,page,sent} = await flow(lang,"login",{"/auth/password/forgot":count => count === 1 ? 422 : 202,"/auth/password/reset":count => replies[count-1]});
+    // An address the server refuses is told under its field.
+    await page.getByRole("link",{name:w.forgot,exact:true}).click();
+    await page.locator("input[name=email]").fill(secret.email);
+    await page.locator("button[type=submit]:enabled").click();
+    await page.getByRole("alert").filter({hasText:w.mail}).waitFor();
+    await under(page,"email");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.fresh);
+    const send = page.locator("button[type=submit]:enabled"), kept = {};
+    // What the page itself refuses never reaches the server.
+    for (const [values,name,text] of [[{code:"ABCD234",password:secret.password,confirmation:secret.password},"code",w.length],
+      [{code:"ABCD 2345",password:"short",confirmation:"short"},"password",w.short],
+      [{password:secret.password,confirmation:secret.password+"x"},"confirmation",w.differ]]) {
+      Object.assign(kept,values);
+      for (const [field,value] of Object.entries(values)) await page.locator("input[name="+field+"]").fill(value);
+      await send.click();
+      await page.getByRole("alert").filter({hasText:text}).waitFor();
+      assert.equal(await page.getByRole("alert").count(),1,name);
+      await under(page,name);
+    }
+    assert.equal(sent.filter(item => item.path === "/auth/password/reset").length,0);
+    await page.locator("input[name=confirmation]").fill(kept.confirmation = secret.password);
+    for (const text of [w.wrong,w.refused,w.spent,w.failed]) {
+      await send.click();
+      await page.getByRole("status").filter({hasText:text}).waitFor();
+      // The message holds the focus, and both passwords stay.
+      assert.equal(await focused(page),"status",text);
+      for (const [field,value] of Object.entries(kept)) assert.equal(await page.locator("input[name="+field+"]").inputValue(),value,text+" "+field);
+    }
+    assert.equal(sent.filter(item => item.path === "/auth/password/reset").length,4);
+    await heading(page,w.fresh);
+    await ctx.close();
+  });
+  check("a new registration code waits a minute, goes once and tells each refusal, "+lang,async () => {
+    const replies = [202,503,limit(45),401];
+    const {ctx,page,sent} = await flow(lang,"register",{"/auth/register":202,"/auth/register/resend":count => replies[count-1]},true);
+    await fill(page,"register");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    assert.equal(JSON.parse(sent[0].body).language,lang);
+    assert.deepEqual(await traces(page,[forms.register.email,forms.register.password]),[]);
+    const opens = await now(page)+60_000;
+    // Its name is the same shut and open, so a screen reader hears no count.
+    const again = page.getByRole("button",{name:w.again,exact:true}), resent = () => sent.filter(item => item.path === "/auth/register/resend");
+    assert.ok(await again.isDisabled());
+    near(await left(again),await until(page,opens));
+    await listen(page);
+    await page.clock.fastForward(30_000);
+    near(await left(again),await until(page,opens));
+    // The count follows the clock, not the number of ticks: a tab whose timers slept is right on its next tick.
+    await page.clock.setSystemTime(await now(page)+20_000);
+    await page.clock.runFor(1000);
+    near(await left(again),await until(page,opens));
+    assert.ok(await until(page,opens) < 11);
+    await page.clock.fastForward(11_000);
+    await page.waitForFunction(name => [...document.querySelectorAll("main button:enabled")].some(node => node.textContent === name),w.again);
+    assert.equal(await page.evaluate(() => window.told),0);
+    // Two presses send one request, and it has no body.
+    await page.locator("input[name=code]").fill("1234");
+    await again.evaluate(node => { node.click(); node.click(); });
+    await page.getByRole("status").filter({hasText:w.resent}).waitFor();
+    assert.deepEqual(resent().map(item => [item.body,item.type]),[[null,null]]);
+    assert.ok(await again.isDisabled());
+    near(await left(again),await until(page,await now(page)+60_000));
+    assert.equal(await page.locator("input[name=code]").inputValue(),"");
+    assert.equal(await focused(page),"code");
+    // The minute that follows tells nothing more.
+    await listen(page);
+    await page.clock.fastForward(30_000);
+    await page.clock.fastForward(31_000);
+    assert.equal(await page.evaluate(() => window.told),0);
+    // A code that could not go leaves the step and the button as they were.
+    await again.click();
+    await page.getByRole("status").filter({hasText:w.failed}).waitFor();
+    assert.ok(await page.evaluate(() => window.told) > 0);
+    assert.equal(await focused(page),"status");
+    await page.locator("input[name=code]").waitFor();
+    assert.ok(await again.isEnabled());
+    // A limit shuts the button for the wait it names.
+    await again.click();
+    await page.getByRole("status").filter({hasText:w.soon}).waitFor();
+    assert.ok(await again.isDisabled());
+    const shut = await now(page)+45_000;
+    near(await left(again),await until(page,shut));
+    // A reload keeps the wait the limit named.
+    await page.clock.fastForward(10_000);
+    await page.reload(); await settled(page);
+    await heading(page,w.verify);
+    assert.ok(await again.isDisabled());
+    near(await left(again),await until(page,shut));
+    await page.clock.fastForward(36_000);
+    await page.waitForFunction(name => [...document.querySelectorAll("main button:enabled")].some(node => node.textContent === name),w.again);
+    // Ten minutes after it left, the code is over. The step stays.
+    await page.clock.fastForward(600_000);
+    await page.getByRole("status").filter({hasText:told[lang].expired}).waitFor();
+    await page.locator("input[name=code]").waitFor();
+    assert.equal(await page.getByText(w.old).count(),0);
+    // The registration itself is over. Its form comes back and says why.
+    await again.click();
+    await page.getByRole("status").filter({hasText:told[lang].code}).waitFor();
+    await page.locator("input[name=username]").waitFor();
+    assert.equal(await focused(page),"status");
+    assert.equal(await page.locator("input[name=code]").count(),0);
+    assert.equal(resent().length,4);
+    assert.equal(await page.evaluate(() => history.state?.check),undefined);
+    await ctx.close();
+  });
+  check("a step keeps its place over a reload, the history and the other language, "+lang,async () => {
+    const {ctx,page} = await flow(lang,"register",{"/auth/register":202,"/auth/password/forgot":202},true);
+    const again = name => page.getByRole("button",{name,exact:true});
+    await fill(page,"register");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    const opens = await now(page)+60_000;
+    await page.clock.fastForward(20_000);
+    // The count goes on from where it was.
+    await page.reload(); await settled(page);
+    await heading(page,w.verify);
+    near(await left(again(w.again)),await until(page,opens));
+    assert.ok(await until(page,opens) < 41);
+    await page.goto(address("/"+lang)); await settled(page);
+    await page.goBack(); await settled(page);
+    await heading(page,w.verify);
+    await page.goForward(); await settled(page);
+    await page.goBack(); await settled(page);
+    await heading(page,w.verify);
+    await page.locator("header a[hreflang]").click();
+    await page.waitForURL(url => url.pathname === "/"+other+"/register"); await settled(page);
+    await heading(page,said[other].verify);
+    near(await left(again(said[other].again)),await until(page,opens));
+    assert.equal(await focused(page),"code");
+    // The step moved with the reader: the entry left behind shows its form again.
+    await page.goBack(); await settled(page);
+    await page.locator("input[name=username]").waitFor();
+    assert.equal(await page.locator("input[name=code]").count(),0);
+    await page.goForward(); await settled(page);
+    await heading(page,said[other].verify);
+    // A click that opens another tab carries nothing and leaves the step where it is.
+    const [tab] = await Promise.all([ctx.waitForEvent("page"),page.locator("header a[hreflang]").click({modifiers:["Control"]})]);
+    await tab.waitForLoadState();
+    await tab.close();
+    assert.deepEqual(await page.evaluate(() => [sessionStorage.getItem("catalog.entry.step"),history.state?.check?.step]),[null,"email"]);
+    // The two steps of a reset, the same way.
+    await page.goto(address("/"+lang+"/login")); await settled(page);
+    await page.getByRole("link",{name:w.forgot,exact:true}).click();
+    await heading(page,w.address);
+    await page.reload(); await settled(page);
+    await heading(page,w.address);
+    await page.locator("input[name=email]").fill(secret.email);
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.fresh);
+    await page.locator("input[name=password]").fill(secret.password);
+    await page.reload(); await settled(page);
+    await heading(page,w.fresh);
+    await page.locator("header a[hreflang]").click();
+    await page.waitForURL(url => url.pathname === "/"+other+"/login"); await settled(page);
+    await heading(page,said[other].fresh);
+    assert.deepEqual(await traces(page,[secret.email,secret.password]),[]);
+    // The page no longer knows the address, so a new code starts at the address step.
+    await page.clock.fastForward(61_000);
+    await again(said[other].again).click();
+    await heading(page,said[other].address);
+    assert.deepEqual([await focused(page),await page.locator("input[name=email]").inputValue()],["email",""]);
+    // The way back to the sign-in form leaves no half step behind.
+    await page.getByRole("link",{name:said[other].back,exact:true}).click();
+    await heading(page,said[other].enter);
+    assert.equal(await focused(page),"identifier");
+    assert.equal(await page.evaluate(() => history.state?.check),undefined);
+    await page.goto(address("/"+other)); await settled(page);
+    await page.goBack(); await settled(page);
+    await heading(page,said[other].enter);
+    assert.equal(await page.getByRole("status").filter({hasText:/\S/}).count(),0);
+    await ctx.close();
+  });
+  check("a reset asks for its new code with the address it has and meets the human check, "+lang,async () => {
+    const {ctx,page,sent} = await flow(lang,"login",{"/auth/password/forgot":count => count === 2 ? human : 202},true);
+    await page.route("https://challenges.cloudflare.com/**",route => route.fulfill({contentType:"text/javascript",body:widget}));
+    await toReset(page,w);
+    const again = page.getByRole("button",{name:w.again,exact:true});
+    for (const name of ["password","confirmation"]) await page.locator("input[name="+name+"]").fill(secret.password);
+    await page.locator("input[name=code]").fill("ABCD");
+    await page.clock.fastForward(61_000);
+    // The reader leaves the tab for the mail and comes back. The page reads the account again and the form stays as it was.
+    const read = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me");
+    await page.evaluate(() => {
+      for (const state of ["hidden","visible"]) {
+        Object.defineProperty(document,"visibilityState",{configurable:true,value:state});
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+      delete document.visibilityState;
+    });
+    await read;
+    await settled(page);
+    assert.deepEqual(await page.locator("main form input").evaluateAll(fields => fields.map(field => field.value)),["ABCD",secret.password,secret.password]);
+    await again.click();
+    await page.getByText(words[lang].ask,{exact:true}).waitFor();
+    // The human check stands with the button it belongs to, and the button waits for its answer.
+    await page.waitForFunction(() => window.widgets?.length === 1);
+    assert.ok(await again.isEnabled());
+    await page.evaluate(() => window.widgets[0].options["expired-callback"]());
+    await page.getByRole("alert").filter({hasText:words[lang].expired}).waitFor();
+    assert.ok(await again.isDisabled());
+    assert.ok(await page.locator("button[type=submit]").isEnabled());
+    await page.evaluate(() => window.widgets[0].options.callback("answer 1"));
+    await again.click();
+    await page.getByRole("status").filter({hasText:w.resent}).waitFor();
+    assert.deepEqual(sent.map(item => JSON.parse(item.body)),[{email:secret.email,language:lang},{email:secret.email,language:lang},
+      {email:secret.email,language:lang,captcha:"answer 1"}]);
+    assert.deepEqual([await page.locator("input[name=code]").inputValue(),await focused(page)],["","code"]);
+    for (const name of ["password","confirmation"]) assert.equal(await page.locator("input[name="+name+"]").inputValue(),secret.password,name);
+    assert.ok(await again.isDisabled());
+    // One press leads back to the address, which is still there.
+    await page.getByRole("link",{name:w.change,exact:true}).click();
+    await heading(page,w.address);
+    assert.deepEqual([await focused(page),await page.locator("input[name=email]").inputValue()],["email",secret.email]);
+    await ctx.close();
+  });
+  check("a new code that answers while the reader leaves writes no step back, "+lang,async () => {
+    const {ctx,page} = await flow(lang,"register",{"/auth/register":202},true);
+    const gates = {}, held = name => new Promise(open => { gates[name] = open; }), answer = held("answer"), leaving = held("leaving");
+    await page.route(url => url.pathname === "/auth/register/resend",async route => {
+      await answer;
+      await route.fulfill({status:202,headers:quiet,body:""}).catch(() => {});
+    });
+    await page.route(url => url.pathname === "/"+lang+"/login",async route => { await leaving; await route.fallback(); });
+    await fill(page,"register");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    await page.clock.fastForward(61_000);
+    const began = await now(page), ended = Promise.race(["requestfailed","requestfinished"].map(name =>
+      page.waitForEvent(name,{predicate:request => new URL(request.url()).pathname === "/auth/register/resend",timeout:10_000})));
+    await page.getByRole("button",{name:w.again,exact:true}).click();
+    // The sign-in page is on its way when the code's answer arrives.
+    await page.getByRole("link",{name:w.back,exact:true}).click({noWaitAfter:true});
+    gates.answer();
+    // A request the page gave up can do nothing more. One that was answered gets the time to act on its answer.
+    if (!(await ended).failure())
+      await page.waitForFunction(began => history.state?.check?.sent > began,began,{timeout:3000,polling:100}).catch(() => {});
+    gates.leaving();
+    await page.waitForURL(url => url.pathname === "/"+lang+"/login"); await settled(page);
+    await page.goBack(); await settled(page);
+    await page.locator("input[name=username]").waitFor();
+    assert.equal(await page.locator("input[name=code]").count(),0);
+    await ctx.close();
+  });
+  check("the screen after the address step is the same for every address, "+lang,async () => {
+    // What the card shows, without the seconds that run on the button.
+    const card = page => page.locator("main h1").evaluate(node => {
+      const copy = node.parentElement.cloneNode(true);
+      for (const time of copy.querySelectorAll("button span[aria-hidden]")) time.textContent = "";
+      return copy.outerHTML;
+    });
+    const shown = [];
+    for (const [email,reply] of [["listener@example.invalid",202],["nobody@example.invalid",202],["google.member@example.invalid",202],["listener@example.invalid",limit(600)]]) {
+      const {ctx,page} = await flow(lang,"login",{"/auth/password/forgot":reply});
+      await page.getByRole("link",{name:w.forgot,exact:true}).click();
+      await page.locator("input[name=email]").fill(email);
+      await page.locator("button[type=submit]:enabled").click();
+      await (reply === 202 ? heading(page,w.fresh) : page.getByRole("status").filter({hasText:w.ten}).waitFor());
+      shown.push(await card(page));
+      await ctx.close();
+    }
+    assert.ok(shown[0].includes(w.mailed));
+    assert.equal(shown[1],shown[0]);
+    assert.equal(shown[2],shown[0]);
+    // The comparison sees a card that says something else.
+    assert.notEqual(shown[3],shown[0]);
+  });
+}
+for (const [width,height] of [[1440,900],[390,844]])
+  check("the sign-in button stays on the first screen under the forgot link, "+width+"x"+height,async () => {
+    const ctx = await site.context("guest",{viewport:{width,height},hasTouch:width < 500});
+    const page = await ctx.newPage();
+    await page.goto(address("/tr/login")); await settled(page);
+    const boxes = await page.evaluate(name => {
+      const box = node => { const {top,bottom,height} = node.getBoundingClientRect(); return {top,bottom,height}; };
+      return {link:box([...document.querySelectorAll("main form a")].find(node => node.textContent === name)),
+        field:box(document.querySelector("input[name=password]")),send:box(document.querySelector("main form button[type=submit]")),height:innerHeight};
+    },said.tr.forgot);
+    assert.ok(boxes.link.top >= boxes.field.bottom && boxes.link.bottom <= boxes.send.top && boxes.link.height >= 44,JSON.stringify(boxes));
+    assert.ok(boxes.send.bottom <= boxes.height,JSON.stringify(boxes));
+    await ctx.close();
+  });
 
 // Where the picture and the form stand. Read in the page, so the numbers are what a reader sees.
 const stand = () => {
@@ -293,6 +723,36 @@ for (const [width,height] of [[1280,800],[1920,1080],[900,1000],[820,1180],[768,
   });
 // A tall tablet has spare room under the form. A share of it stands above the form, up to a limit.
 // A screen without spare room gets none. A screen wide enough for the larger picture keeps its form in place, however tall it is.
+for (const theme of ["light","dark"])
+  check("the button for a new code stands still while it counts and stays readable while it is shut, "+theme,async () => {
+    const {ctx,page} = await flow("tr","register",{"/auth/register":202},true), w = said.tr;
+    if (theme === "dark") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await fill(page,"register");
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.verify);
+    const again = page.getByRole("button",{name:w.again,exact:true}), rows = [];
+    const look = () => again.evaluate(node => {
+      const light = color => color.match(/[\d.]+/g).slice(0,3).map(v => v/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4)
+        .reduce((sum,v,i) => sum+v*[.2126,.7152,.0722][i],0);
+      let solid = 1, paper = "";
+      for (let part = node; part; part = part.parentElement) {
+        const css = getComputedStyle(part);
+        solid *= css.opacity;
+        if (!paper && part !== node && /^rgb\(/.test(css.backgroundColor)) paper = css.backgroundColor;
+      }
+      const [low,high] = [getComputedStyle(node.querySelector("span")).color,paper].map(light).sort((a,b) => a-b), box = node.getBoundingClientRect();
+      const form = node.parentElement.querySelector("form").getBoundingClientRect();
+      return {x:box.x,width:box.width,form:form.width,shut:node.disabled,time:node.querySelector("span").textContent,solid,contrast:(high+.05)/(low+.05)};
+    });
+    for (let step = 0; step < 7; step++) { rows.push(await look()); await page.clock.fastForward(9000); }
+    const note = theme+" "+JSON.stringify(rows);
+    // The digits changed and the button did not. A shut button says so with its time, in full ink.
+    assert.ok(new Set(rows.map(row => row.time)).size === 7 && rows.every(row => row.shut),note);
+    for (const key of ["x","width"]) assert.ok(Math.max(...rows.map(row => row[key]))-Math.min(...rows.map(row => row[key])) <= 1,"moves "+note);
+    assert.ok(rows.every(row => Math.abs(row.width-row.form) <= 1),"narrow "+note);
+    assert.ok(rows.every(row => row.solid === 1 && row.contrast >= 4.5),"faint "+note);
+    await ctx.close();
+  });
 check("a tall tablet leaves room above the form and keeps the register button in sight",async () => {
   const seen = {};
   for (const [mode,width,height] of [["login",820,1180],["login",820,1024],["register",820,1180],["login",820,1400],["login",1024,1100],["login",1024,1366]])
