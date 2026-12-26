@@ -1,5 +1,6 @@
 """Check the words of every published description and opinion summary, and that nothing changed after its approval."""
 
+from collections import Counter
 from datetime import date
 import hashlib
 import json
@@ -19,7 +20,8 @@ def texts(entries):
     for entry in entries:
         for lang in ("en", "tr"):
             if entry["description"]:
-                yield lang, entry["model"], entry["description"][lang]
+                # Two options of a model have a text each, and their numbers differ.
+                yield lang, entry["model"] + " " + entry["option"], entry["description"][lang]
             for row in entry["opinions"]:
                 if row["summary"]:
                     yield lang, entry["model"] + " " + row["url"], row["summary"][lang]
@@ -82,6 +84,11 @@ class ContentWordsTests(unittest.TestCase):
         self.assertGreaterEqual(sum(map(bool, (pair[0] for pair in pairs.values()))), 28)
         self.assertEqual({}, {place: pair for place, pair in pairs.items() if any(found != pair[0] for found in pair)})
 
+    def test_two_options_of_a_model_keep_their_own_numbers(self):
+        about = lambda number: dict(en=f"Weighs {number} g.", tr=f"{number} g.")
+        entries = [dict(model="A", option=option, description=about(number), opinions=[]) for option, number in (("80 ohm", 270), ("250 ohm", 375))]
+        self.assertEqual({"A 80 ohm": 2, "A 250 ohm": 2}, Counter(place for _, place, _ in texts(entries)))
+
     def test_an_opinion_about_another_option_names_it(self):
         found = [(row["option"], row["summary"]) for entry in load("content-review.json") for row in entry["opinions"]
                  if row["summary"] and row["option"] not in (None, entry["option"])]
@@ -105,6 +112,7 @@ class ContentWordsTests(unittest.TestCase):
             self.assertEqual(digest(entry["description"]), row["description"], row["model"])
             self.assertLessEqual(row["opinions"].items(), {item["url"] + " " + item["topic"]: digest(item) for item in entry["opinions"]}.items(), row["model"])
             self.assertLessEqual(row["videos"].items(), {item["id"]: digest(item) for item in entry["videos"]}.items(), row["model"])
+            self.assertEqual(row["prices"], {item["country"]: digest(item) for item in entry["prices"]}, row["model"])
             self.assertTrue(row["videos"], row["model"])
             # The database takes no video without a method, a language and a country.
             for item in entry["videos"]:
@@ -114,7 +122,7 @@ class ContentWordsTests(unittest.TestCase):
     def test_only_reviewed_evidence_is_approved(self):
         entries, book = load("content-review.json"), load("source-review.json")
         states = {(row["brand"], row["model"], part["option"]): part for row in content(
-            book, models(book, load("model-review.json")), entries, date(2026, 12, 26), CONTRACT.read_text("utf-8"))["models"] for part in row["entries"]}
+            book, models(book, load("model-review.json")), entries, date(2026, 12, 27), CONTRACT.read_text("utf-8"))["models"] for part in row["entries"]}
         recorded = {(entry["brand"], entry["model"], entry["option"]): entry for entry in entries}
         for row in load("approved-content.json")["records"]:
             key = row["brand"], row["model"], row["option"]

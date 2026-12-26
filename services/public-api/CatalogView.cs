@@ -121,6 +121,17 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
 
     public Product Product(Variant variant) => Product(variant, []);
 
+    // The price of the requested market, else of the whole euro area, else the first one in euros, else in dollars, else of
+    // any country. The database orders them by country. A record without an amount only says why, so it comes last. None is converted.
+    private ListPrice? ListPrice(string id)
+    {
+        int Rank(ListPrice price) => price.Country == context.Market ? 0 : price.Country == "EU" ? 1 : price.Currency switch { "EUR" => 2, "USD" => 3, _ => 4 };
+        var best = snapshot.ListPrices.GetValueOrDefault(id, []).Where(price => now < price.Ends)
+            .MinBy(price => (price.Amount == null, Rank(price)));
+        if (best != null) LimitDisplay(best.Ends);
+        return best;
+    }
+
     private DeviceSupport? Compatibility(string id)
     {
         if (search || snapshot.Window != null || snapshot.Compatibility.IsDefaultOrEmpty) return null;
@@ -170,6 +181,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
         return new(variant, type, total, info,
             snapshot.Fields.IsDefaultOrEmpty ? [] : Fields(variant, comparison), reviews, Compatibility(variant.Id))
         {
+            ListPrice = ListPrice(variant.Id),
             ReviewVideo = video,
             IdentitySources = sources.Length == 0 ? null : sources,
             Gallery = angles.Length == 0 ? null : angles.Select(p => p.Info).ToArray(),
@@ -195,6 +207,7 @@ public sealed record OpinionSummary(string VariantId, string Revision, string Ca
 public sealed record Product(Variant Variant, string FormLabel, decimal? LowestTotal, PhotoInfo? Photo,
     PublishedField[] Fields, ReviewReference[] Reviews, DeviceSupport? Compatibility)
 {
+    public ListPrice? ListPrice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReviewVideo? ReviewVideo { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

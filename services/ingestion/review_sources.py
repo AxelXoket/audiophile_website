@@ -164,6 +164,12 @@ DIRECTORIES = {
 }
 
 
+# A list price comes from a page of the maker. A part of one of these sites counts too. The loader reads the same list.
+MAKERS = json.loads(Path(__file__).with_name("approved-content.json").read_text("utf-8"))["makers"]
+# A maker may list one price for the whole euro area, so the euro is accepted for any country.
+MONEY = MARKETS | {"EU": "EUR", "AT": "EUR", "FR": "EUR", "JP": "JPY", "CN": "CNY"}
+
+
 def models(book, directories):
     """Keep one model per identity and retain independent manufacturer references."""
     results = {}
@@ -381,6 +387,29 @@ def content(book, known, entries, today, contract):
         return dict(id=code, state=state((*answers, embeddable, None if regions is None else bool(regions), rights,
                                           *(None if x is None else True for x in (day(published), lang, method))), day(seen), 7))
 
+    def price(row, brand):
+        """A maker may end a model or publish no price. Then the record has no amount and names the page that was opened."""
+        country, currency, amount, tax, seller, url, seen, status = fields(
+            row, "country", "currency", "amount", "taxIncluded", "seller", "url", "seen", "status")
+        # A shop of the maker may name the country or the color of a price in one query.
+        host = page(re.sub(r"\?(country=[A-Z]{2}|variant=[A-Za-z0-9-]{1,64})\Z", "", url) if isinstance(url, str) else url)
+        if not any(("." + host).endswith("." + site) for site in MAKERS.get(brand, ())) or len(url) > 512:
+            raise ValueError("Expected a page of the maker")
+        one(country, MONEY)
+        one(status, (None, "available", "out-of-stock", "discontinued", "unpublished"))
+        words(seller, 100)
+        if re.search("[<>]", seller):
+            raise ValueError("Invalid seller")
+        if tax not in (None, True, False) or isinstance(tax, int) and not isinstance(tax, bool):
+            raise ValueError("Invalid tax answer")
+        if amount is None:
+            if currency is not None or tax is not None or status not in ("discontinued", "unpublished"):
+                raise ValueError("An empty price needs its reason")
+        elif (type(amount) not in (int, float) or not 0 < amount < 10 ** 10 or round(amount, 2) != amount
+                or status == "unpublished" or currency not in ("EUR", MONEY[country])):
+            raise ValueError("Invalid list price")
+        return dict(country=country, state=state((), day(seen), 90))
+
     options, owners = {}, {}
     for item in book["products"]:
         key = item["brand"], item["model"], item["option"]
@@ -389,8 +418,8 @@ def content(book, known, entries, today, contract):
         options[key] = codes.pop() if len(codes) == 1 else None
     found, variants = {(row["brand"], row["model"]): {} for row in known}, set()
     for entry in entries:
-        brand, model, option, variant, about, opinions, videos = fields(
-            entry, "brand", "model", "option", "variant", "description", "opinions", "videos")
+        brand, model, option, variant, about, opinions, videos, prices = fields(
+            entry, "brand", "model", "option", "variant", "description", "opinions", "videos", "prices")
         words(option, 80)
         if (brand, model) not in found or option in found[brand, model] or variant in variants:
             raise ValueError("Unknown or repeated content entry")
@@ -402,10 +431,12 @@ def content(book, known, entries, today, contract):
         if options.get(key, variant) != variant or owners.get(variant, key) != key:
             raise ValueError("Mismatched content variant")
         if (len({(row["url"], row["topic"], row["setting"]) for row in opinions}) != len(opinions)
-                or len({row["id"] for row in videos}) != len(videos)):
+                or len({row["id"] for row in videos}) != len(videos)
+                or len({row["country"] for row in prices}) != len(prices) or len(prices) > 3):
             raise ValueError("Repeated content source")
         found[brand, model][option] = dict(option=option, variant=variant, description=description(about),
-                                           opinions=[opinion(row, option) for row in opinions], videos=[video(row) for row in videos])
+                                           opinions=[opinion(row, option) for row in opinions], videos=[video(row) for row in videos],
+                                           prices=[price(row, brand) for row in prices])
 
     def best(states):
         return next((name for name in ("checked", "expired", "lead", "rejected") if name in states), "missing")
@@ -414,9 +445,10 @@ def content(book, known, entries, today, contract):
                  description=best({entry["description"] for entry in group.values()}),
                  opinions=best({row["state"] for entry in group.values() for row in entry["opinions"]}),
                  videos=best({row["state"] for entry in group.values() for row in entry["videos"]}),
+                 prices=best({row["state"] for entry in group.values() for row in entry["prices"]}),
                  entries=list(group.values())) for (brand, model), group in found.items()]
     return dict(reviewOnly=True, date=str(today), models=rows, totals={
-        name: Counter(row[name] for row in rows) for name in ("description", "opinions", "videos")})
+        name: Counter(row[name] for row in rows) for name in ("description", "opinions", "videos", "prices")})
 
 
 def main():
@@ -426,7 +458,7 @@ def main():
     mode.add_argument("--routes", action="store_true", help="List eligible feed pairs for operator review")
     mode.add_argument("--models", action="store_true", help="List research candidates only, with manufacturer sources")
     mode.add_argument("--content", metavar="DATE", type=date.fromisoformat,
-                      help="List the state of texts, opinions and videos for every model on this date")
+                      help="List the state of texts, opinions, videos and prices for every model on this date")
     args = cli.parse_args()
     book = json.loads(Path(__file__).with_name("source-review.json").read_text("utf-8"), object_pairs_hook=read_unique)
     index, rows = review_index(book)

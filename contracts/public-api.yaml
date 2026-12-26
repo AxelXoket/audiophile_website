@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.23.0
+  version: 1.24.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -518,9 +518,22 @@ components:
               summary: { type: string, minLength: 1, maxLength: 256, description: Approved original wording in the requested language. Never a quotation. }
     OfferCondition:
       enum: [new, used, refurbished, open-box, demo, damaged, unknown]
+    ListPrice:
+      type: object
+      additionalProperties: false
+      required: [country, currency, amount, taxIncluded, seller, url, seen, status]
+      properties:
+        country: { type: string, pattern: '^[A-Z]{2}$', description: "The country the price is meant for, or EU for all countries of the euro. It can differ from the requested market." }
+        currency: { type: [string, 'null'], pattern: '^[A-Z]{3}$', description: As shown on the page. Never converted. Null together with the amount. }
+        amount: { type: [number, 'null'], exclusiveMinimum: 0, description: "Null when the page lists no price. The status is then unpublished, or discontinued." }
+        taxIncluded: { type: [boolean, 'null'], description: Null when the page does not say. }
+        seller: { type: string, minLength: 1, maxLength: 100 }
+        url: { type: string, format: uri }
+        seen: { type: string, format: date }
+        status: { enum: [available, out-of-stock, discontinued, unpublished, null], description: Null when the page does not say. Unpublished means that the maker lists no price. }
     Product:
       type: object
-      required: [variant, formLabel, lowestTotal]
+      required: [variant, formLabel, lowestTotal, listPrice]
       properties:
         variant:
           type: object
@@ -567,6 +580,11 @@ components:
             - { type: 'null' }
             - { $ref: '#/components/schemas/DeviceSupport' }
         lowestTotal: { $ref: '#/components/schemas/Amount' }
+        listPrice:
+          description: The price the manufacturer lists on its own page, for the requested market, else for the whole euro area, else in euros, else in dollars, else of another country. A record without an amount comes last. It is no store offer and takes no part in lowestTotal, sorting, filters, alerts or budgets. Null when none is recorded or 90 days have passed since it was seen.
+          oneOf:
+            - { type: 'null' }
+            - { $ref: '#/components/schemas/ListPrice' }
         reviewVideo:
           description: At most one authorized review for this hardware revision and market, on detail only.
           type: object

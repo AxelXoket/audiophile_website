@@ -198,6 +198,16 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
         validDate(entry.observedAt) && entry.currency === (envelope.context.sourceCurrency ?? envelope.context.currency) &&
         (entry.url == null || secureLink(entry.url)) && condition(entry.condition));
     }
+    // An older service sends no list price at all.
+    const price = product.listPrice;
+    if (price != null)
+      check(typeof price.country === "string" && /^[A-Z]{2}$/.test(price.country) &&
+        // Without an amount the status says why.
+        (price.amount === null ? price.currency === null && price.taxIncluded === null && (price.status === "discontinued" || price.status === "unpublished") :
+          Number.isFinite(price.amount) && price.amount > 0 && typeof price.currency === "string" && /^[A-Z]{3}$/.test(price.currency) &&
+          (price.taxIncluded === null || typeof price.taxIncluded === "boolean") &&
+          [null,"available","out-of-stock","discontinued"].includes(price.status)) && typeof price.seller === "string" && price.seller.trim() &&
+        secureLink(price.url) && typeof price.seen === "string" && /^\d{4}-\d{2}-\d{2}$/.test(price.seen) && validDate(price.seen + "T00:00:00Z"));
     if (product.photo != null) photoEntry(product.photo, variant.id);
     if (product.gallery !== undefined) {
       check(product.photo && Array.isArray(product.gallery) && product.gallery.length <= 8);

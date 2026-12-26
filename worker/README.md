@@ -26,7 +26,7 @@ Use the [public contract](../contracts/public-api.yaml) for feature and platform
 
 ## Approved Content
 
-`content` loads the models of [approved-content.json](../services/ingestion/approved-content.json) with their descriptions, opinions and videos from [content-review.json](../services/ingestion/content-review.json). Name the folder that holds both files.
+`content` loads the models of [approved-content.json](../services/ingestion/approved-content.json) with their descriptions, opinions, videos and list prices from [content-review.json](../services/ingestion/content-review.json). Name the folder that holds both files.
 
 ```powershell
 dotnet run --project worker --no-restore -- content services/ingestion
@@ -37,9 +37,9 @@ dotnet run --project worker --no-restore -- content services/ingestion --watch
 | --- | --- |
 | `CATALOG_READER_DATABASE` | `catalog_reader`. Reads what a visitor would read. |
 | `CATALOG_DATABASE` | `catalog_projection`. Publishes the models and submits the opinions. |
-| `CATALOG_RIGHTS_DATABASE` | `catalog_rights`. Approves the texts, the opinions and the videos. |
+| `CATALOG_RIGHTS_DATABASE` | `catalog_rights`. Approves the texts, the opinions and the videos, and writes the list prices. |
 
-The files are the whole set. Whatever lost its approval leaves the catalog, and a record that changed after its approval stops the run before anything is written. The run prints one line, for example `28 models, 56 texts, 117 opinions, 28 videos, 0 changes`. It exits with 0 when the pages show the set as approved, with 1 when something of it is not shown or the files are refused, and with 2 without the three connections. Each missing source or video is named. A second run changes nothing, and a run after an interruption finishes the rest.
+The files are the whole set. Whatever lost its approval leaves the catalog, and a record that changed after its approval stops the run before anything is written. The run prints one line, for example `28 models, 56 texts, 196 opinions, 28 videos, 44 list prices, 0 changes`. It exits with 0 when the pages show the set as approved, with 1 when something of it is not shown or the files are refused, and with 2 without the three connections. Each missing source or video is named. A second run changes nothing, and a run after an interruption finishes the rest.
 
 A video approval stands for seven days at most. The command asks YouTube about each video that was not checked in the last 12 hours and renews its approval. A removed, private or blocked video, or one with another channel name, leaves the page. Without a clear answer the last approval stands until it ends, and the run says so. The same holds when YouTube refuses every video of a run, because it answers a blocked server that way. `--watch` repeats the run every 24 hours, and five minutes after a run that broke off. See [how the set is stored](../services/publication/README.md#approved-content).
 

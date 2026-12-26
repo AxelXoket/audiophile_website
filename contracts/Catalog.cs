@@ -55,6 +55,17 @@ public sealed record OpinionGroup(string VariantId, string Revision, string Cate
 public sealed record CatalogText(string VariantId, string Revision, string Lang, string Kind, string Body,
     string Source, string Url, string License, string Digest, DateTimeOffset ReviewedAt, DateTimeOffset ExpiresAt);
 
+/// <summary>
+/// A price that a manufacturer lists on its own page for one country. It is no offer. Without an amount the status says why.
+/// </summary>
+public sealed record ListPrice(string Country, string? Currency, decimal? Amount, bool? TaxIncluded, string Seller, string Url,
+    DateOnly Seen, string? Status)
+{
+    /// <summary>A price is shown for 90 days from the day it was seen, in UTC.</summary>
+    [JsonIgnore]
+    public DateTimeOffset Ends => new(Seen.AddDays(90), default, TimeSpan.Zero);
+}
+
 public sealed record Snapshot(long PublicationVersion, long RightsVersion,
     ImmutableArray<Variant> Variants, ImmutableDictionary<string, Grant> Grants,
     ImmutableArray<Listing> Listings, ImmutableArray<Listing> History)
@@ -65,6 +76,7 @@ public sealed record Snapshot(long PublicationVersion, long RightsVersion,
     public ImmutableArray<ReviewReference> Reviews { get; init; } = [];
     public ImmutableArray<OpinionGroup> Opinions { get; init; } = [];
     public ImmutableArray<CatalogText> Editorial { get; init; } = [];
+    public ImmutableDictionary<string, ListPrice[]> ListPrices { get; init; } = ImmutableDictionary<string, ListPrice[]>.Empty;
     public ImmutableArray<DeviceSupport> Compatibility { get; init; } = [];
     public CatalogWindow? Window { get; init; }
 }

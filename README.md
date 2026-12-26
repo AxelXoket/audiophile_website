@@ -5,7 +5,7 @@
   </p>
   <p align="center">
     <img src="https://img.shields.io/badge/models-28_reviewed-4d93a9?style=flat-square" alt="28 reviewed models">
-    <img src="https://img.shields.io/badge/forum_opinions-117_linked-4d93a9?style=flat-square" alt="117 linked forum opinions">
+    <img src="https://img.shields.io/badge/forum_opinions-196_linked-4d93a9?style=flat-square" alt="196 linked forum opinions">
     <img src="https://img.shields.io/badge/languages-Turkish_%7C_English-a88f5f?style=flat-square" alt="Turkish and English">
     <img src="https://img.shields.io/badge/status-pre--launch-a88f5f?style=flat-square" alt="Status: pre-launch">
   </p>
@@ -36,7 +36,7 @@ The site runs on one Windows computer today, with a database that stays. Prices 
 
 26 December 2026:
 
-- **Reviewed content.** 28 models, 56 texts, 117 opinions from five communities and one video for each model, loaded from one [approved file](services/ingestion/README.md#descriptions-opinions-and-videos).
+- **Reviewed content.** 28 models, 56 texts, 196 opinions from five communities, one video for each model and the list price of its maker, loaded from one [approved file](services/ingestion/README.md#descriptions-opinions-and-videos).
 - **One computer.** A [launcher](docs/deployment.md#on-one-computer) builds the site, opens an account, starts it and backs it up.
 - **Save anywhere.** Save a model from its card or its product page. A guest signs in and returns to the same model.
 - **Password reset.** A mailed code sets a new password, and a new registration code can be requested after a minute.
@@ -133,7 +133,7 @@ dotnet run --project local -- start
 The first update ends with these lines:
 
 ```text
-28 models, 56 texts, 117 opinions, 28 videos, 353 changes
+28 models, 56 texts, 196 opinions, 28 videos, 44 list prices, 381 changes
 Ready. Run start.
 ```
 
@@ -235,7 +235,7 @@ The [web guide](services/web/README.md#verification) lists the unit, document an
 
 ## Known Limitations
 
-- The 28 reviewed models carry no price, stock or measurement, because no store feed is connected yet.
+- The 28 reviewed models carry no store price, stock or measurement, because no store feed is connected yet. Five of them show why their maker lists no price.
 - Email codes, Google sign-in and challenges need outside accounts, so they are off on one computer.
 - Playing a video needs a connection to YouTube.
 - PostgreSQL selects [catalog pages and filter options](services/public-api/README.md#database-reads). Broad searches can still scan many candidates. See [operation summaries](worker/README.md#operation-summaries) for queue and source health.

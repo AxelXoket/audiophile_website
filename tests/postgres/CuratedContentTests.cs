@@ -40,6 +40,22 @@ internal sealed class ContentFolder : IDisposable
         ["summary"] = new JsonObject { ["en"] = text, ["tr"] = "Derin bas: " + text }
     };
 
+    /// <summary>An entry of the one maker whose sites the approval names.</summary>
+    internal static JsonObject Priced(string model, params JsonObject[] prices)
+    {
+        var entry = Entry(model);
+        entry["brand"] = "Focal";
+        entry["prices"] = new JsonArray(prices);
+        return entry;
+    }
+
+    internal static JsonObject Price(string country, string? currency, decimal? amount, int days = 6, string status = "available") => new()
+    {
+        ["country"] = country, ["currency"] = currency, ["amount"] = amount, ["taxIncluded"] = country == "US" || amount == null ? null : true, ["seller"] = "Focal",
+        ["url"] = "https://www.focal.com/" + country.ToLowerInvariant() + "/one?country=" + country, ["seen"] = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd"),
+        ["status"] = status
+    };
+
     internal static JsonObject Video(string id) => new()
     {
         ["id"] = id, ["channel"] = "Channel", ["published"] = "2026-02-03", ["lang"] = "en", ["method"] = "listening", ["disclosure"] = "unknown",
@@ -51,11 +67,13 @@ internal sealed class ContentFolder : IDisposable
     {
         Approval = new JsonObject
         {
-            ["approved"] = "2026-12-26",
+            ["approved"] = "2026-12-26", ["makers"] = new JsonObject { ["Focal"] = new JsonArray("focal.com", "focal.example") },
             ["records"] = new JsonArray([.. Entries.Select(entry => (JsonNode)new JsonObject
             {
                 ["id"] = "maker-" + ((string)entry!["model"]!).ToLowerInvariant(), ["form"] = "over-ear", ["page"] = "https://maker.example/" + entry["model"],
-                ["brand"] = "Maker", ["model"] = (string)entry["model"]!, ["option"] = "standard", ["description"] = Digest(entry["description"]!),
+                ["brand"] = (string)entry["brand"]!, ["model"] = (string)entry["model"]!, ["option"] = "standard", ["description"] = Digest(entry["description"]!),
+                ["prices"] = entry["prices"] == null ? null : new JsonObject(entry["prices"]!.AsArray().DistinctBy(item => (string)item!["country"]!)
+                    .Select(item => KeyValuePair.Create((string)item!["country"]!, (JsonNode?)Digest(item)))),
                 ["opinions"] = new JsonObject(entry["opinions"]!.AsArray().Select(item => KeyValuePair.Create(item!["url"] + " " + item["topic"], (JsonNode?)Digest(item)))),
                 ["videos"] = new JsonObject(entry["videos"]!.AsArray().Select(item => KeyValuePair.Create((string)item!["id"]!, (JsonNode?)Digest(item))))
             })])
@@ -171,6 +189,121 @@ public sealed class CuratedFileTests
         Assert.Equal(said, Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
     }
 
+    [Theory]
+    [InlineData("url", "https://eu.focal.com/one", true)]
+    [InlineData("url", "https://focal.com/one", true)]
+    [InlineData("url", "https://www.focal.example/", true)]
+    [InlineData("url", "https://www.focal.com/one?country=TR", true)]
+    [InlineData("url", "https://www.focal.com/one?variant=Black-1", true)]
+    [InlineData("url", "https://www.focal.com/one?ref=page", false)]
+    [InlineData("url", "https://www.focal.com/one?country=tr", false)]
+    [InlineData("url", "https://www.focal.com/one?country=TR&variant=1", false)]
+    [InlineData("url", "https://www.focal.com/one#price", false)]
+    [InlineData("url", "https://www.focal,com/one", false)]
+    [InlineData("url", "http://www.focal.com/one", false)]
+    [InlineData("url", "https://www.focal.com:8443/one", false)]
+    [InlineData("url", "https://shop@focal.com/one", false)]
+    [InlineData("url", "https://notfocal.com/one", false)]
+    [InlineData("url", "https://focal.com.shop.example/one", false)]
+    [InlineData("url", "https://WWW.focal.com/one", false)]
+    [InlineData("url", "https://www.focal.com", false)]
+    [InlineData("url", "https://www.focal.com/one two", false)]
+    [InlineData("url", "https://www.focal.com/one\n", false)]
+    [InlineData("url", "one", false)]
+    [InlineData("amount", 0.01, true)]
+    [InlineData("amount", 0, false)]
+    [InlineData("amount", -1, false)]
+    [InlineData("amount", 9.999, false)]
+    [InlineData("amount", 9999999999.99, true)]
+    [InlineData("amount", 10000000000, false)]
+    [InlineData("currency", "USD", false)]
+    [InlineData("country", "FR", true)]
+    [InlineData("country", "TR", true)]
+    [InlineData("country", "EU", true)]
+    [InlineData("currency", null, false)]
+    [InlineData("amount", null, false)]
+    [InlineData("country", "de", false)]
+    [InlineData("country", "de-DE", false)]
+    [InlineData("country", "XQ", false)]
+    [InlineData("country", "150", false)]
+    [InlineData("seller", " ", false)]
+    [InlineData("seller", "<b>Focal</b>", false)]
+    [InlineData("status", null, true)]
+    [InlineData("status", "out-of-stock", true)]
+    [InlineData("status", "discontinued", true)]
+    [InlineData("status", "sale", false)]
+    [InlineData("status", "unpublished", false)]
+    public void AListPriceComesFromItsMakerInTheMoneyOfItsCountry(string field, object? value, bool taken)
+    {
+        using var folder = new ContentFolder();
+        var price = ContentFolder.Price("DE", "EUR", 199.9m);
+        price[field] = JsonSerializer.SerializeToNode(value);
+        folder.Entries.Add(ContentFolder.Priced("One", price));
+        folder.Approve();
+        if (taken) Assert.Equal(value?.ToString(), JsonSerializer.SerializeToNode(Assert.Single(Assert.Single(folder.Read()).Prices), JsonSerializerOptions.Web)![field]?.ToString());
+        else Assert.Equal("Focal One: no list price of the maker: " + price["country"], Assert.Throws<InvalidDataException>(folder.Read).Message);
+    }
+
+    [Theory]
+    [InlineData("amount", "Focal One: DE: changed after its approval")]
+    [InlineData("gone", "Focal One: approved but not recorded: DE")]
+    [InlineData("twice", "Focal One: recorded twice")]
+    [InlineData("four", "Focal One: more than three list prices")]
+    [InlineData("tax", "Focal One: DE: incomplete")]
+    [InlineData("brand", "Maker One: no list price of the maker: DE")]
+    [InlineData("zeros", "Focal One: no list price of the maker: DE")]
+    [InlineData("address", "Focal One: no list price of the maker: DE")]
+    [InlineData("seller", "Focal One: no list price of the maker: DE")]
+    [InlineData("sites", "Focal One: no list price of the maker: DE")]
+    [InlineData("euro of the union", "Focal One: no list price of the maker: EU")]
+    [InlineData("every site", "No site of a maker: com")]
+    [InlineData("port", "No site of a maker: focal.com:8443")]
+    public void AFaultInTheListPricesStopsTheWholeSet(string fault, string said)
+    {
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Priced("One", ContentFolder.Price("DE", "EUR", 199.9m), ContentFolder.Price("GB", "GBP", 179m), ContentFolder.Price("US", "USD", 219m)));
+        Assert.Equal(3, Assert.Single(folder.Approve().Read()).Prices.Length);
+        var prices = folder.Entries[0]!["prices"]!.AsArray();
+        switch (fault)
+        {
+            case "amount": prices[0]!["amount"] = 149.9m; break;
+            case "gone": prices.RemoveAt(0); break;
+            case "twice": prices.Add(ContentFolder.Price("DE", "EUR", 189.9m)); folder.Approve(); break;
+            case "four": prices.Add(ContentFolder.Price("TR", "TRY", 9999m)); folder.Approve(); break;
+            // Whether the tax is included may be unknown, but the file has to say so.
+            case "tax": prices[0]!.AsObject().Remove("taxIncluded"); folder.Approve(); break;
+            case "zeros": prices[0]!["amount"] = 199.900m; folder.Approve(); break;
+            case "address": prices[0]!["url"] = "https://www.focal.com/".PadRight(513, 'a'); folder.Approve(); break;
+            case "seller": prices[0]!["seller"] = new string('a', 101); folder.Approve(); break;
+            case "brand": folder.Entries[0]!["brand"] = "Maker"; folder.Approve(); break;
+            case "sites": folder.Approval.Remove("makers"); break;
+            case "every site": folder.Approval["makers"]!["Focal"]![0] = "com"; break;
+            case "port": folder.Approval["makers"]!["Focal"]![1] = "focal.com:8443"; break;
+            case "euro of the union": prices[0] = ContentFolder.Price("EU", "USD", 199.9m); folder.Approve(); break;
+        }
+        Assert.Equal(said, Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
+    }
+
+    [Theory]
+    [InlineData("status", "unpublished", true)]
+    [InlineData("status", "discontinued", true)]
+    [InlineData("status", "available", false)]
+    [InlineData("status", null, false)]
+    [InlineData("currency", "CNY", false)]
+    [InlineData("taxIncluded", true, false)]
+    [InlineData("seller", " ", false)]
+    [InlineData("country", "cn", false)]
+    public void ARecordWithoutAnAmountSaysWhy(string field, object? value, bool taken)
+    {
+        using var folder = new ContentFolder();
+        var price = ContentFolder.Price("CN", null, null, status: "unpublished");
+        price[field] = JsonSerializer.SerializeToNode(value);
+        folder.Entries.Add(ContentFolder.Priced("One", price));
+        folder.Approve();
+        if (taken) Assert.Null(Assert.Single(Assert.Single(folder.Read()).Prices).Amount);
+        else Assert.Equal("Focal One: no list price of the maker: " + price["country"], Assert.Throws<InvalidDataException>(folder.Read).Message);
+    }
+
     [Fact]
     public void ABrandWithASitePerRegionHasASourcePerRegion()
     {
@@ -266,7 +399,8 @@ public sealed partial class CatalogTests
         var folder = Path.Combine(new DirectoryInfo(AppContext.BaseDirectory).Parent!.Parent!.Parent!.Parent!.Parent!.FullName, "services", "ingestion");
         // The record keeps its dates. The test looks at it as if it was made this week, so it does not end with the year of the posts.
         var recent = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-6), TimeSpan.Zero);
-        CuratedModel[] models = [.. CuratedContent.Read(folder).Select(model => model with { Posts = [.. model.Posts.Select(post => post with { Seen = recent })] })];
+        CuratedModel[] models = [.. CuratedContent.Read(folder).Select(model => model with { Posts = [.. model.Posts.Select(post => post with { Seen = recent })],
+            Prices = [.. model.Prices.Select(price => price with { Seen = DateOnly.FromDateTime(recent.UtcDateTime) })] })];
         var channels = models.ToDictionary(model => model.Video!.Id, model => model.Video!.Channel);
         desk.Answer = id => ContentDesk.Belongs(channels[id]);
         // A grant that was given before the first publication moves the counter of the rights.
@@ -275,7 +409,8 @@ public sealed partial class CatalogTests
         var result = await desk.Settle(models);
         var voices = models.Sum(model => model.Posts.Length);
         Assert.True(models.Length >= 28 && voices >= 100, voices.ToString());
-        Assert.Equal((models.Length, 2 * models.Length, voices, models.Length), (result.Models, result.Texts, result.Opinions, result.Videos));
+        Assert.Equal((models.Length, 2 * models.Length, voices, models.Length, models.Sum(model => model.Prices.Length)),
+            (result.Models, result.Texts, result.Opinions, result.Videos, result.Prices));
 
         await using var api = DemoServer.Create(0, TimeProvider.System, database: desk.Reader);
         await api.StartAsync(Cancel);
@@ -296,6 +431,7 @@ public sealed partial class CatalogTests
             var text = Assert.Single(page["editorial"]!.AsArray())!;
             Assert.Equal((model.Tr, model.Page), ((string)text["body"]!, (string)text["url"]!));
             Assert.Equal(model.Video!.Id, (string?)page["reviewVideo"]!["videoId"]);
+            Assert.Equal(model.Prices.Length > 0, page["listPrice"] != null);
             Assert.Equal(model.Posts.Select(post => post.Url).ToHashSet(), (page["opinions"]?.AsArray() ?? []).SelectMany(group => group!["references"]!.AsArray()).Select(post => (string)post!["url"]!).ToHashSet());
         }
 
@@ -383,6 +519,143 @@ public sealed partial class CatalogTests
         Assert.Equal("in-ear", Assert.Single((await desk.Page("maker-one")).Variants).Form);
         Assert.Equal((2, 1), await Shown("maker-one") is var first ? (first.Texts.Length, first.Posts.Length) : default);
         Assert.Equal(["6 bass 100 Even."], (await Shown("maker-three")).Posts);
+    }
+
+    [Fact]
+    public async Task TheListPriceOfTheMarketIsShownForNinetyDaysAndIsNoOffer()
+    {
+        await using var desk = new ContentDesk(fixture, await fixture.CreateDatabase());
+        using var folder = new ContentFolder();
+        static JsonObject Of(string country, string currency, decimal amount, int days = 6) => ContentFolder.Price(country, currency, amount, days);
+        folder.Entries.Add(ContentFolder.Priced("One", Of("US", "USD", 219m), Of("DE", "EUR", 199.9m), Of("TR", "TRY", 9999m)));
+        folder.Entries.Add(ContentFolder.Priced("Two", Of("US", "USD", 219m), Of("FR", "EUR", 189m), Of("DE", "EUR", 199m)));
+        folder.Entries.Add(ContentFolder.Priced("Three", Of("JP", "JPY", 30000m), Of("US", "USD", 219m)));
+        folder.Entries.Add(ContentFolder.Priced("Four", Of("JP", "JPY", 30000m)));
+        folder.Entries.Add(ContentFolder.Entry("Five"));
+        folder.Entries.Add(ContentFolder.Priced("Six", Of("TR", "TRY", 9999m, 90), Of("DE", "EUR", 199m)));
+        var silent = ContentFolder.Price("CN", null, null, status: "unpublished");
+        folder.Entries.Add(ContentFolder.Priced("Seven", silent));
+        folder.Entries.Add(ContentFolder.Priced("Eight", ContentFolder.Price("TR", null, null, status: "discontinued"), Of("JP", "JPY", 30000m)));
+        folder.Entries.Add(ContentFolder.Priced("Nine", Of("DE", "EUR", 199m), Of("EU", "EUR", 189m)));
+        Assert.Equal(16, (await desk.Settle(folder.Approve().Read())).Prices);
+
+        var clock = new ShiftedClock();
+        await using var api = DemoServer.Create(0, clock, database: desk.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        async Task<JsonNode> Get(string path, string market, string more = "") =>
+            (await client.GetFromJsonAsync<JsonNode>($"{path}?lang=en&market={market}&shipTo={market}&currency=EUR{more}", Cancel))!;
+        static string? Country(JsonNode? row) => row!.AsObject().TryGetPropertyValue("listPrice", out var price) ? (string?)price?["country"] ?? "none" : "missing";
+        // The market first, then the whole euro area, then euros by the letters of the country, then dollars, then whatever is left. A record without an
+        // amount comes last, even that of the market.
+        // The price that the last model had for Turkey is ninety days old, so the one in euros takes its place.
+        foreach (var (market, shown) in new[] { ("TR", "TR DE US JP none DE CN JP EU"), ("DE", "DE DE US JP none DE CN JP DE"), ("FR", "DE FR US JP none DE CN JP EU"), ("US", "US US US JP none DE CN JP EU"), ("JP", "DE DE JP JP none DE CN JP EU") })
+        {
+            var ids = new[] { "one", "two", "three", "four", "five", "six", "seven", "eight", "nine" }.Select(name => "maker-" + name).ToArray();
+            var cards = (await Get("products", market))["data"]!.AsArray().ToDictionary(row => (string)row!["variant"]!["id"]!, Country);
+            Assert.Equal(shown, string.Join(" ", ids.Select(id => cards[id])));
+            Assert.Equal(shown, string.Join(" ", await Task.WhenAll(ids.Select(async id => Country((await Get("products/" + id, market))["data"])))));
+            using var compared = await client.PostAsJsonAsync($"comparisons?lang=en&market={market}&shipTo={market}&currency=EUR", new { ids = ids[..4] }, Cancel);
+            Assert.Equal(string.Join(" ", shown.Split(' ')[..4]), string.Join(" ", (await compared.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!.AsArray().Select(Country)));
+        }
+
+        // The page carries what the file says, in the money of the maker, and names no total for it.
+        var page = await Get("products/maker-one", "DE");
+        var said = folder.Entries[0]!["prices"]![1]!;
+        Assert.True(JsonNode.DeepEquals(said, page["data"]!["listPrice"]), page["data"]!["listPrice"]!.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(silent, (await Get("products/maker-seven", "DE"))["data"]!["listPrice"]));
+        Assert.Null(page["data"]!["lowestTotal"]);
+        Assert.Null(page["data"]!["lowestOffer"]);
+        Assert.Empty((await Get("products/maker-one/offers", "DE"))["data"]!.AsArray());
+        async Task<string[]> Order(string sort) => [.. (await Get("products", "DE", "&sort=" + sort))["data"]!.AsArray().Select(row => (string)row!["variant"]!["id"]!)];
+        Assert.Equal(9, (await Order("name")).Length);
+        Assert.Equal(await Order("name"), await Order("price-asc"));
+        Assert.Empty((await Get("products", "DE", "&maxTotal=100000"))["data"]!.AsArray());
+        Assert.Empty((await Get("products", "DE", "&inStock=true"))["data"]!.AsArray());
+        Assert.Equal("DE", Country(Assert.Single((await Get("search", "DE", "&q=Focal%20One"))["data"]!.AsArray(), row => (string)row!["variant"]!["id"]! == "maker-one")));
+
+        // It ends at midnight, ninety days after the day it was seen. The page may not be kept beyond that.
+        var end = new DateTimeOffset(DateOnly.Parse((string)said["seen"]!, System.Globalization.CultureInfo.InvariantCulture).AddDays(90), default, TimeSpan.Zero);
+        clock.Shift = end.AddMinutes(-2) - DateTimeOffset.UtcNow;
+        page = await Get("products/maker-one", "DE");
+        Assert.Equal(("DE", end), (Country(page["data"]), (DateTimeOffset)page["displayUntil"]!));
+        clock.Shift = end - DateTimeOffset.UtcNow;
+        Assert.Equal("none", Country((await Get("products/maker-one", "DE"))["data"]));
+    }
+
+    [Fact]
+    public async Task EveryChangeOfAListPriceReachesThePage()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var desk = new ContentDesk(fixture, db);
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Priced("One", ContentFolder.Price("DE", "EUR", 199.9m), ContentFolder.Price("US", "USD", 219m)));
+        folder.Entries.Add(ContentFolder.Priced("Two", ContentFolder.Price("DE", "EUR", 99m)));
+        var prices = folder.Entries[0]!["prices"]!.AsArray();
+        Task<CuratedResult> Settle() => desk.Settle(folder.Approve().Read());
+        async Task<string> Shown(string id) => string.Join(" ", (await desk.Page(id)).ListPrices.GetValueOrDefault(id, []).Select(price =>
+            FormattableString.Invariant($"{price.Country} {price.Amount} {price.TaxIncluded} {price.Status}")));
+        await Settle();
+        Assert.Equal("DE 199.9 True available US 219  available", await Shown("maker-one"));
+
+        // Only the model that changed is written again, and a page that is moving through the catalog starts over.
+        var version = (await desk.Page("maker-one")).PublicationVersion;
+        prices[0]!["amount"] = 149.5m;
+        Assert.Equal(1, (await Settle()).Written);
+        Assert.True((await desk.Page("maker-one")).PublicationVersion > version);
+        prices[0]!["status"] = "discontinued";
+        prices[0]!["taxIncluded"] = null;
+        Assert.Equal(1, (await Settle()).Written);
+        Assert.Equal("DE 149.5  discontinued US 219  available", await Shown("maker-one"));
+        prices.RemoveAt(0);
+        Assert.Equal((1, 2), await Settle() is var fewer ? (fewer.Written, fewer.Prices) : default);
+        Assert.Equal("US 219  available", await Shown("maker-one"));
+        folder.Entries[0]!.AsObject().Remove("prices");
+        Assert.Equal((1, 1), await Settle() is var none ? (none.Written, none.Prices) : default);
+        Assert.Equal("", await Shown("maker-one"));
+        Assert.Equal("DE 99 True available", await Shown("maker-two"));
+
+        // An old price stays in the file and is named. One from a day to come stops the set before anything is written.
+        folder.Entries[0]!["prices"] = new JsonArray(ContentFolder.Price("DE", "EUR", 199.9m, 91), ContentFolder.Price("GB", "GBP", 179m, -1));
+        await Settle();
+        Assert.Equal(["Seen too long ago to be shown: https://www.focal.com/de/one?country=DE"], desk.Said);
+        var state = await desk.State();
+        folder.Entries[0]!["prices"] = new JsonArray(ContentFolder.Price("GB", "GBP", 149m, -3));
+        Assert.Equal("Focal One: a list price from a day to come", (await Assert.ThrowsAsync<InvalidDataException>(() => desk.Load(folder.Approve().Read()))).Message);
+        Assert.Equal(state, await desk.State());
+
+        // The desk of the rights writes a list as a whole, three prices at most, and nobody else writes one.
+        await using var rights = await fixture.Connect(db, "test_rights");
+        async Task<string?> Refused(NpgsqlConnection link, string sql) => (await Assert.ThrowsAsync<PostgresException>(() => Execute(link, sql))).SqlState;
+        Assert.Equal("P1004", await Refused(rights, "SELECT rights.set_list_prices('maker-one','[1,2,3,4]')"));
+        Assert.Equal("42501", await Refused(rights, "DELETE FROM projection.list_price"));
+        // The table refuses what the loader would, whoever writes.
+        var row = JsonSerializer.SerializeToNode(new ListPrice("DE", "EUR", 1, null, "Focal", "https://www.focal.com/", new(2026, 12, 27), null))!;
+        await Execute(rights, $"SELECT rights.set_list_prices('maker-one','[{row.ToJsonString()}]')");
+        Assert.Equal("23503", await Refused(rights, $"SELECT rights.set_list_prices('nobody','[{row.ToJsonString()}]')"));
+        foreach (var (field, value) in new (string, object?)[] { ("Country", "de"), ("Currency", null), ("Amount", null), ("Status", "unpublished"), ("Currency", "euro"), ("Amount", 0), ("Amount", 1.001), ("Amount", 10000000000), ("Seller", " "), ("Seller", "a<b"),
+            ("Seller", new string('a', 101)), ("Url", "http://www.focal.com/"), ("Url", "https://www.focal.com"), ("Url", "https://www.focal.com/".PadRight(513, 'a')), ("Status", "sale") })
+        {
+            var bad = row.DeepClone();
+            bad[field] = JsonSerializer.SerializeToNode(value);
+            Assert.Equal(field + " 23514", field + " " + await Refused(rights, $"SELECT rights.set_list_prices('maker-one','[{bad.ToJsonString()}]')"));
+        }
+        foreach (var (tax, money, status, fits) in new (bool?, string?, string?, bool)[] { (null, null, "unpublished", true), (null, null, "discontinued", true), (null, null, null, false),
+            (null, null, "available", false), (true, null, "unpublished", false), (null, "CNY", "unpublished", false) })
+        {
+            var bare = JsonSerializer.SerializeToNode(new ListPrice("CN", money, null, tax, "Focal", "https://www.focal.com/", new(2026, 12, 27), status))!;
+            var sql = $"SELECT rights.set_list_prices('maker-one','[{bare.ToJsonString()}]')";
+            if (fits) await Execute(rights, sql);
+            else Assert.Equal("23514", await Refused(rights, sql));
+        }
+        foreach (var login in new[] { "test_reader", "test_projection", "test_account" })
+        {
+            await using var other = await fixture.Connect(db, login);
+            Assert.Equal("42501", await Refused(other, "SELECT rights.set_list_prices('maker-one','[]')"));
+        }
+        await using var reader = await fixture.Connect(db, "test_reader");
+        foreach (var call in new[] { "read_model.opinion_detail('{maker-one}',NULL)", "read_model.connection_page('{}',NULL)", "projection.list_prices('{maker-one}')" })
+            Assert.Equal("42501", await Refused(reader, "SELECT " + call));
     }
 
     [Fact]
@@ -597,13 +870,13 @@ public sealed partial class CatalogTests
         }
         foreach (var name in new[] { "CATALOG_READER_DATABASE", "CATALOG_DATABASE", "CATALOG_RIGHTS_DATABASE" })
             Assert.Equal("", await Command(2, "Set CATALOG_READER_DATABASE, CATALOG_DATABASE and CATALOG_RIGHTS_DATABASE. Remote PostgreSQL requires SSL Mode=VerifyFull.", name));
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 3 changes", await Command(0));
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 changes", await Command(0, more: "--watch"));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 3 changes", await Command(0));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 0 changes", await Command(0, more: "--watch"));
 
         // The database takes no address that names no post. The rest of the set is loaded and the forum is named.
         folder.Entries[0]!["opinions"]!.AsArray().Add(ContentFolder.Opinion(0, "treble"));
         folder.Approve();
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 1 changes", await Command(1, "Not shown as approved: The HEADPHONE Community"));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 1 changes", await Command(1, "Not shown as approved: The HEADPHONE Community"));
 
         var state = await desk.State();
         folder.Entries[0]!["description"]!["en"] = "Character: Closed.";

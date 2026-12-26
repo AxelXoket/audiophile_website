@@ -1,6 +1,53 @@
 {
-  "approved": "2026-12-26",
+  "approved": "2026-12-27",
   "digest": "SHA-256 of the UTF-8 JSON object with sorted keys and no spaces after separators",
+  "makers": {
+    "AKG": [
+      "akg.com"
+    ],
+    "Apple": [
+      "apple.com"
+    ],
+    "Audeze": [
+      "audeze.com"
+    ],
+    "Audio-Technica": [
+      "audio-technica.co.jp",
+      "audio-technica.com"
+    ],
+    "Austrian Audio": [
+      "austrian.audio"
+    ],
+    "FiiO": [
+      "fiio.com"
+    ],
+    "Focal": [
+      "focal.com"
+    ],
+    "HIFIMAN": [
+      "hifiman.com"
+    ],
+    "JBL": [
+      "jbl.com"
+    ],
+    "Meze Audio": [
+      "mezeaudio.com",
+      "mezeaudio.eu"
+    ],
+    "Sennheiser": [
+      "sennheiser-hearing.com"
+    ],
+    "Shure": [
+      "shure.com"
+    ],
+    "Sony": [
+      "sony.jp"
+    ],
+    "beyerdynamic": [
+      "beyerdynamic.com",
+      "beyerdynamic.de"
+    ]
+  },
   "records": [
     {
       "id": "gtin-04010118474743",
@@ -12,15 +59,22 @@
       "description": "0d3a25342f034173c2e60a8aaebc32b07898ee81f9e4cb707d505afc1e1c5a58",
       "opinions": {
         "https://forum.headphones.com/p/35081 isolation": "1cb3fca934c2844f99186bf3cea8cfe7a5fe2288f71574d35909f75268284099",
-        "https://forum.headphones.com/p/51451 soundstage": "6c66ba95e69a6dd41afbe7a210eb0e27e94899b5e035dc73b516c01f4463bd30",
+        "https://forum.headphones.com/p/51451 soundstage": "9914848370b6dd60976ab4228253500eb3e9efb2c1e15e59390b6ca8b24b7092",
         "https://forum.headphones.com/p/208630 bass": "5cbf4f5876f3f1533cdb732c534aa9d41f8120278b86aea0fffac1482394f95b",
         "https://forum.headphones.com/p/193995 issue": "fed4b05e81a423a48f58d87334fb24a9bccb83583518dd070f54864bec0bdabc",
         "https://forum.headphones.com/p/215428 durability": "39466e1200c86c21a0c2345ef7c96f12d1e2102c59061e1e627a3607a9854685",
-        "https://www.audiosciencereview.com/forum/index.php?posts/340550/ issue": "de9d88e404c297e9a4a8fb1605fb9acf46515562c5b1eb2f557c4a2a44c914a2"
+        "https://www.audiosciencereview.com/forum/index.php?posts/340550/ issue": "de9d88e404c297e9a4a8fb1605fb9acf46515562c5b1eb2f557c4a2a44c914a2",
+        "https://forum.mp3store.pl/topic/212126-beyerdynamic-dt770-pro-80ohm/?do=findComment&comment=1920867 comfort": "92c681e9bbd616725772bb180c419983e745b6f028bd3b7079247b2273454a0b",
+        "https://forum.mp3store.pl/topic/218648-dt770-pady-komfort-mody/?do=findComment&comment=1997206 tone": "d8b0ceea99965c928ceaa26209d1606bb865b6526d9129b85f8fb7bbd5940c09",
+        "https://forum.mp3store.pl/topic/126164-dt-770-80ohm/?do=findComment&comment=1177639 issue": "8bd88b5d4e25e3f63e301681cb00cce27a0509c75d1f9ab36ebd6cc9b147cc06"
       },
       "videos": {
         "liOR3Ngzdvs": "7fe4cff692333de25a76d5ad795154379fb505229d51cf594d91d8852133ce94",
         "lAv6fcfslCY": "74ca30711c2cbea384c52a7fa8ab001238742156c6b8098eb90eb81a52c67c42"
+      },
+      "prices": {
+        "DE": "344bc182a907128524d054619981448f2e31a43bb6b24511cf073ee62aaf7b16",
+        "US": "eee08db20e47298f8ecc51bdc794347d0e6b8f18de53f4ed885dcce5d6f111e1"
       }
     },
     {
@@ -39,10 +93,16 @@
         "https://forum.headphones.com/p/192607 comfort": "6db53ce719f90bc174622f7d8b4525e38f01420335ff9a5816263765e6c2a73a",
         "https://forum.headphones.com/p/218094 bass": "62cb0c633b6048118c41b97d72238d3bb0ab88c69e6e8f5ee14a90dfca8bed76",
         "https://forum.headphones.com/p/218096 bass": "e5390b9d85dcffcd092830c134dccf804d543989664348b64e9ea23d6853e2f9",
-        "https://forum.headphones.com/p/218108 tone": "fc6232cc8be3e7b833ca61ac600d5e6d87da7f919eed3febc080bd5c6cd473f7"
+        "https://forum.headphones.com/p/218108 tone": "fc6232cc8be3e7b833ca61ac600d5e6d87da7f919eed3febc080bd5c6cd473f7",
+        "https://forum.mp3store.pl/topic/104473-fanklub-sennheisera/?do=findComment&comment=1985769 vocals": "197792bf6393bedf223bbb096767307ec5ba45e7d95e85a7658e09c645492a59",
+        "https://forum.mp3store.pl/topic/104473-fanklub-sennheisera/?do=findComment&comment=2032136 comfort": "2c4fdcd8eb75353b5be2bb19bd779e65097e42bc5e0be976e67bfa699e127d9d"
       },
       "videos": {
         "40lWCbv1xWg": "324c25a2057b4905548331a05c321b978b5b34284c43001dcb9eb30a5f889154"
+      },
+      "prices": {
+        "DE": "4d3c550b8e4a5d683819324f78e7a2442f50063fb853aa36b94bcd2f82d53aa8",
+        "US": "9be31a39a273a85cafdaa07e1d66bce077c34fd4461a6499750c27502dcfc662"
       }
     },
     {
@@ -52,22 +112,28 @@
       "form": "over-ear",
       "page": "https://global.sennheiser-hearing.com/products/hd-800-s",
       "option": "300 ohm",
-      "description": "547d1c9006e347e16d121317c97b58781130e471954cf273aeca97d5b735ee32",
+      "description": "71df65d7be61eec06bbd8b7370b87dc5330a2469f6eb79d1b265257552de74a8",
       "opinions": {
         "https://forum.headphones.com/p/150855 soundstage": "729098d637eea8c339c55d56117d138ba9653ebefbb95fb5136c4152b80bbf1a",
         "https://forum.headphones.com/p/103007 treble": "eafe7cc8f56d838ba2f67e47487757ac11b943de4c939d3a84348f273a050edd",
         "https://forum.headphones.com/p/94317 treble": "03daed47d14eb96160bbfc47777b81489267a371ceb89a75666ac2e07bdcaeee",
-        "https://www.audiosciencereview.com/forum/index.php?posts/601970/ treble": "a3cc7800cabef298395a138f0675d105862c0d6587a0fdad262c5b946f16d4b2",
+        "https://www.audiosciencereview.com/forum/index.php?posts/601970/ treble": "5039005f75f184996a5a05764ebaf219d49c4bbf3dd724225150650bbc96cc8a",
         "https://www.audiosciencereview.com/forum/index.php?posts/601891/ bass": "e9bf83c9c2eb0201a369415ba91c010f7c8c91c2a9396183180203d87f0234d1",
         "https://www.audiosciencereview.com/forum/index.php?posts/2098212/ bass": "300cfdd406ae8510b289151613cf82a81ed94cf71e10ec533094046639a78a05",
         "https://forum.headphones.com/p/170804 vocals": "c282e68c63752c7905930090e1cf6bdeebfeab00f60d86b43c36bcf7610d09e1",
         "https://forum.headphones.com/p/199277 vocals": "7593e980221d29977a99af6e7c92b4078ac0b4c211dc90d4356d73d99a36581c",
         "https://www.audiosciencereview.com/forum/index.php?posts/796563/ comfort": "614566b1f5b1cae761e1ee6d8331298a1c0ec4eb5ada682a0803656817b38d23",
         "https://forum.headphones.com/p/98870 issue": "1d2fcd2dd31d5ab71006bb1888ceda5d709d2e8086a09624294eb229dd1ba673",
-        "https://forum.headphones.com/p/17609 durability": "5f17adcabf97c20d2a74f98b15edf1a732493cfd8157500855ecefaf9f0b0e33"
+        "https://forum.headphones.com/p/17609 durability": "5f17adcabf97c20d2a74f98b15edf1a732493cfd8157500855ecefaf9f0b0e33",
+        "https://forum.mp3store.pl/topic/149104-hd800s-ciemna-strona-mocy/?do=findComment&comment=1488841 tone": "145d2e7048a98525daa08e062246fe16a0730a6e7b415b958ad6bc817800cfca",
+        "https://forum.mp3store.pl/topic/143265-recenzja-sennheiser-hd800s/?do=findComment&comment=1398759 soundstage": "9ea52dbe9511bf6564df889a510592fee9848d506f7d6780b3dccb99b5efcc2e"
       },
       "videos": {
         "UxReqim3KpY": "86f98d9d31fa706f26612634ee75abba12dd46a4a5e01d25550a3dd06822f2ea"
+      },
+      "prices": {
+        "DE": "76f3716d14d3b23607fc8e1cf9a1f79f68ff9599742a748a3d4c4a45b1198076",
+        "US": "ee3550971ce71759ddbd959b0d02595f3c36ec2775e5c41cb6efc673e30defe6"
       }
     },
     {
@@ -83,10 +149,13 @@
         "https://forum.mp3store.pl/topic/116407-fanklub-audio-technica/?do=findComment&comment=1832159 comfort": "bd2d56445920ffdcbbf7201045dfc0f2b8d0074c741670defec93382b07a41e5",
         "https://forum.mp3store.pl/topic/116407-fanklub-audio-technica/?do=findComment&comment=1932036 soundstage": "bba63929c58cc6ea38be113f9c3ebda9d69969517389791ba6f3798cece56f47",
         "https://forum.headphones.com/p/215488 bass": "a3faca295ab89856d923fc782a6b7f88371180e69ec50ff410902ec29bf1abd3",
-        "https://forum.headphones.com/p/216799 issue": "f3a7fd7150ecce085b956e30f0cea98af77db2b8ebbd24776e4d19a057dc5d32"
+        "https://forum.headphones.com/p/216799 issue": "34fd6941472ebd7f60f7399668d2ce2ed8c56e3eda2e66ec04278726ac689a41"
       },
       "videos": {
         "jI6j6SGEaOs": "2a2de695d175cde1b75bf3f00f336ad6df8517484e710cd05d2a03fafa3f190f"
+      },
+      "prices": {
+        "JP": "38e7302d4494d958c47340e4474687a258ae79caa653b6842216b5d3dc5c5cef"
       }
     },
     {
@@ -96,16 +165,21 @@
       "form": "over-ear",
       "page": "https://www.focal.com/products/azurys",
       "option": "standard",
-      "description": "a13cb07ce45e661f9468d3cb136e3e6dbba9caca522d5bdda1d60feb29b344c6",
+      "description": "ed4f7a4706028708e76f23f4d6380bd5cafba3f6bb531ecce4cb7a41a8ff22c1",
       "opinions": {
         "https://forum.headphones.com/p/198479 comfort": "423e61de60fbd1bcf574ae03656461ed4d53a5da9b610bdce63a54feb99ffdef",
         "https://www.audiosciencereview.com/forum/index.php?posts/2274493/ comfort": "e79700abef467288892384c111bb5373635fa76e069f86f91a106c7d8e615a6a",
         "https://forum.headphones.com/p/209518 comfort": "d0d79e441d2b039e888b9d3fbfe184d418bd88ad5c58a6296344f060c946f4d0",
         "https://www.audiosciencereview.com/forum/index.php?posts/2274484/ treble": "35639c50076d5cd8745a41f813ab09b68cd943a9c86249d33f82900d31ad7dbf",
-        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2"
+        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2",
+        "https://forum.mp3store.pl/topic/224127-focal-azurys-suchawki-zamkniete/?do=findComment&comment=2046363 tone": "c88bbb0d40f91ae447a31aba557be2a0a59ac2eed291fc496ad5232e74d76e67",
+        "https://forum.mp3store.pl/topic/224127-focal-azurys-suchawki-zamkniete/?do=findComment&comment=2047805 vocals": "a415106734db2dcc6b9e4d9de4fbab53de7e8792f4295d1c17a910e7558ba1ba"
       },
       "videos": {
         "o9v5rpEMs8E": "ef91aabc258ecf94da0b366cc2bcabc62f13e1ad9c0a3bfa0aaff366ae5443b5"
+      },
+      "prices": {
+        "FR": "9145f0f2b9d69621f87ae189c882a180a1b2b574045d01b6553441d850050443"
       }
     },
     {
@@ -126,10 +200,15 @@
         "https://forum.headphones.com/p/186878 isolation": "ffd90de8cbd3d186d255d05fc364b4beb24a18c96500fbb30391b9980373e786",
         "https://forum.headphones.com/p/189819 comfort": "76fc26c86b143e548c61439c93cad9f0c328160237d2481fdf61c0aac3f2cc04",
         "https://forum.headphones.com/p/193149 firmware": "ba8fa71528973c7421aaebf99e0cb07cf6c78ec4e97063a7223f33cc026f66f9",
-        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2"
+        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2",
+        "https://forum.mp3store.pl/topic/216352-focal-bathys-suchawki-bluetooth-z-anc/?do=findComment&comment=1979973 issue": "caf71e6ff300e965c791d8c721f418bd256e529f979f3ba00bbd1ef2321bdd9a",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1709619/ isolation": "2cd1d7a74cdcabf1f327796bb59c8a2ad16c401f1fec8294f925c7bd49e6d39a"
       },
       "videos": {
         "7yJF8VND8vg": "99c83512ba8c046059c8ac2cd163a282d119537d1849d4ef36692103ba9b33cd"
+      },
+      "prices": {
+        "FR": "9a04dbf9c090b6ca549331884078f8f26641853c5b03e8a5e32e0028f941c44a"
       }
     },
     {
@@ -144,10 +223,17 @@
         "https://forum.headphones.com/p/143381 comfort": "00a5bc347c720198607d0b681d1f3cf64cda873cb3c0a9ed4df6eab02c26fd51",
         "https://forum.headphones.com/p/143381 bass": "fb2663a121ccbef6f0a1f4133951c6666b28153594e1cb8a2ebb5a16d7590011",
         "https://forum.headphones.com/p/106887 soundstage": "80499265cfc0bce9f84056c08c8c77e83d9951dc81af1c8f538560a407aca0f7",
-        "https://forum.headphones.com/p/182456 durability": "49083328eafa0e6f2f3b9b62c0648ed5e7f4e390193cd2d116cbc4189a819ccd"
+        "https://forum.headphones.com/p/182456 durability": "49083328eafa0e6f2f3b9b62c0648ed5e7f4e390193cd2d116cbc4189a819ccd",
+        "https://www.audiosciencereview.com/forum/index.php?posts/727939/ soundstage": "9a638b0183545979c0fb4c3094ad92aeba70dd3b215e4e6e22e008bddebe7cd6",
+        "https://forum.headphones.com/p/103658 bass": "55152cb893aaa2e063458507f8403325c7f6073577a769abbe5038f68fd6d952",
+        "https://forum.headphones.com/p/107842 tone": "76441b2cdc27c69be492840617058467c46797166a7c9b463aba4cb796887853",
+        "https://forum.headphones.com/p/164071 tone": "706cf008f282b317e5d68318e35db678f278276eed371e64b225f2ae015a34b1"
       },
       "videos": {
         "17bnNQJv0Zo": "45841c35504d5be894f47b87a148c6ec9e3e7365ef8efba7660fef15e16148be"
+      },
+      "prices": {
+        "FR": "d315b8a18053f157548a07bbc96d86687aeb7ef90dcc8aa505eb00eeb6438ba9"
       }
     },
     {
@@ -161,10 +247,15 @@
       "opinions": {
         "https://www.computerbase.de/forum/posts/30021028/ issue": "22a640636ca17dffa6e5d89ea9a597295ab4a7376edcf9a1f45c244a5cbfcefc",
         "https://www.computerbase.de/forum/posts/29813538/ comfort": "74e28b04ff3d0a89b21dcabcd33b51e98c2a8f5a28e6223b263b3bacbd44026a",
-        "https://www.computerbase.de/forum/posts/31298210/ issue": "29b8d1b78cf49650f59c6050a7eb6163a92f0034ee46686407ac1d087c1638a5"
+        "https://www.computerbase.de/forum/posts/31298210/ issue": "29b8d1b78cf49650f59c6050a7eb6163a92f0034ee46686407ac1d087c1638a5",
+        "https://www.ozbargain.com.au/node/963371#comment-17660528 issue": "d7439e863a11f8456bcf5e2192974d75e73810f151782d14c6f510d0cea9edb0",
+        "https://www.ozbargain.com.au/node/884126#comment-16062546 isolation": "a52e833fa7e138a1b88414d0a8c8a008ba63d1283b17b21979c85f264e658752"
       },
       "videos": {
         "PTRF-Y1zC4Q": "45b40077946fe7b3d12ad4842fcca5a55f57d5c2b553a748827effb3aaa92e92"
+      },
+      "prices": {
+        "JP": "af5d2105ff23bfd9edd7b3833445107eefde0fdb3e386c8bc5c6dcb7fb1326c5"
       }
     },
     {
@@ -177,10 +268,18 @@
       "description": "c5ddc07f67f111615c28179bd950604931f2622bbb646ae0aa10342975cb2103",
       "opinions": {
         "https://forum.headphones.com/p/213316 treble": "8bd6e7a7dadefda14115ab0b38cdb51e8402718cd6fce33458d3d574f6811207",
-        "https://forum.headphones.com/p/214406 durability": "6adb4ec8fc3344b47576e5e0da2e015e06b60152a678ac0bef8f8f1a262b1cfc"
+        "https://forum.headphones.com/p/214406 durability": "6adb4ec8fc3344b47576e5e0da2e015e06b60152a678ac0bef8f8f1a262b1cfc",
+        "https://forum.headphones.com/p/214839 tone": "b66c98e7a465ecc1bc871953fe6f44f616be5ed114a7c474e96577546cc9142a",
+        "https://forum.headphones.com/p/213162 tone": "8e416709c8a14ae526b29ebbec4ee076c20f3d94593a644421a4c7277d5902c5",
+        "https://forum.mp3store.pl/topic/234415-meze-99-classic-v2/?do=findComment&comment=2111176 tone": "6b7ce3a1d2bf854f3cb2ace9ac64e08b44917f83e2262afed479017eed013c6e"
       },
       "videos": {
         "kUu8u0aomF8": "b4a7a66f3c1594b4c209f36f7b3767adf51db2b89ef9aa7cf3bc910f620a2ee7"
+      },
+      "prices": {
+        "TR": "c45c17081266a06ac109d7d92ce8fba034e04da2080eb74bc07b96d3bdd75b54",
+        "DE": "cfc3b65fced16a5be6f3110288b81fce96a011173b33c45378388b3ed578933c",
+        "US": "5fb880c1f0950431ef39ed1e10d6297e01089bf2e2e83dccdf05dcfcebd04b0f"
       }
     },
     {
@@ -190,15 +289,26 @@
       "form": "over-ear",
       "page": "https://mezeaudio.com/pages/elite",
       "option": "Tungsten",
-      "description": "6e5e7f317fe205bd1be6cc9354da2e44e1e3476ab638d92e448de92f6b61eba1",
+      "description": "4b21fa69c145b3155c14a87d33abeeb2385e6a4746464666352054a83fa9d0f6",
       "opinions": {
-        "https://forum.headphones.com/p/143912 treble": "74cb8ade3949c1edf9080f434e8e0bf050be6ac035fdbd65c4004f928ee0f2d0",
-        "https://forum.headphones.com/p/189383 bass": "0b8c82600ab0a5dce62b3c9ad770856217ee14838086de41d7771c8e4d7f74d1",
-        "https://forum.headphones.com/p/141859 bass": "3943a57d1ff00348cff59a9d2412a0183b72dcafac67dd470f8412f11c061691",
-        "https://forum.headphones.com/p/152727 soundstage": "569c5360e6aedee8662139c6424db8cb6ea85df3e11fc6ce5bf6f847b26c270a"
+        "https://forum.headphones.com/p/143912 treble": "e47157e95e87575437fc74155fd5a0c757e631386848d4a83266e91ab6e45003",
+        "https://forum.headphones.com/p/189383 bass": "d086789475364c2c7aa4cf292fdb4bbea728c4f18ab7f86717058ad8f22405ef",
+        "https://forum.headphones.com/p/141859 bass": "ba88ef677ee337b34a492e20b83fdb5bbd1d4e59c69a4a4a1c8333472649f813",
+        "https://forum.headphones.com/p/152727 soundstage": "90b794d187726390b9feb7ed8ee9a557f9792a64f56a2394d08be6c2367b637a",
+        "https://forum.headphones.com/p/157638 comfort": "ee2399c236132c80c3aead9f8f10080cb378e0e9132918265191961008defeba",
+        "https://forum.headphones.com/p/165532 tone": "770c6f5562945ae0bdb72b50650641a908a09bee8584a0b47df68e505b27d765",
+        "https://forum.headphones.com/p/189063 comfort": "515d8a2c610858ae07e5f96f822082e900439a051adb0680a865510ddd262e03",
+        "https://forum.headphones.com/p/189368 tone": "b6101c0ffed44539befe896f05b416255752069fa6066905e2cb818369dc966c",
+        "https://forum.headphones.com/p/202942 treble": "b906ac0a879d8086c48e8806c1d0af6c81075b9b2b50a5aeba734a10a47e5caa",
+        "https://forum.mp3store.pl/topic/115854-fanklub-wielbicieli-suchawek-planarnych/?do=findComment&comment=1883260 bass": "65a687b54f14a711e05fcdf2fdee8015110f67cd4af5432d0350283ada55c6e6"
       },
       "videos": {
         "bst3lH6MNsE": "19eba0de8fc248e28476b9b0b4672654b6a7ac61ce2fff80f7b9fe5670e82054"
+      },
+      "prices": {
+        "TR": "6ea49978364f46f2beeb46d96a808a5a515eea16cddb9fc4dc737af866a5e40f",
+        "DE": "afc6df94ab5b732e39bac93a936ac0d97fbdb543ffaf65d8718f5dd4bb16a5e1",
+        "US": "dad9f590037c9d182d7356b60a794a52b8a077adaff59be5e901bea1e971ba40"
       }
     },
     {
@@ -210,10 +320,17 @@
       "option": "standard",
       "description": "c1a8c331f1bd2f158901c2c44b7091cc1f738d01dc44e5357296ea1e672e3268",
       "opinions": {
-        "https://www.audiosciencereview.com/forum/index.php?posts/2287443/ issue": "d73abebca885a8efc8d6906a4b9f3012041610148e2935cbd22547ec1d14b7b3"
+        "https://www.audiosciencereview.com/forum/index.php?posts/2287443/ issue": "d73abebca885a8efc8d6906a4b9f3012041610148e2935cbd22547ec1d14b7b3",
+        "https://forum.headphones.com/p/28547 bass": "295a3670b1aae799c7fb8421b9eb1862807ba6ee67aaa9b270ad1cc564076ab2",
+        "https://forum.mp3store.pl/topic/157283-test-fiio-fa7/?do=findComment&comment=1561783 comfort": "d29f909f03ffaa60bd0cf9baf0bdf3f0d8c5feb3f4ae7587e08f2bbb965a1276",
+        "https://forum.mp3store.pl/topic/157283-test-fiio-fa7/?do=findComment&comment=1570216 fit": "ed5d7d46b9a0cf929ebe5e9d739855664f50105b0aa40679adb115f4195b0258",
+        "https://forum.mp3store.pl/topic/159063-ktre-z-nich-i-dlaczego-fh5-od-fiio-vs-te-fiiowe-fa7/?do=findComment&comment=1574067 tone": "7681e9572f4c244248736960210cf5cd459c3a90b42e9f98fdcbf7df9cd67392"
       },
       "videos": {
         "Ttjkpo_Nht0": "34b74e33a40a0af4e61a2d28997e1c1fe041eedde489c787380d79395669dbd4"
+      },
+      "prices": {
+        "CN": "7b31301ed6f495d49ebe76602187f734236ae2c01f7807f0a604c3ba3817e470"
       }
     },
     {
@@ -225,10 +342,14 @@
       "option": "standard",
       "description": "3c0bb6495034e5d87bc5e39711b8507e797c189ac238df608e8cdd072f2f081d",
       "opinions": {
-        "https://forum.headphones.com/p/216527 issue": "317c61be60bec2aa889e80dfec62029cad77403e39cbbb699e68478445a9b7dc"
+        "https://forum.headphones.com/p/216527 issue": "317c61be60bec2aa889e80dfec62029cad77403e39cbbb699e68478445a9b7dc",
+        "https://forum.headphones.com/p/212333 tone": "98c5b79c6c40f7493563838115bb7d166aee60ee8d158f81b4c2cadda34684b9"
       },
       "videos": {
         "WcZoozDFYwE": "6c7d1b56866a413226612a7a75dacbd8171f7be79151e6fd41a1cfd0ee662717"
+      },
+      "prices": {
+        "CN": "40602fa7fd894cb177c7614e4ada175622d1301a34169da614a181ad7e46674d"
       }
     },
     {
@@ -242,10 +363,16 @@
       "opinions": {
         "https://www.audiosciencereview.com/forum/index.php?posts/959994/ comfort": "3a8265bbb7979848f7024738775dc808f5190552653164073acc63a73f0f8e7a",
         "https://forum.headphones.com/p/181046 bass": "581eb5958db4810ec71a1960c647d3105ec2b29c0ba9c4e4e18ab3fb3e45c6e3",
-        "https://forum.headphones.com/p/96891 treble": "606021a34757baf524ee41b29e447ff294aa70298f4671497f6c683fa64ffa44"
+        "https://forum.headphones.com/p/96891 treble": "606021a34757baf524ee41b29e447ff294aa70298f4671497f6c683fa64ffa44",
+        "https://www.audiosciencereview.com/forum/index.php?posts/960104/ comfort": "66d7b585721450f8a74b3b00910cd25b6967b6f8a905c76f2eddf68f7503b2b1",
+        "https://www.computerbase.de/forum/posts/25762033/ comfort": "a296964c41142b0673acbe707a04026b1834733526a8e35321e82380d6869e4f"
       },
       "videos": {
         "nsyHmvRUK1k": "7506a0d22a4b84ba309d78ba6dea2e4c5b2882e574334da65534ab65c9e6b8e5"
+      },
+      "prices": {
+        "DE": "790226bdc6e05764ff4d1de8a77c049a29a86b3696aafd421aa2eaba6552c141",
+        "US": "4cbef99fbc3c2c1b15580b0f8d856daa0d198b1a1be3b7ae178f8812479882c0"
       }
     },
     {
@@ -262,10 +389,17 @@
         "https://forum.headphones.com/p/208053 soundstage": "5a62f15765aeeb86ed8d9a664a6984a53091a293a9aae89f3a236ecfb48739e3",
         "https://forum.headphones.com/p/15389 fit": "2ab20ddd7b0cff0c2a818ec8432c8503722a0612c36adc2a72c6d71e623918c0",
         "https://forum.headphones.com/p/15389 vocals": "80893f406a7c19b94427f829ca2ff4e54f75ab52fece28bcd0c538dc726043db",
-        "https://forum.headphones.com/p/15389 bass": "cf32bdecdb35e23f89ccfee2ce6354f9adafda8ecd09207874d0578ce8e6df5c"
+        "https://forum.headphones.com/p/15389 bass": "cf32bdecdb35e23f89ccfee2ce6354f9adafda8ecd09207874d0578ce8e6df5c",
+        "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666213 treble": "da9fa219460d425654932f0df18451faab924e740477cb6cf90f9873e88ee7e2",
+        "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666257 tone": "41a759db9724b2d86f492ba007512c8032a3166dba90ca74d8e3b2377d147178",
+        "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666279 tone": "8cb8f6075f34ec19daf6ea04a84dc88f550d918dedb7324794dbbb46b42b0d0e"
       },
       "videos": {
         "cJrdtbIZjss": "8502f667f4a24fff00cff07f03f458f9bdf32a25fa9580b0e4cac5a3764735cb"
+      },
+      "prices": {
+        "DE": "ef28da46bded8f6170b7f2f1d1cc9cce5626889bd4f4405cd20195f94b7cbdd8",
+        "US": "e5af3ce27a1f18dabf5069d59233944f38a1a06fbc36484776ebd0b4d92a5a8e"
       }
     },
     {
@@ -285,6 +419,9 @@
       },
       "videos": {
         "iTd53OnFhE4": "51ca3232125c76a391939073efb9b9f5a46a5cffc8ece0642dafe274fc00a65d"
+      },
+      "prices": {
+        "AT": "f9426be3d7045ff0d882163971e0c85bc5ecccbe847dd96195e1c109a5de1b7d"
       }
     },
     {
@@ -297,10 +434,17 @@
       "description": "ee521c081c4f1c6e0808182418d635985e9cde73862e5a26bb02261daae6a04c",
       "opinions": {
         "https://forum.headphones.com/p/199662 bass": "e8a0c098d3dc5e0549aa63c63c9898d2e23b896f769fc283d100ad924fe2a9a1",
-        "https://forum.headphones.com/p/143447 issue": "f0023f527c601e5c87cbf9602d20876ec8c9b2c88be4c72fc7c09c7bebe5f422"
+        "https://forum.headphones.com/p/143447 issue": "f0023f527c601e5c87cbf9602d20876ec8c9b2c88be4c72fc7c09c7bebe5f422",
+        "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1876719 comfort": "e90ee6cdd5ea7dd99f51c4d09d4f829d2cdfc1f4586f5213a73b8c29c4774441",
+        "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1878735 tone": "2c2877e09c67dc802c54545477bab16048b44cfa8dd4f0da9abe75d00d94de7c",
+        "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1912289 tone": "fc7314371c47c9a654c1f2a47ebc1da57e03bcaae0349ee97d513275c918a9c4"
       },
       "videos": {
         "HpSrOxLqz9g": "b843be064b611dbc790e983e35f83bd4af903961089088df378425ff91f1e96d"
+      },
+      "prices": {
+        "DE": "2f8ec6c1a90758b3dc0b7828066eb85793ca86a0bd5040100f2497aadaf63cad",
+        "US": "7da758eaa5bf5f2b5866a4efbc7a2d1277e6729769f8d5a81ba25fa84ad995ed"
       }
     },
     {
@@ -313,10 +457,18 @@
       "description": "69865a6db3182494a360ada4c24fee210e265b26af452c533741fa408badca09",
       "opinions": {
         "https://forum.headphones.com/p/192216 bass": "c0471dc9b1492acdccf00bc5ac4e7200bc69c77c6d6dd0bca72dcf3980550d5e",
-        "https://www.audiosciencereview.com/forum/index.php?posts/600651/ durability": "15185b0e03eaac1f80245a4e4cbd93865236ae97578a885936f64887199394d0"
+        "https://www.audiosciencereview.com/forum/index.php?posts/600651/ durability": "15185b0e03eaac1f80245a4e4cbd93865236ae97578a885936f64887199394d0",
+        "https://forum.headphones.com/p/178347 bass": "512e37b3af81fd17bae3d13800e94317c1236277a4e3d23079dbc819f2b17934",
+        "https://forum.headphones.com/p/127312 soundstage": "d0913b5f2b5d1988cd49edc1b5a41fb502a0c2cb6b07df1df56d5b033a0b3019",
+        "https://forum.mp3store.pl/topic/234732-fanklub-audeze/?do=findComment&comment=2129589 tone": "01b2d8fe480a560fedd80f6509530734cc61f9ef20623ccf0ef7ff829bd9042e",
+        "https://forum.mp3store.pl/topic/234732-fanklub-audeze/?do=findComment&comment=2113677 soundstage": "f107288e93d8be93dc99000b0d744d1ac64ffa5003b37b699b7df08ca7ed6a77",
+        "https://forum.mp3store.pl/topic/202965-audeze-lcd-3/?do=findComment&comment=1848698 tone": "32677c6e9a68b03ef68958e836088ee2f68c528ead41083325adc3149dab7035"
       },
       "videos": {
         "FNNJtSjAGhA": "554a9200b2673ad2355b3e36421573e70ac9e19c3b12b5787de96d965777cc5e"
+      },
+      "prices": {
+        "US": "58ad26ef00a7c7777243ae89b5d23f007982c81df993b483d8584857de263b60"
       }
     },
     {
@@ -332,6 +484,11 @@
       },
       "videos": {
         "iyZf0n7VWb4": "9e519b12f5a043a4d451e08f011f83e298bf7cfe21df74fcfa833d106591bec3"
+      },
+      "prices": {
+        "TR": "a84b4e54b85736c003700f9c24967b5c49d54332e39b79b7fd0f9bce16c94cfe",
+        "DE": "eb9858e463142b7c4574c7c5741753f474968e71983e4b79d36e8c3e49604224",
+        "US": "70e5003ca74e0da44faf5f552ac3206e4dcb7834864fb926e45ec14732280a76"
       }
     },
     {
@@ -347,6 +504,11 @@
       },
       "videos": {
         "YEptQSHJyj0": "239499c8690f64e501a2d3e498191f06effee94cf40b07c2cfe7d7855cacda1f"
+      },
+      "prices": {
+        "TR": "f4ad362d00cdbd6e4460cdc5c3ebc69cae32464b2e70dfb6bcdcda35ea742d71",
+        "DE": "3e716ba469c56758d221511adfe8fe083dbc83b9a13999e24ddfed5b6f5e8dd1",
+        "US": "c255f094d2a36300e7c193fdbb2d284464c9956636b1572274e67e3b3326c0f7"
       }
     },
     {
@@ -359,10 +521,19 @@
       "description": "33a8f903f066968945b547d4abf66c163727f79c605cb4c75adda89b848ccc54",
       "opinions": {
         "https://www.computerbase.de/forum/posts/30600588/ comfort": "d67d5714dc59c09712f911d6785bc8f12b308d06b21b4fdc6ce1a8e07ffc078a",
-        "https://www.computerbase.de/forum/posts/30587237/ bass": "272b1688de28617902a79905ca705642c78810c1ea1d01c9dae53db038138e79"
+        "https://www.computerbase.de/forum/posts/30587237/ bass": "272b1688de28617902a79905ca705642c78810c1ea1d01c9dae53db038138e79",
+        "https://www.computerbase.de/forum/posts/31394741/ comfort": "3167102a852bd8cc65ec650ce901aca436f7b2f6dac467e7d5f300a2e2940a12",
+        "https://www.computerbase.de/forum/posts/31389281/ issue": "4f91692046524d999630f19a7072aa60f0487f5acf07a099d0a643e800b7d6fb",
+        "https://forum.headphones.com/p/215277 comfort": "c91ca607be58c785826ff444a9abef06f14ea4b4fd78089dcbd683d4fd243e13",
+        "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2094816 isolation": "b3225a94fcbc80ef87d5a738c01e5c4b1a6cac09f836263fc171526f1267f0c0",
+        "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2123562 tone": "7aeb254d89af274f5622d36483449bcfb40698f532a9f9a1a10fe6cb85c5af24",
+        "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2125631 comfort": "20e3d401124a1563d453cbb3ebf201cd1758d12e2d93fe40183c62ae9d772185"
       },
       "videos": {
         "c7w9hkJTKR8": "07608449eadb7a905b542b2f32b700d92210c257d10e895872299694b7c2d7a3"
+      },
+      "prices": {
+        "JP": "833a8febcd15b415fe29c514f02ab28e5a5f1c36a04fc36889690fb240b4d70e"
       }
     },
     {
@@ -375,14 +546,21 @@
       "description": "4f878e100791915303d72ffdbbc8fcbfa220f79a82aaf9817c08dfb0abf4b65f",
       "opinions": {
         "https://forum.headphones.com/p/68487 treble": "b28eb85eaa55bf864b07c19e78188e3398d22f9b350fbca97eccf062975193c3",
-        "https://forum.headphones.com/p/97862 treble": "865b159e4483fabd81d4ab1bfa91bbe0d464ce612830d51a1adfd428213c8c5c",
+        "https://forum.headphones.com/p/97862 treble": "eb13366141eee02b3f7aabcd3c5d95b38c608e684ba8c1d127c0fa5420cece00",
         "https://forum.headphones.com/p/63943 comfort": "1d8966f627c7f0f07e7e0e00d696802935075f96a85fbc10f40fe9782269356f",
         "https://forum.headphones.com/p/21137 leakage": "84f003ed08707960bdb5ca69f8906dec4fb726d2366726f935d4ebe90b855547",
-        "https://www.audiosciencereview.com/forum/index.php?posts/975966/ bass": "889854b0ecef84a62f774d646e78e2f2dab2928097171e21ff471914f1e6af38",
-        "https://forum.headphones.com/p/177394 comfort": "bba8ef5352e06ecc4f4b3c5340141c9fe30dcd9e7323ca57628b90b10913cc4f"
+        "https://www.audiosciencereview.com/forum/index.php?posts/975966/ bass": "82108a0bc202a9b9bdb3ebc429cd7b52962d9ef1ee762d16e236ad32e84c90c6",
+        "https://forum.headphones.com/p/177394 comfort": "bba8ef5352e06ecc4f4b3c5340141c9fe30dcd9e7323ca57628b90b10913cc4f",
+        "https://forum.mp3store.pl/topic/228840-kwestia-korektora/?do=findComment&comment=2085945 tone": "23590db1e3cc2f413b7a268f1b146ccda75bdaef8ba1c126013e822a9e2d57d7",
+        "https://forum.headphones.com/p/67411 vocals": "370df037b76118a1b5da32c3443ec8f5fc4303863ad1a3e3392c02a2c4c45516",
+        "https://forum.headphones.com/p/161663 soundstage": "5a7a0cad8b5e1a901f4329ed6427d95381652f78149af2175dde6fcf82616943",
+        "https://forum.headphones.com/p/147164 tone": "64b10b0434a0182f14e26b0fb446fbf74c993d38b640ae70e21de50e2fadd068"
       },
       "videos": {
         "xxpo_eW9oco": "41620b1485db7594c6d812e74c7a3bc698be27f851b8ccdc305af7e0fea66bb0"
+      },
+      "prices": {
+        "FR": "1917cfd734bfbc15b9ab3523a7df6063f78157cbad31eaed02c5a1788dd24489"
       }
     },
     {
@@ -396,10 +574,19 @@
       "opinions": {
         "https://forum.headphones.com/p/175901 comfort": "9a69c17ceb40a476bb6eeda702ba4c2bfb4513269df69b4284e587033fbea3c6",
         "https://forum.headphones.com/p/177642 treble": "c92f7731556db2559e0244dcc90f748ee2ec37b3a759a09406380c6f744200e0",
-        "https://forum.headphones.com/p/177782 soundstage": "c87aff64a3752837d6e395ce98cd4e6e7eee5b882f3f9a0b339e3adf610c48b3"
+        "https://forum.headphones.com/p/177782 soundstage": "c87aff64a3752837d6e395ce98cd4e6e7eee5b882f3f9a0b339e3adf610c48b3",
+        "https://forum.headphones.com/p/176249 tone": "8c030e261093db783c6203cb4eb44950f3db2fd4453febdfb9a97787094cca10",
+        "https://forum.headphones.com/p/177638 bass": "111efc6a9aaa2728aa96a1fb971c1cc8738cfab845eaa98a105082abc2ae70c1",
+        "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=1930381 treble": "854f16c4d9c0ee28a0e6da0eb77356e1656c21580e13aa6e3d8b18589b8f776d",
+        "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2054413 comfort": "141cd9447e782acc218353d263829b7a4dc20a6292feebeac2a0ef5849857c31",
+        "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2054458 treble": "3ed7e2ec117a56c44d5ecd09eec692a30284cf7f14bf0acd43586dbd463bb6f7",
+        "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2050131 tone": "1354059366f55bb362e99deea9503d20bff77e586cb60fc79a504a55bd77e9be"
       },
       "videos": {
         "ZjFg5U86mrI": "1121d4f2cb5c6bb200a0aa9d209d8f9aa6d2d425fd5a55a1fe7defc04d8568e6"
+      },
+      "prices": {
+        "FR": "b00a44e424847def2932494da1c692ea5d9cf990b29a44e6bef8b8c3b46ba49f"
       }
     },
     {
@@ -413,10 +600,18 @@
       "opinions": {
         "https://www.ozbargain.com.au/node/937505#comment-17148166 issue": "ff9db9fafb7b97cd2c9caac54fe5a0429db9192bc057274c884f5d355a47649c",
         "https://www.ozbargain.com.au/node/939075#comment-17185033 issue": "95e939840fe7670efba2aecf390dbece14b51a0c077ab074090de522984e3479",
-        "https://www.ozbargain.com.au/node/957227#comment-17537190 isolation": "db1e10de1d6ef02277257186e0609c5360e717471bb6053a1613b437871fb269"
+        "https://www.ozbargain.com.au/node/957227#comment-17537190 isolation": "db1e10de1d6ef02277257186e0609c5360e717471bb6053a1613b437871fb269",
+        "https://www.ozbargain.com.au/node/939075#comment-17181243 tone": "57053999dfed1a234af2dd84d6da76262b73393fbbd76061aeb5fab5c9e50c18",
+        "https://www.ozbargain.com.au/node/937505#comment-17179908 tone": "45f69de28438ca66431673e74d2890cc7942311ccb776cc86746c024a6ffc6d0",
+        "https://www.ozbargain.com.au/node/939075#comment-17182550 issue": "1be2bab15d183d0e86ae0cb8bbbff40c8a200278a85ec76ebc72106bdb42270b",
+        "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2124640 tone": "e6021a799c87827f4e22d215f7ad785f7352e94eee7fff368b91e8f0e84175d1",
+        "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2131659 isolation": "1e73a677e68046afcbb454abe39ba72d98c28ee88a039486afa15196521577d3"
       },
       "videos": {
         "vCwsSM6iY1s": "5125dc6e1b0b0a311127078d219738ae72eaaad4d894b2ae98a07332359186ff"
+      },
+      "prices": {
+        "JP": "0740cfc0694017f11a1f00aa777f05dc466f5f71ded823f91a0f99282104cbe7"
       }
     },
     {
@@ -431,10 +626,18 @@
         "https://forum.headphones.com/p/116705 leakage": "d60e24d97ee5a47fb1d6a07974a7f09d3b140f37fc679790f915437b42818977",
         "https://forum.headphones.com/p/116705 bass": "ee34588425b49a96197890c689c2795eb9ccfdcb3dd814720ba129714769cc55",
         "https://forum.headphones.com/p/116705 vocals": "56264593eac6a0e2734b3be4a6451d53224c50317f1f3c501adb8da30045318d",
-        "https://forum.headphones.com/p/116705 issue": "44472f308087552676b4977ac7a44a17869c9655ff644283bd49d2265508ec06"
+        "https://forum.headphones.com/p/116705 issue": "44472f308087552676b4977ac7a44a17869c9655ff644283bd49d2265508ec06",
+        "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2077961 treble": "1e10f224bfa81fb054c9b9e913d6532e5b1bd3793347c310f1f7716a181c3831",
+        "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2077983 comfort": "33c0891acf1b81fc273afe7fa85dd98f1e60806f5778dc45ca9b92d56a34cbe9",
+        "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078000 vocals": "66416e5296d6178ae93a6a05e1a1f1b8f79b176cab731bfb9e908fcbd10bc0d1",
+        "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078005 tone": "f581807b0d2ae047487f6656c22ff1b5dc51deed0319dd2c5084d91f10b465b6",
+        "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078069 comfort": "aaca722547b1dcd6387ef913a986cb17a813ba823a56061129a12c1b221704f1"
       },
       "videos": {
         "s2zZsrh8X1g": "c7d9abb658f78fb91da8a4418924fb7b8e1d3105663bae48ee9c3ca9893fa5bb"
+      },
+      "prices": {
+        "JP": "e89916a48908da9560925b4fd5b2f2a47f202463eb06d6b6769b3451e2f12bd2"
       }
     },
     {
@@ -453,10 +656,16 @@
         "https://forum.headphones.com/p/129308 treble": "c4a8dfffac52a8e4fe8ae3efc3dc749c8a9a31c1ed48716bc1210039b1ba3074",
         "https://forum.headphones.com/p/141127 comfort": "9407de88f96d8420dacd889529a3e60e1ec4dadfbd97f242dd463d0241766439",
         "https://www.audiosciencereview.com/forum/index.php?posts/941812/ issue": "6551518d949f64e826e4e0cf0e3e6b00e4fbc8db2d9be655d3506967af790249",
-        "https://forum.headphones.com/p/149678 vocals": "3838dd3657a9e7ecc0dbf7a015920117692e6fa2617a38bb490e5eda8cbc3378"
+        "https://forum.headphones.com/p/149678 vocals": "3838dd3657a9e7ecc0dbf7a015920117692e6fa2617a38bb490e5eda8cbc3378",
+        "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122169 durability": "455934f950cfda17be61c21cc11bf21f05ed675eb14cd5abdd8b8cfc7e03d805",
+        "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122202 tone": "b4021b0807d82b66d9d77b3d67922058fe2155b0a7c492f4dc54a34573dca24d",
+        "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122247 tone": "22d318f0d4d323987ad2b61a9a0620f37b23dd68f6835ec877e13ee0bb82f785"
       },
       "videos": {
         "QXl3FXhgBoQ": "5a24db3b3a2743bbd9e305f3566ea1e813ad2c08c51945119c4ccc7330ae583a"
+      },
+      "prices": {
+        "FR": "fe2d305cb24371227e610f3b7e0b618d7fe007fe63dd187fccb66f493fe4d268"
       }
     },
     {
@@ -475,10 +684,19 @@
         "https://www.audiosciencereview.com/forum/index.php?posts/1384112/ durability": "442c5e27ed4e63e696f0fcf77005b065cb045ced3886e1766948742b29cfcbd3",
         "https://www.audiosciencereview.com/forum/index.php?posts/1405574/ durability": "1b893d80eeb6c8fd7f8f3c8ddd9698677e20956d78b9dc0d36593f3f0ceb964f",
         "https://www.audiosciencereview.com/forum/index.php?posts/1466303/ treble": "fccc9e0eb8ce468d7d5c19f6cbc813b38de6fd8842b2dc1a1eef90c1660295a4",
-        "https://www.audiosciencereview.com/forum/index.php?posts/1476171/ vocals": "56bf19b7bbfa6f424985f80aaf01534bde33351ab705eb6d3492f9ead5703f24"
+        "https://www.audiosciencereview.com/forum/index.php?posts/1476171/ vocals": "56bf19b7bbfa6f424985f80aaf01534bde33351ab705eb6d3492f9ead5703f24",
+        "https://forum.mp3store.pl/topic/236684-suchawki-otwarte-wokouszne/?do=findComment&comment=2120659 tone": "9e39a4650cc06095c6880837918590531fd03132e462ae11decc76fb5e510990",
+        "https://forum.mp3store.pl/topic/236684-suchawki-otwarte-wokouszne/?do=findComment&comment=2120680 treble": "214b95a4a33989eb90fb96f4cbbbbed6699a4cc6a3fe80df7bb737dfa6b7887a",
+        "https://forum.mp3store.pl/topic/212800-test-meze-audio-109-pro/?do=findComment&comment=1926611 soundstage": "d4d92ce57091e24f8e276b580f850ad65238a2b3420fb7f863b02e0a97d08f37",
+        "https://forum.mp3store.pl/topic/212800-test-meze-audio-109-pro/?do=findComment&comment=1926642 tone": "5aa057e6ce47ed0f8f8ec658b6911b136fbf15025a1e10a71ce74691b16f7788"
       },
       "videos": {
         "3Esn80-1L4g": "bd02fbc5197074eed3a6ee9090e59bbf76ab5d0ff22a7565c6c1d33dacacb715"
+      },
+      "prices": {
+        "TR": "671cb4cf00465dfccce83e507ee77f1ba2a2b2bbe3594ee74b6239426ae06b0b",
+        "DE": "1304e744c41ba0ed4051fbd0a0db7d980190abd2425e8414039358b927489cea",
+        "US": "06ec7734fae4ca164bf87c80994765daeb88236ac0dfb1d64304e2cc1e5078be"
       }
     },
     {
@@ -492,10 +710,15 @@
       "opinions": {
         "https://forum.headphones.com/p/200382 treble": "656d4469be308bae3456a27ada77df51ab0f68b04b53518a704828af2a511fe2",
         "https://forum.headphones.com/p/206810 tone": "8b2ea11edb12e882b96eb80a88984deeb9e3c0bb46150fac37beba59888f5eaa",
-        "https://forum.headphones.com/p/210137 treble": "f0468740557f27a3c8b293d21e47acd11d341798bbcb4b7c7b5dd04199edeb2a"
+        "https://forum.headphones.com/p/210137 treble": "f0468740557f27a3c8b293d21e47acd11d341798bbcb4b7c7b5dd04199edeb2a",
+        "https://forum.mp3store.pl/topic/238799-avs-2026/?do=findComment&comment=2139953 soundstage": "6f019f0cbaf70bcbc9f153037c387739e0a499cbb6e4b6a8fd9078b5de30cfa4",
+        "https://forum.mp3store.pl/topic/133806-fanklub-hifiman/?do=findComment&comment=2082021 bass": "c49adf4d096688a9796250f520901dbe4762f7046dd3bb17d8720d9c13719293"
       },
       "videos": {
         "zMM09UE-_T4": "ee7b40413af4e5c965a42821ef70e3d3b1944b082695b1031e11fba0100d5639"
+      },
+      "prices": {
+        "AT": "c91c6a7de3da2dab03b67bee76260444774ce000169be6d7b139051743d49463"
       }
     },
     {
@@ -509,6 +732,9 @@
       "opinions": {},
       "videos": {
         "sMcD5tlDOAU": "b35724592afa10e8f25c8e76e7fff6ab08aaaa6bd7f067bc2f47a853de591b5a"
+      },
+      "prices": {
+        "JP": "4976359ed5c8092b41c21dc30aff3e0b880b64dda39cc4ddde45cdb660d41a53"
       }
     }
   ]

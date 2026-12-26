@@ -2,7 +2,7 @@
 
 [Design and regeneration](../../ddd.md)
 
-99 relations · 767 columns · Table count 68 · View count 31
+100 relations · 776 columns · Table count 69 · View count 31
 
 Required means the catalog marks a column NOT NULL. A view can return non-null values without this flag.
 
@@ -1745,6 +1745,38 @@ Table · Row security off
 * `last_quote_source_not_null` `NOT NULL source`
 * `last_quote_state_key_not_null` `NOT NULL state_key`
 * `CREATE UNIQUE INDEX last_quote_pkey ON projection.last_quote USING btree (source, id, state_key)`
+
+### projection.list_price
+
+Table · Row security off
+
+| Column | Type | Required | Default or expression |
+| --- | --- | --- | --- |
+| `id` | `text` | yes |  |
+| `country` | `text` | yes |  |
+| `currency` | `text` | no |  |
+| `amount` | `numeric` | no |  |
+| `tax_included` | `boolean` | no |  |
+| `seller` | `text` | yes |  |
+| `url` | `text` | yes |  |
+| `seen` | `date` | yes |  |
+| `status` | `text` | no |  |
+
+* `list_price_amount_check` `CHECK (((amount > (0)::numeric) AND (amount < ('10000000000'::bigint)::numeric) AND (scale(amount) <= 2)))`
+* `list_price_check` `CHECK ( CASE     WHEN (amount IS NULL) THEN ((currency IS NULL) AND (tax_included IS NULL) AND (COALESCE(status, ''::text) = ANY (ARRAY['discontinued'::text, 'unpublished'::text])))     ELSE ((currency IS NOT NULL) AND (status IS DISTINCT FROM 'unpublished'::text)) END)`
+* `list_price_country_check` `CHECK ((country ~ '^[A-Z]{2}$'::text))`
+* `list_price_country_not_null` `NOT NULL country`
+* `list_price_currency_check` `CHECK ((currency ~ '^[A-Z]{3}$'::text))`
+* `list_price_id_fkey` `FOREIGN KEY (id) REFERENCES projection.hardware(id)`
+* `list_price_id_not_null` `NOT NULL id`
+* `list_price_pkey` `PRIMARY KEY (id, country)`
+* `list_price_seen_not_null` `NOT NULL seen`
+* `list_price_seller_check` `CHECK ((((length(seller) >= 1) AND (length(seller) <= 100)) AND (seller ~ '[^[:space:]]'::text) AND (seller !~ '[[:cntrl:]<>]'::text)))`
+* `list_price_seller_not_null` `NOT NULL seller`
+* `list_price_status_check` `CHECK ((status = ANY (ARRAY['available'::text, 'out-of-stock'::text, 'discontinued'::text, 'unpublished'::text])))`
+* `list_price_url_check` `CHECK (((length(url) <= 512) AND (url ~ '^https://[a-z0-9.-]+/[^[:space:][:cntrl:]<>"]*$'::text)))`
+* `list_price_url_not_null` `NOT NULL url`
+* `CREATE UNIQUE INDEX list_price_pkey ON projection.list_price USING btree (id, country)`
 
 ### projection.listing
 

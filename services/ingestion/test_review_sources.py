@@ -25,7 +25,7 @@ def claim(item, ref, barcode=None, state=None):
 
 TODAY = date(2026, 12, 25)
 # The day on which the content record of the repository is checked: the day of its newest source. A source read after it is refused.
-RECORD_DAY = date(2026, 12, 26)
+RECORD_DAY = date(2026, 12, 27)
 LABELS = part_labels(CONTRACT.read_text("utf-8"))
 KNOWN = [dict(brand="beyerdynamic", model="DT 770 PRO"), dict(brand="Sony", model="WH-1000XM5"), dict(brand="FiiO", model="FT13"),
          # A short name stands before its longer form, and one name carries a sign that a pattern reads as "any character".
@@ -59,9 +59,14 @@ def clip(checks=(), **change):
                      disclosure="affiliate", note="Compares three impedances.", seen="2026-12-20", checks=dict(passed, **dict(checks))), **change)
 
 
+def cost(**change):
+    return dict(dict(country="DE", currency="EUR", amount=149.9, taxIncluded=True, seller="beyerdynamic", url="https://www.beyerdynamic.de/p/dt-770-pro",
+                     seen="2026-12-20", status="available"), **change)
+
+
 def record(**change):
     return dict(dict(brand="beyerdynamic", model="DT 770 PRO", option="80 ohm", variant="gtin-04010118474743",
-                     description=None, opinions=[], videos=[]), **change)
+                     description=None, opinions=[], videos=[], prices=[]), **change)
 
 
 def report(*entries, today=TODAY):
@@ -154,8 +159,9 @@ class ContentReview(unittest.TestCase):
         waiting = {"Audeze LCD-3", "Sennheiser HD 599", "Sennheiser HD 800 S", "Sennheiser HD 820", "Sennheiser IE 900"}
         self.assertEqual(waiting, {name for name, row in written.items() if row["description"] == "lead"})
         self.assertEqual({"checked"}, {row["description"] for name, row in written.items() if name not in waiting})
-        # The posts about the Elite describe its aluminium option, so none counts for the recorded one.
-        self.assertEqual("rejected", written["Meze Audio Elite"]["opinions"])
+        # No post by an owner of the WH-H810 was found where reading is allowed. Every other model has listeners.
+        self.assertEqual({"Sony WH-H810"}, {name for name, row in written.items() if row["opinions"] != "checked"})
+        self.assertEqual({"checked"}, {row["prices"] for row in written.values()})
         # No video has all of its answers yet.
         self.assertEqual({"lead"}, {row["videos"] for row in written.values()})
 
@@ -212,6 +218,35 @@ class ContentReview(unittest.TestCase):
                      "board.example/topic/98-a-name/?do=findComment&comment=12"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 report(record(opinions=[voice(url="https://" + path)]))
+
+    def test_a_list_price_comes_from_its_maker_and_grows_old(self):
+        self.assertEqual("missing", self.state("prices"))
+        for change in (dict(), dict(url="https://beyerdynamic.com/dt770"), dict(url="https://north-america.beyerdynamic.com/dt770?country=TR"),
+                       dict(url="https://www.beyerdynamic.de/p/dt-770-pro?variant=DT770-80"), dict(amount=149), dict(country="EU"), dict(country="TR"),
+                       dict(country="US", currency="USD", taxIncluded=False), dict(country="JP", currency="JPY", taxIncluded=None, status=None),
+                       dict(status="discontinued"), dict(currency=None, amount=None, taxIncluded=None, status="discontinued"),
+                       dict(currency=None, amount=None, taxIncluded=None, status="unpublished")):
+            with self.subTest(change=change):
+                self.assertEqual("checked", self.state("prices", prices=[cost(**change)]))
+        for today, expected in ((date(2027, 3, 19), "checked"), (date(2027, 3, 20), "expired")):
+            self.assertEqual(expected, self.state("prices", today=today, prices=[cost()]))
+        self.assertEqual("checked", self.state("prices", prices=[cost(), cost(country="US", currency="USD"), cost(country="TR")]))
+
+    def test_malformed_list_price_is_refused(self):
+        empty = dict(currency=None, amount=None, taxIncluded=None, status="discontinued")
+        changes = [dict(url=url) for url in ("https://www.sennheiser-hearing.com/dt770", "https://notbeyerdynamic.de/dt770", "https://beyerdynamic.de.example/dt770",
+                                             "http://www.beyerdynamic.de/dt770", "https://www.beyerdynamic.de/dt770?ref=1", "https://www.beyerdynamic.de/",
+                                             "https://www.beyerdynamic.de/dt770?country=TR&variant=1", "https://www.beyerdynamic.de/" + "x" * 500, None)]
+        changes += [dict(amount=amount) for amount in (0, -1, 149.999, "149", True, 10 ** 10, None)]
+        changes += [dict(currency="USD"), dict(currency=None), dict(country="JP", currency="CNY"), dict(country="XX"), dict(country="de"), dict(taxIncluded=1),
+                    dict(taxIncluded="yes"), dict(seller=""), dict(seller="x" * 101), dict(seen="2026-12-26"), dict(status="sold"), dict(status="unpublished"),
+                    dict(empty, status="available"), dict(empty, status=None), dict(empty, currency="EUR"), dict(empty, taxIncluded=True), dict(empty, taxIncluded=False), dict(seller="A <b"), dict(seller="A> b"), dict(note="more")]
+        for change in changes:
+            with self.subTest(change=str(change)[:120]), self.assertRaises(ValueError):
+                report(record(prices=[cost(**change)]))
+        for prices in ([cost(), cost(amount=1)], [cost(country=name) for name in ("DE", "AT", "FR", "NL")]):
+            with self.subTest(prices=len(prices)), self.assertRaises(ValueError):
+                report(record(prices=prices))
 
     def test_malformed_content_is_refused(self):
         changes = [dict(description=text(en="A closed studio model.")), dict(description=text(tr=" ")), dict(description=text(measured=[], heard=[])),

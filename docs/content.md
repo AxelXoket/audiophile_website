@@ -5,7 +5,7 @@ The Audiophile Catalog compares products. A listener can leave to visit a retail
 | Resource | Publication rule | Credit shown next to the item |
 | --- | --- | --- |
 | Product fact | Independently verify the exact model, generation and variant. Write an original explanation. Check database and feed terms before bulk reuse. | Source, original URL, observation date and test conditions |
-| Price | Separate stock, display unit, used status, import and archive. Use only a permitted current quote. | Merchant, condition, destination, currency, time and original page |
+| Price | Separate stock, display unit, used status, import and archive. Use only a permitted current quote. A manufacturer's list price is recorded apart from store offers, with its country and the day it was seen, and leaves after 90 days. | Merchant, condition, destination, currency, time and original page |
 | Photograph | Record original file, dimensions, digest, exact license and scope. Check restrictions on third-party material. | Linked creator credit, source page, license and changes. Retain the original in the rights record. |
 | Forum | Summarize findings in original words, distinguish opinions and avoid personal details. Do not mirror threads or avatars. | Forum, thread link and date |
 | Video | Check the official channel, model and embedding permission. Use the official player on demand. No download, rehosting, obscured controls or viewing fee. | Title, channel and original watch link |

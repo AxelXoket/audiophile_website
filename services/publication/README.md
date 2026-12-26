@@ -62,7 +62,8 @@ Changes to a source, field or hardware version withdraw affected entries. Natura
 - A description names the brand as its source, the host of the maker's page as its license and that page as its address. A source has one host. A brand with a site per region has a source per region.
 - An opinion names its forum. Each approved post counts as the voice of its own writer, because the record names no writer. Approve one post per writer, model and topic. A post that covers several topics shows its approved sentences one after another.
 - A model has one video, the first approved one, in each market of its record.
-- Grants end after ten years. An opinion leaves 364 days after it was seen, and the run names it. See it again to keep it.
+- A list price names a page of the maker, the day it was seen and an amount in euros or the money of its country. `EU` stands for all countries of the euro. A maker that lists no amount is recorded without one, as `unpublished` or `discontinued`. A model has three records at most and one per country. The list `makers` in the approval file names the sites of each maker, and a price from any other site refuses the whole set. The address may carry one key, `country` or `variant`, and no other query. The rights role alone writes prices with `rights.set_list_prices`. It is no offer, so no total, order, filter, notice or budget uses it. Never record a sale price.
+- Grants end after ten years. An opinion leaves 364 days after it was seen, and the run names it. A list price leaves after 90 days in the same way. See them again to keep them.
 
 See the [tests](../../tests/postgres/CuratedContentTests.cs).
 

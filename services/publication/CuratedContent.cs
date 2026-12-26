@@ -1,8 +1,10 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Catalog.Contracts;
 using Npgsql;
 using NpgsqlTypes;
@@ -14,21 +16,23 @@ public sealed record CuratedPost(string Source, string Host, string Url, string 
 public sealed record CuratedVideo(string Id, string Channel, string Lang, DateTimeOffset Published, string Method,
     string Disclosure, string[] Markets);
 public sealed record CuratedModel(Variant Variant, string Source, string Host, string Page, string En, string Tr,
-    CuratedPost[] Posts, CuratedVideo? Video);
-public sealed record CuratedResult(int Models, int Texts, int Opinions, int Videos, int Written, string[] Missing);
+    CuratedPost[] Posts, CuratedVideo? Video, ListPrice[] Prices);
+public sealed record CuratedResult(int Models, int Texts, int Opinions, int Videos, int Prices, int Written, string[] Missing);
 
 /// <summary>
-/// Loads the approved models with their descriptions, opinions and videos. The set of the files is the whole set: a model,
+/// Loads the approved models with their descriptions, opinions, videos and list prices. The set of the files is the whole set: a model,
 /// a post or a video that lost its approval leaves the catalog. The loader reads what a visitor would read, compares it with
 /// the files and writes only the sources that differ, so a second run writes nothing and an interrupted run heals.
 /// </summary>
 public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource projection, NpgsqlDataSource rights,
     HttpClient web, TimeProvider time, Action<string> say)
 {
-    private sealed record Approval(ApprovedModel[] Records);
+    /// <summary>The approved records and the sites of each maker. A list price from any other address is refused.</summary>
+    private sealed record Approval(ApprovedModel[] Records, Dictionary<string, string[]>? Makers = null);
     private sealed record ApprovedModel(string Id, string Form, string Brand, string Model, string? Option, string Page,
-        string Description, Dictionary<string, string> Opinions, Dictionary<string, string> Videos);
-    private sealed record Entry(string Brand, string Model, string? Option, JsonElement Description, JsonElement[] Opinions, JsonElement[] Videos);
+        string Description, Dictionary<string, string> Opinions, Dictionary<string, string> Videos, Dictionary<string, string>? Prices = null);
+    private sealed record Entry(string Brand, string Model, string? Option, JsonElement Description, JsonElement[] Opinions, JsonElement[] Videos,
+        JsonElement[]? Prices = null);
     private sealed record Words(string En, string Tr);
     private sealed record Opinion(string Url, DateOnly Seen, string Topic, string Setting, string Position, Words Summary);
     private sealed record Video(string Id, string Channel, DateOnly Published, string Lang, string Method, string Disclosure, Checks Checks);
@@ -66,7 +70,10 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllBytes(Path.Combine(folder, name)), Strict) ??
             throw new InvalidDataException(name + ": empty");
         var entries = Load<Entry[]>("content-review.json").ToLookup(entry => (entry.Brand, entry.Model, entry.Option));
-        var models = Load<Approval>("approved-content.json").Records.Select(record =>
+        var approval = Load<Approval>("approved-content.json");
+        if (approval.Makers?.Values.SelectMany(sites => sites).FirstOrDefault(site => !Regex.IsMatch(site, @"^([a-z0-9-]+\.)+[a-z]{2,}\z")) is { } odd)
+            throw new InvalidDataException("No site of a maker: " + odd);
+        var models = approval.Records.Select(record =>
         {
             var name = record.Brand + " " + record.Model;
             if (entries[(record.Brand, record.Model, record.Option)].ToArray() is not [var entry])
@@ -74,6 +81,10 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             var text = Take<Words>(entry.Description, record.Description, name + ": description");
             var posts = Pick<Opinion>(entry.Opinions, record.Opinions, name, item => item.GetProperty("url") + " " + item.GetProperty("topic"));
             var clip = Pick<Video>(entry.Videos, record.Videos, name, item => item.GetProperty("id").ToString()).FirstOrDefault();
+            var prices = Pick<ListPrice>(entry.Prices ?? [], record.Prices ?? [], name, item => item.GetProperty("country").ToString());
+            if (prices.Length > 3) throw new InvalidDataException(name + ": more than three list prices");
+            if (prices.FirstOrDefault(price => !Sound(price, approval.Makers?.GetValueOrDefault(record.Brand) ?? [])) is { } wrong)
+                throw new InvalidDataException(name + ": no list price of the maker: " + wrong.Country);
             // A post keeps one summary, however many topics it covers. Several approved sentences follow each other.
             var said = posts.ToLookup(post => post.Url, post => post.Summary);
             string Joined(string url, Func<Words, string> lang) => string.Join(" ", said[url].Distinct().Select(lang));
@@ -88,7 +99,7 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             var region = host.Split('.')[0];
             return new CuratedModel(new(record.Id, record.Brand, record.Model, record.Form),
                 region.Length == 2 ? record.Brand + " " + region.ToUpperInvariant() : record.Brand, host, record.Page, text.En, text.Tr, voices,
-                clip == null ? null : new(clip.Id, clip.Channel, clip.Lang, Day(clip.Published), clip.Method, clip.Disclosure, clip.Checks.Regions));
+                clip == null ? null : new(clip.Id, clip.Channel, clip.Lang, Day(clip.Published), clip.Method, clip.Disclosure, clip.Checks.Regions), prices);
         }).ToArray();
         if (models.Length == 0) throw new InvalidDataException("No approved model.");
         if (models.GroupBy(model => model.Variant.Id).FirstOrDefault(same => same.Count() > 1) is { } twice)
@@ -100,6 +111,27 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
 
     private static string Host(string url) => new Uri(url).Host;
     private static DateTimeOffset Day(DateOnly day) => new(day, default, TimeSpan.Zero);
+
+    /// <summary>
+    /// Whether a price comes from a page of its maker, in euros or the money of its country. EU stands for all countries of the
+    /// euro. Without an amount the status has to say why. The table takes whatever passes here, so no run stops halfway.
+    /// </summary>
+    private static bool Sound(ListPrice price, string[] sites)
+    {
+        try
+        {
+            var region = new RegionInfo(price.Country == "EU" ? "DE" : price.Country);
+            return (price.Country == "EU" || price.Country == region.TwoLetterISORegionName) && price.Country.Length == 2 && price.Url.Length <= 512 &&
+                sites.Any(site => Regex.IsMatch(price.Url, @"^https://([a-z0-9-]+\.)*" + Regex.Escape(site) +
+                    @"/[^\s\p{Cc}<>""?#]*(\?(country=[A-Z]{2}|variant=[A-Za-z0-9-]+))?\z")) &&
+                !string.IsNullOrWhiteSpace(price.Seller) && Regex.IsMatch(price.Seller, @"^[^\p{Cc}<>]{1,100}\z") &&
+                (price.Amount is { } amount
+                    ? amount is > 0 and < 10000000000 && amount.Scale <= 2 && (price.Currency == "EUR" || price.Currency == region.ISOCurrencySymbol) &&
+                        price.Status is null or "available" or "out-of-stock" or "discontinued"
+                    : price is { Currency: null, TaxIncluded: null, Status: "discontinued" or "unpublished" });
+        }
+        catch (ArgumentException) { return false; }
+    }
 
     private static T[] Pick<T>(JsonElement[] items, Dictionary<string, string> approved, string name, Func<JsonElement, string> key)
     {
@@ -174,7 +206,7 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
                 try
                 {
                     var loaded = await LoadAsync(Read(folder), stop);
-                    say($"{loaded.Models} models, {loaded.Texts} texts, {loaded.Opinions} opinions, {loaded.Videos} videos, {loaded.Written} changes");
+                    say($"{loaded.Models} models, {loaded.Texts} texts, {loaded.Opinions} opinions, {loaded.Videos} videos, {loaded.Prices} list prices, {loaded.Written} changes");
                     if (loaded.Missing.Length > 0) warn("Not shown as approved: " + string.Join(", ", loaded.Missing));
                     code = loaded.Missing.Length > 0 ? 1 : 0;
                 }
@@ -195,9 +227,14 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
     public async Task<CuratedResult> LoadAsync(CuratedModel[] models, CancellationToken cancel)
     {
         var written = 0;
-        var oldest = time.GetUtcNow() - Kept;
-        foreach (var post in models.SelectMany(model => model.Posts).Where(post => post.Seen <= oldest).DistinctBy(post => post.Url))
-            say("Seen too long ago to be shown: " + post.Url);
+        var now = time.GetUtcNow();
+        var oldest = now - Kept;
+        // The day of a reader can be one ahead of UTC.
+        if (models.FirstOrDefault(model => model.Prices.Any(price => Day(price.Seen) > now.AddDays(1))) is { } early)
+            throw new InvalidDataException(early.Variant.Brand + " " + early.Variant.Model + ": a list price from a day to come");
+        foreach (var url in models.SelectMany(model => model.Posts.Where(post => post.Seen <= oldest).Select(post => post.Url)
+                .Concat(model.Prices.Where(price => price.Ends <= now).Select(price => price.Url))).Distinct())
+            say("Seen too long ago to be shown: " + url);
         models = [.. models.Select(model => model with { Posts = [.. model.Posts.Where(post => post.Seen > oldest)] })];
         var variants = models.Select(model => model.Variant).ToImmutableArray();
         var catalog = await CatalogAsync(cancel);
@@ -220,9 +257,9 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             pages = await PagesAsync(models, markets, cancel);
             wrong = Wrong(models, pages);
         }
-        if (await PlayAsync(models, pages, cancel) is var clips and > 0)
+        if (await ListAsync(models, pages, cancel) + await PlayAsync(models, pages, cancel) is var more and > 0)
         {
-            written += clips;
+            written += more;
             pages = await PagesAsync(models, markets, cancel);
         }
         var seen = models.Select(model => pages[model.Variant.Id]).ToArray();
@@ -230,7 +267,8 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             .Select(model => model.Variant.Brand + " " + model.Variant.Model + ": video " + model.Video!.Id);
         return new(seen.Count(page => page["TR"].Variants.Length == 1), seen.Sum(page => page["TR"].Editorial.Length),
             seen.Sum(page => page["TR"].Opinions.Sum(group => group.References.Length)),
-            seen.Count(page => page.Values.Any(market => market.ReviewVideos.Length > 0)), written, [.. wrong.Concat(unseen).Order(StringComparer.Ordinal)]);
+            seen.Count(page => page.Values.Any(market => market.ReviewVideos.Length > 0)),
+            seen.Sum(page => page["TR"].ListPrices.Values.Sum(prices => prices.Length)), written, [.. wrong.Concat(unseen).Order(StringComparer.Ordinal)]);
     }
 
     private async Task<Snapshot?> CatalogAsync(CancellationToken cancel)
@@ -334,6 +372,17 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             await PostgresPublisher.ChangeGrantAsync(desk, name, new(version, use, until), cancel);
             await Ask(desk, "rights.set_field($1,$2,$3,$3,$4,$5,$6,$6,$7)", cancel, name, field, version, (int)use, host.Replace('.', '-'), host, until);
         }
+    }
+
+    /// <summary>Writes the list prices of each model whose page has others. A page carries those of every country.</summary>
+    private async Task<int> ListAsync(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages, CancellationToken cancel)
+    {
+        var due = models.Where(model => !pages[model.Variant.Id]["TR"].ListPrices.GetValueOrDefault(model.Variant.Id, []).ToHashSet().SetEquals(model.Prices)).ToArray();
+        if (due.Length == 0) return 0;
+        await using var desk = await rights.OpenConnectionAsync(cancel);
+        foreach (var model in due)
+            await Ask(desk, "rights.set_list_prices($1,$2)", cancel, model.Variant.Id, JsonSerializer.SerializeToDocument(model.Prices));
+        return due.Length;
     }
 
     /// <summary>The hardware version of a page, or null when the page shows nothing of the model. The label of a version is its number.</summary>

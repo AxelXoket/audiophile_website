@@ -100,7 +100,7 @@
         "setting": "long-term",
         "position": "positive",
         "summary": {
-          "en": "Still enjoys the detail and the large stage after many years, with equalisation.",
+          "en": "Still enjoys the detail and the large stage after many years, with equalization.",
           "tr": "Yıllar sonra ayrıntıyı ve geniş sahneyi hâlâ seviyor, ekolayzırla dinliyor."
         }
       },
@@ -180,6 +180,45 @@
         "summary": {
           "en": "The hissing treble went away after adding layers of paper filter.",
           "tr": "Kâğıt filtre katmanları ekleyince ıslıklı tiz geçti."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/212126-beyerdynamic-dt770-pro-80ohm/?do=findComment&comment=1920867",
+        "posted": "2022-10-09",
+        "seen": "2026-12-27",
+        "option": "80 ohm",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Sesini beğeniyor, ama bir saat sonra baş bandı kafasına batıyor.",
+          "en": "Likes the sound, but after about an hour the headband digs into the head."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/218648-dt770-pady-komfort-mody/?do=findComment&comment=1997206",
+        "posted": "2023-05-05",
+        "seen": "2026-12-27",
+        "option": "80 ohm",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "On saatin ardından, hafif ekolayzerle sesi zevkine çok yakın; yastıkları sert ve oturtması zor buluyor.",
+          "en": "After ten hours, with light EQ, the sound is close to ideal for this listener; the pads feel hard and fussy to seat."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/126164-dt-770-80ohm/?do=findComment&comment=1177639",
+        "posted": "2015-02-01",
+        "seen": "2026-12-27",
+        "option": "80 ohm",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Genel olarak beğeniyor, ama çok çalgılı bölümlerde hışırtı duyuyor; kulaklık mı bozuk, amplifikatör mü gerekiyor, emin değil.",
+          "en": "Likes it otherwise, but hears a hiss when many instruments play; unsure whether the pair is faulty or needs an amplifier."
         }
       }
     ],
@@ -283,6 +322,28 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 159,
+        "taxIncluded": true,
+        "seller": "beyerdynamic",
+        "url": "https://www.beyerdynamic.de/p/dt-770-pro-80-ohm",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 199.99,
+        "taxIncluded": null,
+        "seller": "beyerdynamic",
+        "url": "https://north-america.beyerdynamic.com/p/dt-770-pro-80-ohm",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -313,7 +374,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -343,7 +405,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -373,7 +436,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -416,7 +480,8 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -446,7 +511,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -476,7 +542,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -506,7 +573,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -536,7 +604,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -566,7 +635,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Audio-Technica",
@@ -596,7 +666,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "JBL",
@@ -626,7 +697,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sony",
@@ -656,7 +728,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Apple",
@@ -686,7 +759,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "AKG",
@@ -716,7 +790,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "AKG",
@@ -746,7 +821,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "AKG",
@@ -776,7 +852,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Shure",
@@ -806,7 +883,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Shure",
@@ -836,7 +914,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Audio-Technica",
@@ -866,7 +945,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -896,7 +976,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1080,6 +1161,32 @@
           "en": "Hears the slight lift in the mids and enjoys it.",
           "tr": "Ortalardaki hafif yükselmeyi duyuyor ve seviyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/104473-fanklub-sennheisera/?do=findComment&comment=1985769",
+        "posted": "2023-03-11",
+        "seen": "2026-12-27",
+        "option": "300 ohm",
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Vokalleri net ve enerjik, HD 650'deki kadar dolgun değil; kadın seslerinde gövde bazen eksik kalıyor.",
+          "en": "Clear, energetic vocals, less lush than on the HD 650; women's voices occasionally lack body."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/104473-fanklub-sennheisera/?do=findComment&comment=2032136",
+        "posted": "2024-01-27",
+        "seen": "2026-12-27",
+        "option": "300 ohm",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Bandı esnettikten sonra bile başını sıkıyor.",
+          "en": "Still squeezes the head even after the headband was stretched."
+        }
       }
     ],
     "videos": [
@@ -1116,6 +1223,28 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 599.99,
+        "taxIncluded": true,
+        "seller": "Sennheiser",
+        "url": "https://eu.sennheiser-hearing.com/en-de/products/hd-660s2",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 679.95,
+        "taxIncluded": null,
+        "seller": "Sennheiser",
+        "url": "https://us.sennheiser-hearing.com/products/hd-660s2",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -1124,7 +1253,7 @@
     "option": "300 ohm",
     "variant": null,
     "description": {
-      "en": "Character: An open, wired headphone with a detachable cable. It stands out for a very wide stage and for keeping sounds apart. Its weak points are thin bass and a treble that tires some listeners. Sound: Bass is light, the upper mids sit back and the treble has a sharp peak. Equalising tidies up the sound. Comfort: It is found comfortable in long sessions. Suits: Fits a quiet room and listeners who equalise. Not for those who want strong bass, nor for travel. With an equaliser it may need an amplifier. Measured: Figures given in reviews: impedance 300 ohms, sensitivity 102 dB at 1 V, 330 g without cable. Independent measurement: resonance at 5.4 kHz.",
+      "en": "Character: An open, wired headphone with a detachable cable. It stands out for a very wide stage and for keeping sounds apart. Its weak points are thin bass and a treble that tires some listeners. Sound: Bass is light, the upper mids sit back and the treble has a sharp peak. Equalising tidies up the sound. Comfort: It is found comfortable in long sessions. Suits: Fits a quiet room and listeners who equalise. Not for those who want strong bass, nor for travel. With an equalizer it may need an amplifier. Measured: Figures given in reviews: impedance 300 ohms, sensitivity 102 dB at 1 V, 330 g without cable. Independent measurement: resonance at 5.4 kHz.",
       "tr": "Karakter: Açık, kablolu bir kulaklık; kablosu çıkarılabiliyor. Çok geniş sahnesi ve sesleri birbirinden ayırmasıyla öne çıkıyor. Zayıf yanları ince bası ve kimi dinleyiciyi yoran tizi. Ses: Bas ince, üst orta geride, tizde keskin bir tepe var. Ekolayzır sesi toparlıyor. Konfor: Uzun dinlemede rahat bulunuyor. Kime uyar: Sessiz odada dinleyene ve ekolayzır kullanana uygun. Güçlü bas isteyene ve yolculuğa uymuyor. Ekolayzırla kullanırken amplifikatör gerekebiliyor. Ölçülen: İncelemelerde verilen değerler: 300 ohm empedans, 1 V'ta 102 dB duyarlılık, kablo hariç 330 g. Bağımsız ölçüm: 5,4 kHz'de rezonans.",
       "measured": [
         {
@@ -1255,7 +1384,7 @@
         "setting": "unspecified",
         "position": "negative",
         "summary": {
-          "en": "Comfortable and clear, but too bright even with equalisation. Returned it.",
+          "en": "Comfortable and clear, but too bright even with equalization. Returned it.",
           "tr": "Rahat ve net, ama ekolayzırla bile fazla parlak. İade etti."
         }
       },
@@ -1349,6 +1478,32 @@
           "en": "A loaned unit felt mostly solid, but the thin metal rings of the cups flex.",
           "tr": "Ödünç ürün genelde sağlam, ama kapakların ince metal halkaları esniyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/149104-hd800s-ciemna-strona-mocy/?do=findComment&comment=1488841",
+        "posted": "2017-11-05",
+        "seen": "2026-12-27",
+        "option": "300 ohm",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Birkaç haftanın ardından: önceden iki kez aldığı HD 800'den daha sıcak, dolgun ve sürükleyici; karşılığında sahnesi küçülmüş.",
+          "en": "After a few weeks: warmer, fuller and more engaging than the HD 800 owned twice before, at the cost of some stage."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/143265-recenzja-sennheiser-hd800s/?do=findComment&comment=1398759",
+        "posted": "2016-11-27",
+        "seen": "2026-12-27",
+        "option": "300 ohm",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Doğrudan karşılaştırmada sahnesi önceki HD 800 modelinden dar.",
+          "en": "In a direct comparison the stage is narrower than on the HD 800."
+        }
       }
     ],
     "videos": [
@@ -1418,6 +1573,28 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 1799,
+        "taxIncluded": true,
+        "seller": "Sennheiser",
+        "url": "https://eu.sennheiser-hearing.com/en-de/products/hd-800-s",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 1999.95,
+        "taxIncluded": null,
+        "seller": "Sennheiser",
+        "url": "https://us.sennheiser-hearing.com/products/hd-800-s",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -1448,7 +1625,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1478,7 +1656,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1508,7 +1687,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1538,7 +1718,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1568,7 +1749,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Sennheiser",
@@ -1598,7 +1780,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Audio-Technica",
@@ -1628,7 +1811,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "beyerdynamic",
@@ -1658,7 +1842,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Austrian Audio",
@@ -1688,7 +1873,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Austrian Audio",
@@ -1718,7 +1904,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Austrian Audio",
@@ -1748,7 +1935,8 @@
           "rights": null
         }
       }
-    ]
+    ],
+    "prices": []
   },
   {
     "brand": "Audio-Technica",
@@ -1930,7 +2118,7 @@
         "setting": "long-term",
         "position": "negative",
         "summary": {
-          "en": "After praising it in March, the listener had sold it by June: an equaliser did not help and the overall sound did not suit them.",
+          "en": "After praising it in March, the listener had sold it by June: an equalizer did not help and the overall sound did not suit them.",
           "tr": "Mart ayında övdüğü kulaklığı haziranda satmış olduğunu yazdı: ekolayzırla düzeltemedi, genel sesi ona uymadı."
         }
       }
@@ -1969,6 +2157,18 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": "JPY",
+        "amount": 242000,
+        "taxIncluded": true,
+        "seller": "Audio-Technica",
+        "url": "https://www.audio-technica.co.jp/product/ATH-AWKT",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -1977,7 +2177,7 @@
     "option": "standard",
     "variant": null,
     "description": {
-      "en": "Character: A closed, wired headphone with an aluminium-magnesium dome driver. It stands out for being easy to drive and for a balanced tone. Its weak points are isolation and, for some listeners, pressure on top of the head. Sound: Measured, bass and mids are balanced, with a slight peak in the upper mids. Comfort: Found comfortable, though it can press on top of the head. Its sound can change with the fit. It does not block outside sound well. Suits: Needs no amplifier; fits listening at home and at a desk. Not for those who want noise cancelling, sport use or wireless. Measured: Maker data: impedance 26 ohms, 306 g. Independent measurement: a slight peak at 3.5 kHz.",
+      "en": "Character: A closed, wired headphone with an aluminum-magnesium dome driver. It stands out for being easy to drive and for a balanced tone. Its weak points are isolation and, for some listeners, pressure on top of the head. Sound: Measured, bass and mids are balanced, with a slight peak in the upper mids. Comfort: Found comfortable, though it can press on top of the head. Its sound can change with the fit. It does not block outside sound well. Suits: Needs no amplifier; fits listening at home and at a desk. Not for those who want noise cancelling, sport use or wireless. Measured: Maker data: impedance 26 ohms, 306 g. Independent measurement: a slight peak at 3.5 kHz.",
       "tr": "Karakter: Kapalı, kablolu, alüminyum-magnezyum kubbe sürücülü bir kulaklık. Kolay sürülmesi ve dengeli tonuyla öne çıkıyor. Zayıf yanları yalıtımı ve kimi dinleyicide baş üstüne yaptığı baskı. Ses: Ölçümde bas ve orta sesler dengeli, üst ortada hafif bir tepe var. Konfor: Rahat bulunuyor, ama baş üstüne baskı yapabiliyor. Oturuşa göre sesi değişebiliyor. Dış sesi iyi kesmiyor. Kime uyar: Amplifikatör istemiyor; evde ve masada dinlemeye uygun. Gürültü engelleme, spor ya da kablosuz kullanım arayana uymuyor. Ölçülen: Üretici verisi: 26 ohm empedans, 306 g. Bağımsız ölçüm: 3,5 kHz'de hafif tepe.",
       "measured": [
         {
@@ -2109,6 +2309,32 @@
           "en": "Hears a peak in the upper mids or treble that can turn harsh. Said of three models of the maker together.",
           "tr": "Üst orta ya da tizde sertleşebilen bir tepe duyuyor. Üreticinin üç modeli için birlikte söylüyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/224127-focal-azurys-suchawki-zamkniete/?do=findComment&comment=2046363",
+        "posted": "2024-05-16",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Evde ilk dinlemede sürükleyici ve net buluyor; mağazada duyduğu Bathys'ten iyi diyor, ama kıyasına güvenmiyor.",
+          "en": "First listen at home: engaging and clear, seemingly better than the Bathys heard once in a shop, though the writer distrusts that comparison."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/224127-focal-azurys-suchawki-zamkniete/?do=findComment&comment=2047805",
+        "posted": "2024-05-27",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Eski Focal modellerindeki yakın vokalleri bulamıyor; iade ediyor.",
+          "en": "Misses the close vocals of older Focal models and is returning the pair."
+        }
       }
     ],
     "videos": [
@@ -2177,6 +2403,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": "EUR",
+        "amount": 549,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/azurys",
+        "seen": "2026-12-27",
+        "status": null
       }
     ]
   },
@@ -2393,6 +2631,32 @@
           "en": "Hears a peak in the upper mids or treble that can turn harsh. Said of three models of the maker together.",
           "tr": "Üst orta ya da tizde sertleşebilen bir tepe duyuyor. Üreticinin üç modeli için birlikte söylüyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/216352-focal-bathys-suchawki-bluetooth-z-anc/?do=findComment&comment=1979973",
+        "posted": "2023-02-26",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Başkasının yazdığı ses düzeyi sıçramasını kendisi de yakalamış.",
+          "en": "Confirms sudden volume jumps that another owner had reported."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/1709619/",
+        "posted": "2023-09-08",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "isolation",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Gürültü engellemeyi güncel rakiplerin yıllarca gerisinde buluyor; daha güçlü yalıtımı yeğliyor.",
+          "en": "Finds the noise cancelling years behind current rivals and prefers stronger isolation."
+        }
       }
     ],
     "videos": [
@@ -2428,6 +2692,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": "EUR",
+        "amount": 799,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/bathys",
+        "seen": "2026-12-27",
+        "status": null
       }
     ]
   },
@@ -2571,6 +2847,58 @@
           "en": "A rattle appeared in one cup after a year, and in the replacement too.",
           "tr": "Bir yıl sonra bir kapakta tıkırtı çıktı, yerine gelen üründe de oldu."
         }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/727939/",
+        "posted": "2021-03-30",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Satın alıp iade etti: ekolayzer tınıyı biraz iyileştirdi, ama çok zayıf sahneyi ve yerleşimi düzeltemedi.",
+          "en": "Bought and returned it: EQ helped the tone, but not the very poor stage and imaging."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/103658",
+        "posted": "2021-02-10",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Kusursuz değil, hafif renkli ama çok eğlenceli; bası sert vuruyor, kapalı bir kulaklığa göre sahnesi geniş.",
+          "en": "Not perfect and slightly colored, but great fun; the bass hits physically and the stage is wide for a closed design."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/107842",
+        "posted": "2021-02-28",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Birkaç gündür kullanıyor; sesi bu fiyattan beklediğinden iyi, müzikte ve gece oyunlarında ilk tercihi olmuş.",
+          "en": "After a few days it is the first choice for music and night gaming, sounding better than expected at this price."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/164071",
+        "posted": "2022-04-05",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "stock-pads",
+        "position": "positive",
+        "summary": {
+          "tr": "Delikli yedek yastıklar daha rahattı ve sahneyi genişletti, ama netliği ve rengi azalttı; stok yastığa döndü.",
+          "en": "Perforated aftermarket pads were more comfortable and widened the image, but cost precision and color, so the stock pads went back on."
+        }
       }
     ],
     "videos": [
@@ -2606,6 +2934,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": null,
+        "amount": null,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/celestee",
+        "seen": "2026-12-27",
+        "status": "discontinued"
       }
     ]
   },
@@ -2706,6 +3046,32 @@
           "en": "Light with long battery life, but sound lags clearly in videos and games.",
           "tr": "Hafif ve pili uzun; ama video ve oyunda ses belirgin gecikiyor."
         }
+      },
+      {
+        "url": "https://www.ozbargain.com.au/node/963371#comment-17660528",
+        "posted": "2026-06-13",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Bought for the features; reports poor microphone quality, audio lag and dropped connections.",
+          "tr": "Özellikleri için almış; mikrofon kalitesi kötü, ses gecikmeli, bağlantı kopuyor."
+        }
+      },
+      {
+        "url": "https://www.ozbargain.com.au/node/884126#comment-16062546",
+        "posted": "2024-12-13",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "isolation",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Owns it beside the XM3 and an Anker: noise cancelling is weakest on this one.",
+          "tr": "XM3 ve bir rakiple birlikte kullanıyor: gürültü engellemesi en zayıf olan bu."
+        }
       }
     ],
     "videos": [
@@ -2741,6 +3107,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": null,
+        "amount": null,
+        "taxIncluded": null,
+        "seller": "Sony",
+        "url": "https://www.sony.jp/headphone/products/WH-CH720N/",
+        "seen": "2026-12-27",
+        "status": "unpublished"
       }
     ]
   },
@@ -2848,6 +3226,45 @@
           "en": "A new buyer praises the build of the cables and the sound.",
           "tr": "Yeni bir alıcı kabloların işçiliğini ve sesi övüyor."
         }
+      },
+      {
+        "url": "https://forum.headphones.com/p/214839",
+        "posted": "2026-01-22",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "One week in, enjoys it a lot and rates it highly for the money; a gentler source takes off some edge.",
+          "tr": "Bir haftadır kullanıyor, çok seviyor ve parasına değdiğini düşünüyor; yumuşak bir kaynak sertliğini biraz alıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/213162",
+        "posted": "2025-10-30",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "After only a short time with it, finds the Sennheiser HDB 630 clearly better in sound.",
+          "tr": "Kısa süre dinlemiş; Sennheiser HDB 630'un sesini belirgin biçimde daha iyi buluyor."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/234415-meze-99-classic-v2/?do=findComment&comment=2111176",
+        "posted": "2025-10-30",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Heard briefly at a show: much like an earlier pair at home, reverberation included; plans another listen.",
+          "tr": "Fuarda kısa süre dinledi: yankısıyla birlikte evdeki eski sürümüne benzetti; yeniden dinlemek istiyor."
+        }
       }
     ],
     "videos": [
@@ -2884,6 +3301,38 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "TR",
+        "currency": "EUR",
+        "amount": 349,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/99-classics-v2-gold?country=TR",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 349,
+        "taxIncluded": true,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/99-classics-v2-gold",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 349,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.com/products/99-classics-v2-gold",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -2892,7 +3341,7 @@
     "option": "Tungsten",
     "variant": null,
     "description": {
-      "en": "Character: An open, wired planar magnetic headphone; this entry is the Tungsten finish. It stands out for comfort and a warm tone. Its weak point is warm, full bass that can veil detail. Sound: Bass is warm and full, and changes with the pads fitted. With the leather-faced pads the treble is smooth, not harsh. Vocals can sit a little back and sound hazy. Comfort: The clamp is light and it stays comfortable for hours. Suits: Fits those after a warm tone that does not tire. It is easy to drive. Measured: Maker data: impedance 32 ohms, sensitivity 101 dB/mW, 433 g. Independent measurement (aluminium Elite): impedance about 34 ohms, sensitivity below the maker's figure.",
+      "en": "Character: An open, wired planar magnetic headphone; this entry is the Tungsten finish. It stands out for comfort and a warm tone. Its weak point is warm, full bass that can veil detail. Sound: Bass is warm and full, and changes with the pads fitted. With the leather-faced pads the treble is smooth, not harsh. Vocals can sit a little back and sound hazy. Comfort: The clamp is light and it stays comfortable for hours. Suits: Fits those after a warm tone that does not tire. It is easy to drive. Measured: Maker data: impedance 32 ohms, sensitivity 101 dB/mW, 433 g. Independent measurement (aluminum Elite): impedance about 34 ohms, sensitivity below the maker's figure.",
       "tr": "Karakter: Açık, kablolu, düzlemsel manyetik bir kulaklık; bu kayıt Tungsten renkli sürümü. Konforu ve sıcak tonuyla öne çıkıyor. Zayıf yanı ayrıntıyı perdeleyebilen sıcak, dolgun bası. Ses: Bas sıcak ve dolgun; takılan yastığa göre değişiyor. Tiz deri içeren yastıkla yumuşak, sert değil. Vokaller biraz geride, puslu kalabiliyor. Konfor: Baskısı hafif, saatlerce rahat. Kime uyar: Sıcak, yormayan ton arayana uygun. Kolay sürülüyor. Ölçülen: Üretici verisi: 32 ohm empedans, 101 dB/mW duyarlılık, 433 g. Bağımsız ölçüm (alüminyum Elite): yaklaşık 34 ohm empedans, duyarlılık üretici değerinin altında.",
       "measured": [
         {
@@ -2969,12 +3418,12 @@
         "url": "https://forum.headphones.com/p/143912",
         "posted": "2021-09-18",
         "seen": "2026-12-25",
-        "option": "aluminium",
+        "option": "aluminum",
         "topic": "treble",
         "setting": "unspecified",
         "position": "positive",
         "summary": {
-          "en": "Aluminium version: a buyer hears open, revealing highs without glare.",
+          "en": "Aluminum version: a buyer hears open, revealing highs without glare.",
           "tr": "Alüminyum sürüm: bir alıcı tizleri açık ve ayrıntılı, parlamasız duyuyor."
         }
       },
@@ -2982,12 +3431,12 @@
         "url": "https://forum.headphones.com/p/189383",
         "posted": "2023-07-31",
         "seen": "2026-12-25",
-        "option": "aluminium",
+        "option": "aluminum",
         "topic": "bass",
         "setting": "stock-pads",
         "position": "negative",
         "summary": {
-          "en": "Aluminium version: with the leather pads the upper bass blooms and clouds the mids.",
+          "en": "Aluminum version: with the leather pads the upper bass blooms and clouds the mids.",
           "tr": "Alüminyum sürüm: deri yastıklarla üst bas kabarıyor ve ortaları bulandırıyor."
         }
       },
@@ -2995,12 +3444,12 @@
         "url": "https://forum.headphones.com/p/141859",
         "posted": "2021-09-02",
         "seen": "2026-12-25",
-        "option": "aluminium",
+        "option": "aluminum",
         "topic": "bass",
         "setting": "stock-pads",
         "position": "negative",
         "summary": {
-          "en": "Aluminium version: on a short loan with the Alcantara pads the bass lacked punch.",
+          "en": "Aluminum version: on a short loan with the Alcantara pads the bass lacked punch.",
           "tr": "Alüminyum sürüm: kısa bir ödünç dinlemede, Alcantara yastıklarla bas vuruşsuz kaldı."
         }
       },
@@ -3008,13 +3457,91 @@
         "url": "https://forum.headphones.com/p/152727",
         "posted": "2021-11-27",
         "seen": "2026-12-25",
-        "option": "aluminium",
+        "option": "aluminum",
         "topic": "soundstage",
         "setting": "unspecified",
         "position": "mixed",
         "summary": {
-          "en": "Aluminium version: hears a stage that is neither wide nor small.",
+          "en": "Aluminum version: hears a stage that is neither wide nor small.",
           "tr": "Alüminyum sürüm: sahneyi ne geniş ne dar duyuyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/157638",
+        "posted": "2022-01-15",
+        "seen": "2026-12-27",
+        "option": "aluminum",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Aluminum version: after a few days finds it extremely comfortable and evenly balanced, with precise rather than booming bass.",
+          "tr": "Alüminyum sürüm: birkaç gün dinledi, çok rahat ve dengeli buldu; bası gürlemiyor, net."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/165532",
+        "posted": "2022-05-01",
+        "seen": "2026-12-27",
+        "option": "aluminum",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Aluminum version: livelier and more open than the Empyrean, but on some recordings its warmth hides detail.",
+          "tr": "Alüminyum sürüm: Empyrean'dan daha canlı ve ferah, ama bazı kayıtlarda sıcaklığı ayrıntıyı örtüyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/189063",
+        "posted": "2023-07-23",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "comfort",
+        "setting": "replacement-pads",
+        "position": "positive",
+        "summary": {
+          "en": "An owner with large ears finds that the angled Alcantara pads make an already very comfortable headphone even better.",
+          "tr": "Büyük kulaklı bir sahibi, açılı Alcantara yastıkların zaten çok rahat olan kulaklığı daha da iyileştirdiğini söylüyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/189368",
+        "posted": "2023-07-31",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "An owner rates the sound very highly and would never sell it, though another pair has more atmosphere for blues.",
+          "tr": "Sahibi sesini çok beğeniyor ve satmayı hiç düşünmüyor; blues için ise öteki kulaklığını daha atmosferik buluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/202942",
+        "posted": "2024-11-09",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Heard at a noisy show: the highs were sharper than this listener could enjoy.",
+          "tr": "Gürültülü bir fuarda dinledi: tizler bu dinleyici için fazla sertti."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/115854-fanklub-wielbicieli-suchawek-planarnych/?do=findComment&comment=1883260",
+        "posted": "2022-05-28",
+        "seen": "2026-12-27",
+        "option": "aluminum",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Aluminum version: superb build on a shop trial, but sub-bass punch was often missing and EQ never got it right.",
+          "tr": "Alüminyum sürüm: mağazada denedi, işçiliği harika; ama alt bas vuruşu çoğu kez eksik, ekolayzerle de tutturamadı."
         }
       }
     ],
@@ -3084,6 +3611,38 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "TR",
+        "currency": "EUR",
+        "amount": 4000,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/elite-tungsten?country=TR",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 4000,
+        "taxIncluded": true,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/elite-tungsten",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 4000,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.com/products/elite-tungsten",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -3178,6 +3737,58 @@
           "en": "After a week one pair began to ring on certain high vocal notes.",
           "tr": "Bir hafta sonra bir çift bazı tiz vokal notalarında çınlamaya başladı."
         }
+      },
+      {
+        "url": "https://forum.headphones.com/p/28547",
+        "posted": "2019-08-25",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Heard at a meet: the bass is so overblown that it spoils everything else.",
+          "tr": "Bir buluşmada dinledi: bası, geri kalan her şeyi bozacak kadar şişkin buldu."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/157283-test-fiio-fa7/?do=findComment&comment=1561783",
+        "posted": "2019-01-18",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "A short comparison: very comfortable and shallow in the ear, though the bass seemed overdone.",
+          "tr": "Kısa bir karşılaştırmada çok rahat buldu; kulağa pek derin girmiyor, ama bası fazla geldi."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/157283-test-fiio-fa7/?do=findComment&comment=1570216",
+        "posted": "2019-03-02",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "fit",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Likes the sound, but no tip keeps one side sealed when the head or jaw moves.",
+          "tr": "Sesini beğeniyor; ama başını ya da çenesini oynatınca denediği uçların hiçbiri bir kulağında sızdırmazlığı korumuyor."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/159063-ktre-z-nich-i-dlaczego-fh5-od-fiio-vs-te-fiiowe-fa7/?do=findComment&comment=1574067",
+        "posted": "2019-03-24",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Would choose the FH5: this one may be more even, but it sounds characterless beside it.",
+          "tr": "FH5'i tercih ediyor: bu belki daha dengeli, ama onun yanında karaktersiz kalıyor."
+        }
       }
     ],
     "videos": [
@@ -3213,6 +3824,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "CN",
+        "currency": null,
+        "amount": null,
+        "taxIncluded": null,
+        "seller": "FiiO",
+        "url": "https://www.fiio.com/fa7",
+        "seen": "2026-12-27",
+        "status": "unpublished"
       }
     ]
   },
@@ -3317,6 +3940,19 @@
           "en": "Heard distortion at moderate volume on one unit, which may have been faulty.",
           "tr": "Bir üründe orta ses düzeyinde bozulma duydu; ürün kusurlu olabilir."
         }
+      },
+      {
+        "url": "https://forum.headphones.com/p/212333",
+        "posted": "2025-09-15",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "An owner likes the detail, stage and dynamics, but wants EQ to tame cloudy low mids and piercing highs.",
+          "tr": "Sahibi ayrıntısını, sahnesini ve dinamiğini beğeniyor; bulanık alt ortaları ve sert tizleri ekolayzerle düzeltmek istiyor."
+        }
       }
     ],
     "videos": [
@@ -3352,6 +3988,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "CN",
+        "currency": null,
+        "amount": null,
+        "taxIncluded": null,
+        "seller": "FiiO",
+        "url": "https://www.fiio.com/ft13",
+        "seen": "2026-12-27",
+        "status": "unpublished"
       }
     ]
   },
@@ -3467,6 +4115,32 @@
           "en": "Praises the treble and the upper range.",
           "tr": "Tizi ve üst bölgeyi övüyor."
         }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/960104/",
+        "posted": "2021-11-02",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "İkisinin de sahibi; rahatlıkta HD 560S ile arasında pek fark görmüyor.",
+          "en": "An owner of both finds it and the HD 560S about equal in comfort."
+        }
+      },
+      {
+        "url": "https://www.computerbase.de/forum/posts/25762033/",
+        "posted": "2021-06-21",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Rahatlıkta ve rekabetçi oyunda onu Fidelio'ya tercih ediyor; müzikte ise Fidelio'yu daha iyi buluyor.",
+          "en": "Prefers it to a Fidelio for comfort and competitive gaming, but the Fidelio for music."
+        }
       }
     ],
     "videos": [
@@ -3502,6 +4176,28 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 219.9,
+        "taxIncluded": true,
+        "seller": "Sennheiser",
+        "url": "https://eu.sennheiser-hearing.com/en-de/products/hd-599",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 239.95,
+        "taxIncluded": null,
+        "seller": "Sennheiser",
+        "url": "https://us.sennheiser-hearing.com/products/hd-599",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -3691,6 +4387,45 @@
           "en": "Tight, fast bass that is slightly lean.",
           "tr": "Sıkı ve hızlı bir bas, biraz zayıf."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666213",
+        "posted": "2020-04-18",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "HD 800'ü andırmadığını, tizin kulağını rahatsız etmediğini söylüyor.",
+          "en": "Found little of the HD 800 in it; the highs stayed easy on the ear."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666257",
+        "posted": "2020-04-18",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Kapalı bir planar rakibine göre bası çok, ama dokusu ve ayrıntısı zayıf; klavsen ise bunda daha gerçekçi.",
+          "en": "Against a closed planar rival: more bass, but poorer in texture and detail; harpsichord sounds truer to life here."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/181020-sennheiser-hd820/?do=findComment&comment=1666279",
+        "posted": "2020-04-18",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Güçlü bir cihazla dolgun orta, derin bas ve ayrıntı duyuyor, HD 800 S'in çok üstünde; başka bir amplifikatörde çok daha kötüymüş.",
+          "en": "On strong gear hears weighty mids, deep bass, space and detail, far above the HD 800 S; on another amplifier it sounded much worse."
+        }
       }
     ],
     "videos": [
@@ -3726,6 +4461,28 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 1999,
+        "taxIncluded": true,
+        "seller": "Sennheiser",
+        "url": "https://eu.sennheiser-hearing.com/en-de/products/hd-820",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 2199.95,
+        "taxIncluded": null,
+        "seller": "Sennheiser",
+        "url": "https://us.sennheiser-hearing.com/products/hd-820",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -3963,6 +4720,18 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "AT",
+        "currency": "EUR",
+        "amount": 89,
+        "taxIncluded": true,
+        "seller": "HIFIMAN",
+        "url": "https://eu.hifiman.com/products/he-r9",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -4079,6 +4848,45 @@
           "en": "One unit was exchanged under warranty after a driver failure.",
           "tr": "Bir ürün sürücü arızasından sonra garanti kapsamında değiştirildi."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1876719",
+        "posted": "2022-04-25",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Kulak kepçesinin içine tamamen sığdığını, ergonomi açısından kullandığı en iyi kulak içi olduğunu söylüyor.",
+          "en": "Says it sits fully inside the outer ear and is the most ergonomic in-ear used so far."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1878735",
+        "posted": "2022-05-06",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Başta emin değildi; uzun bir akşam dinleyince ayrıntı düzeyi ve sesin büyüklüğü onu etkiledi.",
+          "en": "Unsure at first, but one long evening later won over by the detail and the grand scale of the sound."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/203451-test-sennheiser-ie-900/?do=findComment&comment=1912289",
+        "posted": "2022-09-22",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Mağazada dinledi ve üst düzey taşınabilir çalarlarla çok beğendi.",
+          "en": "Heard it in a shop and liked it very much with high-end portable players."
+        }
       }
     ],
     "videos": [
@@ -4114,6 +4922,28 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 1499,
+        "taxIncluded": true,
+        "seller": "Sennheiser",
+        "url": "https://eu.sennheiser-hearing.com/en-de/products/ie-900",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 1699.95,
+        "taxIncluded": null,
+        "seller": "Sennheiser",
+        "url": "https://us.sennheiser-hearing.com/products/ie-900",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -4226,6 +5056,71 @@
           "en": "A used unit had a cracked cup, and the maker replaced the drivers under warranty.",
           "tr": "İkinci el bir üründe kapak çatlaktı; üretici sürücüleri garanti kapsamında değiştirdi."
         }
+      },
+      {
+        "url": "https://forum.headphones.com/p/178347",
+        "posted": "2022-11-28",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Yeni sahibi bir amplifikatörde bası dolu, tizi isabetli buluyor; başka bir amplifikatörde çok daha az beğeniyor.",
+          "en": "A new owner hears weighty bass and believable treble on one amplifier, and likes it far less on another."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/127312",
+        "posted": "2021-06-01",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "LCD-2 ile birlikte kullanmış: yerleşimi çok iyi ama sahnesi geniş değil; basını daha güçlü hatırlıyor.",
+          "en": "Owned it beside the LCD-2: precise imaging but no wide stage, with stronger bass as far as remembered."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/234732-fanklub-audeze/?do=findComment&comment=2129589",
+        "posted": "2026-05-27",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "long-term",
+        "position": "positive",
+        "summary": {
+          "tr": "Kuru sesli planarlardan sonra ona döndü; doğru kaynakla sesini doğal, dolgun ve sürükleyici buluyor.",
+          "en": "Came back to it after drier planars; with the right source gear finds it natural, full-bodied and absorbing."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/234732-fanklub-audeze/?do=findComment&comment=2113677",
+        "posted": "2025-11-24",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Bası ve üç boyutlu sahnesi çok iyi; yalnızca ayrıntılarda hafif bir bulanıklık duyuyor.",
+          "en": "Praises the bass and the three-dimensional stage, with a slight smearing of detail as the only fault."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/202965-audeze-lcd-3/?do=findComment&comment=1848698",
+        "posted": "2021-12-08",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Stok kabloyla sesini biraz boğuk buldu; gümüş kabloyla daha havadar olmuş, yerleşimi düzelmiş.",
+          "en": "Found it slightly stuffy with the stock cable; a silver cable gave more air and better imaging."
+        }
       }
     ],
     "videos": [
@@ -4261,6 +5156,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 1945,
+        "taxIncluded": false,
+        "seller": "Audeze",
+        "url": "https://www.audeze.com/products/lcd-3?country=US",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -4396,6 +5303,38 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "TR",
+        "currency": "EUR",
+        "amount": 2000,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/poet?country=TR",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 2000,
+        "taxIncluded": true,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/poet",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 2000,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.com/products/poet",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -4530,6 +5469,38 @@
           "rights": "https://www.youtube.com/t/terms"
         }
       }
+    ],
+    "prices": [
+      {
+        "country": "TR",
+        "currency": "EUR",
+        "amount": 499,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/105-silva?country=TR",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 499,
+        "taxIncluded": true,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/105-silva",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 499,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.com/products/105-silva",
+        "seen": "2026-12-27",
+        "status": "available"
+      }
     ]
   },
   {
@@ -4621,6 +5592,84 @@
           "en": "First impression: more detail and more precise bass than the XM4; finds the pads flatter.",
           "tr": "İlk izlenim: XM4'ten daha ayrıntılı, bası daha net; yastıkları daha yassı buluyor."
         }
+      },
+      {
+        "url": "https://www.computerbase.de/forum/posts/31394741/",
+        "posted": "2026-03-21",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "After trying them: did not sit comfortably. Fine for music, but bass in film explosions was a little boomy and unclear.",
+          "tr": "Denedi, başına rahat oturmadı. Müzikte sorun yok, ama film patlamalarında bas biraz boğuk ve uğultulu."
+        }
+      },
+      {
+        "url": "https://www.computerbase.de/forum/posts/31389281/",
+        "posted": "2026-03-19",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "On a PC, a Teams or Discord call drops the quality of all other sound; suspects the computer's older Bluetooth.",
+          "tr": "Bilgisayarda Teams ya da Discord görüşmesi öteki bütün sesleri bozuyor; nedenini bilgisayarın eski Bluetooth sürümünde arıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/215277",
+        "posted": "2026-02-17",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "In a store, could not keep them on because they pressed too hard on one ear.",
+          "tr": "Mağazada denedi, hemen çıkardı; bir kulağını fazla sıktı."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2094816",
+        "posted": "2025-05-26",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "isolation",
+        "setting": "office",
+        "position": "positive",
+        "summary": {
+          "en": "After two hours: passive and active isolation far ahead of the XM4 and XM5; comfortable despite the strong clamp.",
+          "tr": "İki saatlik kullanımın ardından: pasif ve aktif yalıtımı XM4 ve XM5'ten çok daha iyi; sıkı ama rahat."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2123562",
+        "posted": "2026-03-03",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Briefly compared it with two Bose models: warm, soft and dull, and it felt cheaply made.",
+          "tr": "Kısaca iki Bose modeliyle karşılaştırdı: sesi sıcak, yumuşak ve sıkıcı; elde ucuz bir his bırakıyor."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2125631",
+        "posted": "2026-04-04",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "glasses",
+        "position": "negative",
+        "summary": {
+          "en": "Store trial: clamps more than the XM3, shallow pads, and the seal is weak with glasses.",
+          "tr": "Mağaza denemesi: XM3'ten daha sıkı, yastıklar sığ, gözlükle tam oturmuyor."
+        }
       }
     ],
     "videos": [
@@ -4656,6 +5705,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": "JPY",
+        "amount": 59400,
+        "taxIncluded": true,
+        "seller": "Sony Store",
+        "url": "https://www.sony.jp/headphone/products/WH-1000XM6/",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -4800,7 +5861,7 @@
         "setting": "unspecified",
         "position": "mixed",
         "summary": {
-          "en": "At times a little harsh in the upper mids or lower treble. An equaliser removed it.",
+          "en": "At times a little harsh in the upper mids or lower treble. An equalizer removed it.",
           "tr": "Üst orta ya da alt tizde yer yer biraz sert. Ekolayzır bunu giderdi."
         }
       },
@@ -4839,7 +5900,7 @@
         "setting": "unspecified",
         "position": "negative",
         "summary": {
-          "en": "With an equaliser set to a target curve the bass has no punch.",
+          "en": "With an equalizer set to a target curve the bass has no punch.",
           "tr": "Hedef eğriye ayarlı ekolayzırla bas vuruşsuz."
         }
       },
@@ -4854,6 +5915,58 @@
         "summary": {
           "en": "The stock headband hurts the top of the head in long sessions.",
           "tr": "Kendi baş bandı uzun dinlemede başın üstünü ağrıtıyor."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228840-kwestia-korektora/?do=findComment&comment=2085945",
+        "posted": "2025-02-17",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "home",
+        "position": "mixed",
+        "summary": {
+          "tr": "Sesi kaynağa göre çok değişiyor: bir zincirde koyu ve yumuşak, ötekinde daha parlak, dengeli ve ayrıntılı.",
+          "en": "Changes a lot with the source: dark and soft on one chain; brighter, more even and detailed on another."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/67411",
+        "posted": "2020-06-30",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "vocals",
+        "setting": "home",
+        "position": "positive",
+        "summary": {
+          "tr": "Bir haftadır kullanıyor: vokaller dokulu ve çalgılardan net ayrılıyor; bas için DAC'ını değiştirmesi gerekmiş.",
+          "en": "One week in: voices are rich in texture and stay distinct from the instruments, though the bass needed a different DAC."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/161663",
+        "posted": "2022-03-01",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Sahnesi kapalı bir rakibinden küçük, yine de denediği en iyi iki kapalı kulaklıktan biri; büyük olasılıkla yeniden alacak.",
+          "en": "Smaller stage than a closed rival, yet one of the two best closed pairs tried; will probably buy it again."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/147164",
+        "posted": "2021-10-14",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Yeni almış, çoğunlukla death metal dinliyor: saatlerce yormuyor, ayrıntısı ve dengesi ona uyuyor.",
+          "en": "A recent buyer, mostly into death metal: tireless for hours, with detail and balance that suit."
         }
       }
     ],
@@ -4890,6 +6003,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": "EUR",
+        "amount": 3000,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/stellia",
+        "seen": "2026-12-27",
+        "status": null
       }
     ]
   },
@@ -5035,6 +6160,84 @@
           "en": "After weeks the presentation still feels like a dense wall.",
           "tr": "Haftalar sonra sunum hâlâ yoğun bir duvar gibi."
         }
+      },
+      {
+        "url": "https://forum.headphones.com/p/176249",
+        "posted": "2022-11-03",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Sakin çaldığına katılmıyor; canlı, doğrudan ve vurucu buluyor, dinlediği en iyi kulaklıklar arasında sayıyor.",
+          "en": "Disagrees that it sounds relaxed: lively, direct and hard-hitting, among the best this listener has heard."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/177638",
+        "posted": "2022-11-17",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Bir hafta sonu dinledi: etkileyici, bası ilk sürümden dolgun; ama ilk sürüm daha sıkı ve hızlı, tercihi de o.",
+          "en": "After a weekend listen: impressive, with fuller bass than the first version, which still sounds firmer and faster and stays the favorite."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=1930381",
+        "posted": "2022-11-09",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "İlk sürüme göre bası çok, tizi yumuşak: daha müzikal, uzun dinlemeye elverişli, ama teknik olarak biraz geride.",
+          "en": "More bass and tamer treble than the first version: more musical and easy to keep listening to, though technically weaker."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2054413",
+        "posted": "2024-07-13",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Mağazada ilk kez denedi: çok rahat, kulaklara bol yer bırakıyor; sesini ise beğenmedi.",
+          "en": "On a shop trial found it very comfortable, with plenty of room for the ears, but did not like the sound."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2054458",
+        "posted": "2024-07-14",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "tr": "Kısa ilk izlenimi, değişebilir diyor: sesi fazla sıcak, bası fazla, tizi gereğinden yumuşak buldu.",
+          "en": "Brief first impression that may still change: too warm for this listener, with more bass and less treble than wanted."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/130593-focal-fanklub/?do=findComment&comment=2050131",
+        "posted": "2024-06-11",
+        "seen": "2026-12-27",
+        "option": "2022",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "İlk sürümü de sevmişti; bunun sesini belirli bir taşınabilir çalarla olağanüstü buluyor.",
+          "en": "Liked the first version too, and finds the sound of this one outstanding with one particular portable player."
+        }
       }
     ],
     "videos": [
@@ -5070,6 +6273,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": "EUR",
+        "amount": 5000,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/utopia",
+        "seen": "2026-12-27",
+        "status": null
       }
     ]
   },
@@ -5170,6 +6385,71 @@
           "en": "Finds the noise cancelling excellent on long motorbike rides.",
           "tr": "Uzun motosiklet yolculuklarında gürültü engellemeyi çok iyi buluyor."
         }
+      },
+      {
+        "url": "https://www.ozbargain.com.au/node/939075#comment-17181243",
+        "posted": "2025-12-10",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "One day in with a refurbished pair, the sound seems flat beside first-generation AirPods Pro and Galaxy Buds FE.",
+          "tr": "Yenilenmiş çifti bir gündür kullanıyor; sesi ilk nesil AirPods Pro ve Galaxy Buds FE yanında düz kalıyor."
+        }
+      },
+      {
+        "url": "https://www.ozbargain.com.au/node/937505#comment-17179908",
+        "posted": "2025-12-10",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "office",
+        "position": "positive",
+        "summary": {
+          "en": "Does the job at work after EQ in the app; the WF-1000XM5 is clearer but not worth the extra money.",
+          "tr": "İş için, uygulamadaki ekolayzerle yeterli buluyor; WF-1000XM5 daha net ama fiyat farkına değmiyor."
+        }
+      },
+      {
+        "url": "https://www.ozbargain.com.au/node/939075#comment-17182550",
+        "posted": "2025-12-11",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "The left earbud of a refurbished pair keeps disconnecting, even after updating; returning it.",
+          "tr": "Yenilenmiş çiftin sol tekinin bağlantısı güncellemeye rağmen sürekli kopuyor; iade edecek."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2124640",
+        "posted": "2026-03-19",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Tested it: very comfortable, with slightly better noise cancelling and battery than the WF-C700N, but a step back in sound.",
+          "tr": "Denedi: çok rahat, gürültü engelleme ve pil WF-C700N'den biraz daha iyi; ama sesi daha kötü."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/160624-fanklub-suchawek-bezprzewodowych-wireless/?do=findComment&comment=2131659",
+        "posted": "2026-06-29",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "isolation",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Against machine noise it beats every pair tried so far, once fitted with modified tips; credits the passive isolation.",
+          "tr": "Makine gürültüsünde, uçlarını değiştirdikten sonra denediği bütün modelleri geçiyor; bunu iyi pasif yalıtıma bağlıyor."
+        }
       }
     ],
     "videos": [
@@ -5205,6 +6485,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": "JPY",
+        "amount": 17600,
+        "taxIncluded": true,
+        "seller": "Sony Store",
+        "url": "https://www.sony.jp/headphone/products/WF-C710N/",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -5328,6 +6620,71 @@
           "en": "The cable kinks easily and has the maker's own plug; a cable for a balanced output is sold separately.",
           "tr": "Kablosu kolay bükülüp dolaşıyor, fişi markaya özel; dengeli çıkış için kablo ayrıca satılıyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2077961",
+        "posted": "2024-12-08",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Belirgin biçimde V biçimli bir ses; tizi bazı parçalara çok yakışıyor, bazılarında yapay ve abartılı kalıyor.",
+          "en": "A strongly V-shaped sound; the treble suits some tracks very well and seems artificial and exaggerated on others."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2077983",
+        "posted": "2024-12-08",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Hafifliği sayesinde çok rahat buluyor; V biçimli, vurucu baslı sesi ekolayzere iyi yanıt veriyor.",
+          "en": "Finds it very comfortable thanks to its low weight; V-shaped, hard-hitting in the bass and responsive to EQ."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078000",
+        "posted": "2024-12-08",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Evinde denedi: canlı ve sürükleyici, orta bası güçlü, orta sesleri geride; sonunda başka bir model seçti.",
+          "en": "Tried it at home: engaging and energetic, with weighty mid-bass but recessed mids; chose another model in the end."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078005",
+        "posted": "2024-12-08",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Ödünç dinledi; hafif, rahat ve işçiliği iyi, ancak saldırgan sesi uzun dinlemede yorabilir.",
+          "en": "On loan: light, comfortable and well made, but the aggressive sound could tire over long sessions."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/228125-fostex-th610-czy-ath-wp900/?do=findComment&comment=2078069",
+        "posted": "2024-12-09",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "En sevdiği kapalı kulaklık; rahatlığını ve hafifliğini büyük artı sayıyor.",
+          "en": "A favorite closed headphone, valued for its comfort and low weight."
+        }
       }
     ],
     "videos": [
@@ -5363,6 +6720,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": "JPY",
+        "amount": 96800,
+        "taxIncluded": true,
+        "seller": "Audio-Technica",
+        "url": "https://www.audio-technica.co.jp/product/ATH-WP900",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -5563,6 +6932,45 @@
           "en": "Voices were too shouty until the amplifier was changed.",
           "tr": "Vokaller fazla bağırgandı, amplifikatörü değiştirince düzeldi."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122169",
+        "posted": "2026-02-17",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "durability",
+        "setting": "long-term",
+        "position": "positive",
+        "summary": {
+          "tr": "Yastıklarını değiştirmiş; işte her gün saatlerce takıyor, yaklaşık üçüncü yılında yıpranma görmüyor.",
+          "en": "Into roughly the third year of daily use at work, with other pads fitted, it shows no wear."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122202",
+        "posted": "2026-02-17",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "replacement-pads",
+        "position": "positive",
+        "summary": {
+          "tr": "Yumuşak sesi için seçmiş, vazgeçmiyor; Utopia tarzı yastıklar ve başka bir kablo kullanıyor.",
+          "en": "Chose it for its gentle tuning and is staying with it, using Utopia-style pads and another cable."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/237004-czy-wymienic-focal-clear-mg-na-hifiman-he1000-v2-stealth/?do=findComment&comment=2122247",
+        "posted": "2026-02-18",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "replacement-pads",
+        "position": "positive",
+        "summary": {
+          "tr": "Eski sahibi geri dönmeyi düşünüyor: sonraki kulaklıkların pek azı bu kadar keyif vermiş; sahnesi başta dar gelmiş.",
+          "en": "A former owner is tempted to go back: few later pairs were as much fun, though the stage felt narrow at first."
+        }
       }
     ],
     "videos": [
@@ -5598,6 +7006,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "FR",
+        "currency": "EUR",
+        "amount": 1500,
+        "taxIncluded": null,
+        "seller": "Focal",
+        "url": "https://www.focal.com/fr/produits/clear-mg",
+        "seen": "2026-12-27",
+        "status": null
       }
     ]
   },
@@ -5788,6 +7208,58 @@
           "en": "Wanted to keep the HD 600's natural vocals; finds these equal, with deeper bass.",
           "tr": "HD 600'ün doğal vokallerini korumak istiyordu; bunu ona denk, basını daha derin buluyor."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/236684-suchawki-otwarte-wokouszne/?do=findComment&comment=2120659",
+        "posted": "2026-01-30",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "tone",
+        "setting": "replacement-pads",
+        "position": "positive",
+        "summary": {
+          "tr": "Eski sahibi, hibrit yastıklarla çok sevmiş: çok rahat, bası iyi, tizi yumuşak ve açık.",
+          "en": "A former owner was won over with hybrid pads: very comfortable, with good bass and smooth, open highs."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/236684-suchawki-otwarte-wokouszne/?do=findComment&comment=2120680",
+        "posted": "2026-01-31",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "treble",
+        "setting": "stock-pads",
+        "position": "negative",
+        "summary": {
+          "tr": "Gürültülü ortamda, özgün yastıklarla dinlemiş: tizi yorucu bulmuş, ama kendi yorgunluğundan da olabilir diyor.",
+          "en": "Heard on stock pads in a loud place: the highs were tiring, though the listener's own fatigue may be to blame."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/212800-test-meze-audio-109-pro/?do=findComment&comment=1926611",
+        "posted": "2022-10-29",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Bir incelemeci, planar bir rakibinden geniş sahne duyuyor; bunu kısmen geride duran orta seslere bağlıyor.",
+          "en": "A reviewer hears a wider stage than on a planar rival, partly because the mids sit further back."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/212800-test-meze-audio-109-pro/?do=findComment&comment=1926642",
+        "posted": "2022-10-29",
+        "seen": "2026-12-27",
+        "option": null,
+        "topic": "tone",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Koyu ceviz sürüm, fuarda dinledi: lambalı amplifikatörle yumuşak ve keyifli; başka bir çalarda tizi bazı parçalarda rahatsız etti.",
+          "en": "Dark walnut edition, heard at a show: smooth and pleasant on a tube amp; on another player some tracks had irritating treble."
+        }
       }
     ],
     "videos": [
@@ -5823,6 +7295,38 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "TR",
+        "currency": "EUR",
+        "amount": 799,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/109-pro?country=TR",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "DE",
+        "currency": "EUR",
+        "amount": 799,
+        "taxIncluded": true,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.eu/products/109-pro",
+        "seen": "2026-12-27",
+        "status": "available"
+      },
+      {
+        "country": "US",
+        "currency": "USD",
+        "amount": 799,
+        "taxIncluded": false,
+        "seller": "Meze Audio",
+        "url": "https://mezeaudio.com/products/109-pro",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -5933,6 +7437,32 @@
           "en": "Heard it right after the older Susvara at a show and preferred the older one; the new treble is more emphasised.",
           "tr": "Bir fuarda eskisiyle arka arkaya dinledi ve eski Susvara'yı seçti; yenisinin tizi daha vurgulu."
         }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/238799-avs-2026/?do=findComment&comment=2139953",
+        "posted": "2026-10-25",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "tr": "Fuarda dinledi: eski Susvara'dan daha ferah ve berrak; ama eskisi biraz daha dolgun, seçecek olsa onu alırdı.",
+          "en": "At a show: airier and clearer than the older Susvara, which sounds fuller and would be preferred."
+        }
+      },
+      {
+        "url": "https://forum.mp3store.pl/topic/133806-fanklub-hifiman/?do=findComment&comment=2082021",
+        "posted": "2025-01-13",
+        "seen": "2026-12-27",
+        "option": "standard",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "tr": "Bir tanıtım standında ikisini karşılaştırdı: bası eski Susvara'dan daha sert ve çeşitli, ama miktarı biraz az.",
+          "en": "Compared both at a demo stand: bass hits harder and is more varied than on the older Susvara, though slightly less in amount."
+        }
       }
     ],
     "videos": [
@@ -5968,6 +7498,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "AT",
+        "currency": "EUR",
+        "amount": 8800,
+        "taxIncluded": true,
+        "seller": "HIFIMAN",
+        "url": "https://eu.hifiman.com/products/susvara-unveiled",
+        "seen": "2026-12-27",
+        "status": "available"
       }
     ]
   },
@@ -6032,6 +7574,18 @@
           "embeddable": true,
           "rights": "https://www.youtube.com/t/terms"
         }
+      }
+    ],
+    "prices": [
+      {
+        "country": "JP",
+        "currency": null,
+        "amount": null,
+        "taxIncluded": null,
+        "seller": "Sony",
+        "url": "https://www.sony.jp/headphone/products/WH-H810/",
+        "seen": "2026-12-27",
+        "status": "discontinued"
       }
     ]
   }

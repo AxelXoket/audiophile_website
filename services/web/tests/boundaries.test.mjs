@@ -123,6 +123,22 @@ test("product evidence cannot be borrowed from another model or language",async 
   for (const change of [{lang:"tr"},{variantId:"other"},{expiresAt:now},{url:"http://example.invalid"}])
     await assert.rejects(read(change),{status:502});
 });
+test("a list price names its country, money, day and page",async () => {
+  const price = { country:"DE", currency:"EUR", amount:199.9, taxIncluded:null, seller:"Demo",
+    url:"https://example.invalid/unit?ref=page", seen:"2026-12-19", status:"available" };
+  const read = async listPrice => (await api({...page,listPrice}).product(context,"model",signal)).data.listPrice;
+  assert.deepEqual(await read(price),price);
+  assert.equal((await read({...price,status:null,taxIncluded:true})).status,null);
+  const unpriced = {...price,amount:null,currency:null,status:"unpublished"};
+  for (const good of [unpriced,{...unpriced,status:"discontinued"},{...price,status:"discontinued"},{...price,country:"EU"}]) assert.deepEqual(await read(good),good);
+  assert.equal(await read(null),null);
+  assert.equal(await read(undefined),undefined);
+  for (const change of [{country:"Germany"},{country:undefined},{currency:"eur"},{amount:0},{amount:"199.9"},{taxIncluded:"yes"},
+    {seller:" "},{url:"http://example.invalid/unit"},{seen:"2026-13-19"},{seen:"19.12.2026"},{status:"sale"},{status:undefined},
+    {url:"https://name:word@example.invalid/unit"},{amount:null},{currency:null},{status:"unpublished"},{...unpriced,status:"available"},{...unpriced,status:null},
+    {...unpriced,currency:"EUR"},{...unpriced,taxIncluded:false}])
+    await assert.rejects(read({...price,...change}),{status:502},JSON.stringify(change));
+});
 test("original and enhanced images preserve source identity and aspect ratio",async () => {
   const url = "/media/products/model/";
   const original = {width:640,height:400,sha256:"b".repeat(64)};
