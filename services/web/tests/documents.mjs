@@ -38,9 +38,9 @@ async function headOf(path, { answer, hint, render = createRequestHandler(build,
   try {
     const response = await render(new Request(origin + path, { headers: { "X-Document-Nonce": "a".repeat(32), ...(hint ? { "X-Document-Language": hint } : {}) } }));
     const plain = text => text.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
-    const head = (await response.text()).split("</head>")[0];
+    const [head, body] = (await response.text()).split("</head>");
     const all = pattern => [...head.matchAll(pattern)].map(found => found.slice(1).map(plain).join(" "));
-    return { status: response.status, titled: all(/<title>([^<]*)<\/title>/g), said: all(/<meta name="description" content="([^"]*)"/g), shared: all(/<meta property="og:(title|description)" content="([^"]*)"/g),
+    return { status: response.status, body: body.replaceAll("<!-- -->", ""), titled: all(/<title>([^<]*)<\/title>/g), said: all(/<meta name="description" content="([^"]*)"/g), shared: all(/<meta property="og:(title|description)" content="([^"]*)"/g),
       own: all(/<link rel="canonical" href="([^"]*)"/g), both: all(/<link rel="alternate" hreflang="([^"]*)" href="([^"]*)"/gi),
       hidden: all(/<meta name="robots" content="([^"]*)"/g) };
   } finally {
@@ -68,6 +68,16 @@ for (const [path, lang, title, said, address, options] of [
   else assert.ok(head.said[0] && head.said[0] !== siteLead(false), head.said[0]);
   assert.deepEqual([head.titled, head.shared], [[title], ["title " + title, "description " + head.said[0]]]);
   assert.deepEqual([head.own, head.both, head.hidden], [[origin + address(lang)], ["tr " + origin + address("tr"), "en " + origin + address("en")], []]);
+});
+test("The document of a product and of the catalog carries the list price of the manufacturer", async () => {
+  const listPrice = { country: "DE", currency: "EUR", amount: 499, taxIncluded: true, seller: "Example", url: "https://maker.example/one", seen: "2026-12-20", status: "available" };
+  const answer = (last, reply) => last === "unit" ? reply({ ...awkward, listPrice }) : last === "products" ? reply([{ ...awkward, listPrice }]) : undefined;
+  for (const [lang, line, place] of [["tr", "Üretici fiyatı: <strong>€499</strong>", "Almanya, "], ["en", "Maker&#x27;s price: <strong>€499</strong>", "Germany, "]])
+    for (const path of ["/products/unit", "/catalog"]) {
+      const { status, body } = await headOf("/" + lang + path + words, { answer });
+      assert.equal(status, 200);
+      assert.deepEqual([body.split(line).length, body.replace(/<[^>]*>/g, "").split(place).length], [2, 2], lang + path);
+    }
 });
 test("The renderer reads the catalog beside it, and the page keeps its public address", async () => {
   const beside = "http://127.0.0.1:5080", asked = new Set();

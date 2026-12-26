@@ -191,6 +191,31 @@ export function Lowest({ item, tr }: { item: Listing; tr: boolean }) {
   </div>;
 }
 
+// A card has room for the short name of the United States, and a price in euros may stand for the whole euro area. An older browser still writes Turkey
+// where the server writes Türkiye. Every other country keeps its own name.
+const lands = [{ US:"US", EU:"Euro area", TR:"Türkiye" },{ US:"ABD", EU:"Avro bölgesi", TR:"Türkiye" }].map((own: Record<string,string>,tr) => {
+  const names = new Intl.DisplayNames(tr ? "tr" : "en",{ type:"region" });
+  return (code: string) => own[code] ?? names.of(code);
+});
+
+/** The price the maker lists on its own page, or the reason why there is none. It is no offer of a store, so it names a country and a day,
+    never a total, and nothing sorts by it or watches it. With the class of a page block it also names the seller, links the page and tells the tax. */
+export function ListPrice({ price, tr, block }: { price: Product["listPrice"]; tr: boolean; block?: string }) {
+  const none = tr ? "Doğrulanmış üretici fiyatı henüz yok." : "No verified maker's price yet.";
+  if (!price) return block ? <div className={block}>{none}</div> : <small className={s.listed}>{none}</small>;
+  const { amount, currency, country, status, seller, url, seen, taxIncluded } = price;
+  const ended = status === "discontinued", end = tr ? "Üretimden kalktı" : "Discontinued";
+  const known = amount != null && currency != null, day = <LocalTime value={seen + "T00:00:00Z"} tr={tr}/>;
+  const line = known ? <>{block && ended && end + " · "}{ended ? tr ? "Son liste fiyatı" : "Last list price" : tr ? "Üretici fiyatı" : "Maker's price"}: <strong>{money(amount,currency,tr)}</strong></> : ended ? end + "." : tr ? "Üretici fiyat yayımlamıyor." : "The maker publishes no price.";
+  const place = <>{lands[+tr](country)}<span className={s.seen}>, {day}</span></>;
+  // A reason stands alone on a card: a day beside it would read as the day production ended.
+  if (!block) return <small className={s.listed}><span>{line}</span>{known && <span>{place}</span>}</small>;
+  return <div className={block}>{line}
+    <div><a href={url} rel="noreferrer">{seller}</a> · {known ? place : <>{tr ? "Son kontrol: " : "Last checked: "}{day}</>}
+      {known && taxIncluded != null && " · " + (taxIncluded ? tr ? "Vergi dahil" : "Tax included" : tr ? "Vergi hariç" : "Tax not included")}</div>
+  </div>;
+}
+
 /** The member's collection, read once for a page. A card, the quick view and a product page save through it. */
 export function useLibrary() {
   const [panel, show] = useState<Panel>({ kind:"loading" });
@@ -477,7 +502,7 @@ export function QuickView({ id, query, href, children, versions, drafts }: Detai
     </div> : <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>}
     {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
-        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>
+        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/><ListPrice price={product.listPrice} tr={tr}/>
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
           {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
         <Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}

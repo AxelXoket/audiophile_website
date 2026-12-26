@@ -529,7 +529,7 @@ for (const lang of ["tr","en"]) {
     const line = await row.innerText();
     // The reader sees a clock time and an amount in the page's own writing, never the stored forms.
     assert.doesNotMatch(line,/2026-12-20T12|1234\.5 /);
-    assert.match(line,tr ? / · 1\.234,50 TRY \(/ : / · 1,234\.50 TRY \(/);
+    assert.match(line,tr ? / · ₺1\.234,50 \(/ : / · TRY\s1,234\.50 \(/);
     assert.doesNotMatch(line,/\bone\b/);
     // It says what happened. The bare name of the topic would say nothing.
     assert.match(line,tr ? / · Fiyat hedefine indi · / : / · The price reached your target · /);
@@ -578,7 +578,7 @@ for (const lang of ["tr","en"]) {
     const rows = page.locator("li").filter({has:button(w.remove)});
     await rows.nth(1).waitFor();
     const [price,stock] = await rows.allInnerTexts();
-    assert.match(price,tr ? / · Fiyat · Hedef 1\.234,50 TRY · / : / · Price · Target 1,234\.50 TRY · /);
+    assert.match(price,tr ? / · Fiyat · Hedef ₺1\.234,50 · / : / · Price · Target TRY\s1,234\.50 · /);
     assert.doesNotMatch(stock,/Hedef|Target/);
   },(request,url) => url.pathname === "/api/v1/watchlist" ? {headers,json:[
     {id:uuid(4),variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place,paused:false},

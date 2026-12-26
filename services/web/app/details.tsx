@@ -1,7 +1,7 @@
 import { LocalTime } from "./Reading";
 import { useEffect, useRef, useState } from "react";
 import { drawingOf } from "./illustrations";
-import { Compare, Gallery, LibraryAlert, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
+import { Compare, Gallery, LibraryAlert, ListPrice, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
 import { label, money, photos, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
 import { browseUrl, detailUrl } from "./catalogDesign";
@@ -39,6 +39,8 @@ const translated = (url: URL, lang?: string, id?: string) =>
 /** Why a page has nothing to show. A missing product is not an outage, so it is told apart. */
 /** The sentence of an empty offer list. It names the currency that was asked for, since another one may have offers. */
 const noOffers = (currency: string, tr: boolean) => tr ? currency + " ile satış teklifi yok." : "No offers in " + currency + ".";
+/** Why the list is empty while no store is connected. Take this sentence out together with the first store. */
+const noStore = (tr: boolean) => tr ? "Mağaza fiyatı yok: henüz bağlı bir mağaza yok." : "No store price: no store is connected yet.";
 
 function reason(error: unknown) {
   const status = error instanceof CatalogError ? error.status : 503;
@@ -195,7 +197,7 @@ function DetailPage({ params }: DetailProps) {
       {params.id && !hidden && <Gallery product={row} tr={tr}/>}
       <div className={c.specifications}>
         {/* A product page opens with its price and its actions, above the list of measures: without a photo the smallest phone
-            shows the watch link before any scroll. A photo still stands above them.
+            shows its main button before any scroll. A photo still stands above them.
             A compared model keeps its measures on top: its column is read against the others. */}
         {!params.id && <Specs product={row} tr={tr}/>}
         {row.lowestOffer && <div className={c.total}>{tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total"} {row.lowestTotal != null && money(row.lowestTotal,row.lowestOffer.currency,tr)} ({label("condition",row.lowestOffer.condition,tr)})
@@ -204,12 +206,14 @@ function DetailPage({ params }: DetailProps) {
         </div>}
         {/* A compared model without a price says so where the price of the others stands. */}
         {!params.id && row.lowestTotal == null && <div className={c.total}>{noPrice(tr)}</div>}
+        {(!params.id || row.lowestTotal == null) && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
         {params.id && <div className={c.offerSummary}>
           {row.lowestTotal == null && <span>{noPrice(tr)}</span>}
           {/* The watch page opens for Premium members only, and the link says so before the press. One span keeps the words in one piece of the link's row.
-              A model without a price has nothing to watch yet: its link steps back and the comparison leads. */}
+              A model without an offer has nothing to watch and gets no link. An offer without a total keeps a quiet one, and the comparison leads. */}
+          {(row.lowestTotal != null || !!page.offers?.length) &&
           <a className={row.lowestTotal == null ? undefined : c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>
-            <span>{tr ? "Fiyatı takip et" : "Watch price"} · <span lang={tr ? "en" : undefined}>Premium</span></span></a>
+            <span>{tr ? "Fiyatı takip et" : "Watch price"} · <span lang={tr ? "en" : undefined}>Premium</span></span></a>}
           {/* The link leads to the list of offers, so it stands only while that list has one. */}
           {!!page.offers?.length && <a href="#offers">{tr ? "Tekliflere git" : "Go to offers"} <Icon name="arrow" size={15}/></a>}
         </div>}
@@ -224,6 +228,8 @@ function DetailPage({ params }: DetailProps) {
         </div>}
         {/* A refused bookmark says so under the button that was pressed, and comes into view. */}
         {params.id && <LibraryAlert library={library} tr={tr} near/>}
+        {/* A price to pay leads with its actions, and the maker's price follows them. */}
+        {params.id && row.lowestTotal != null && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
         {params.id && <Specs product={row} tr={tr}/>}
       </div>
       {!params.id && !hidden && <Gallery product={row} tr={tr}/>}
@@ -270,7 +276,7 @@ function DetailPage({ params }: DetailProps) {
             <button className={s.primary}>{tr ? "Teklifleri getir" : "View offers"}</button>
           </form>}
           {page.source && page.source !== page.query.currency && <p>{tr ? "Kur tahminleri fiyat takibinde kullanılmaz." : "Price watches exclude currency estimates."}</p>}
-          {!page.offers ? <p role="status">{tr ? "Teklifler alınamadı." : "Offers unavailable."}</p> : !page.offers.length ? <p>{noOffers(page.source || page.query.currency,tr)}</p> :
+          {!page.offers ? <p role="status">{tr ? "Teklifler alınamadı." : "Offers unavailable."}</p> : !page.offers.length ? <p>{bare && page.rows[0].lowestTotal == null ? noStore(tr) : noOffers(page.source || page.query.currency,tr)}</p> :
           page.offers.map(({ source, section, quote, total, estimate, alertEligible }, i) => {
             const unknown = tr ? "belirtilmemiş" : "not stated";
             const fee = (amount?: number | null) => amount == null ? unknown : money(amount,quote.destination.currency,tr);

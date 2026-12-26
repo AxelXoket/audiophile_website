@@ -122,9 +122,10 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
       return { status:204, headers, body:"" };
     }
     if (talk.unlisted && url.pathname === "/api/v1/products") return { status:503, headers, body:"" };
+    if (talk.shelf && url.pathname === "/api/v1/products") return send(talk.shelf(context));
     // A later publication replaces the list, the filters and the product together.
     if (talk.version > 1 && url.pathname === "/api/v1/filters") return send({ brands:["Studio"], forms:["over-ear"] });
-    if (talk.version > 1 && /^\/api\/v1\/(products|search)$/.test(url.pathname)) return send([item("one","Reference 01",{photo:talk.photo,identitySources:talk.sources}),item("two","Monitor 02")]);
+    if (talk.version > 1 && /^\/api\/v1\/(products|search)$/.test(url.pathname)) return send([item("one","Reference 01",{photo:talk.photo,identitySources:talk.sources,...(talk.sources && priced(context))}),item("two","Monitor 02")]);
     return talk.answer(request,url);
   });
   const page = await context.newPage();
@@ -216,6 +217,14 @@ const focusColour = (theme,spread = 12) => pixel => pixel.every((value,i) => Mat
 const first = page => page.locator("li[id=card-one]");
 // A lowest price for the synthetic model, the words of a page for a price and for the lack of one, and where the lists of measures in a place start.
 const priced = context => ({ lowestTotal:515, lowestOffer:{ currency:context.currency, condition:"new", source:"Proof shop", observedAt:seen } });
+// A current list price, the last one of a model that is no longer made, and the two reasons for having none.
+const lists = [{ country:"DE", currency:"EUR", amount:499, taxIncluded:true, seller:"Studio", url:"https://maker.example/de/one", seen:"2026-12-20", status:"available" },
+  { country:"US", currency:"USD", amount:1234.5, taxIncluded:false, seller:"Studio", url:"https://maker.example/us/two", seen:"2026-12-20", status:"discontinued" },
+  { country:"TR", currency:null, amount:null, taxIncluded:null, seller:"Studio", url:"https://maker.example/tr/three", seen:"2026-12-20", status:"discontinued" },
+  { country:"DE", currency:null, amount:null, taxIncluded:null, seller:"Studio", url:"https://maker.example/de/four", seen:"2026-12-20", status:"unpublished" }];
+const unknown = tr => tr ? "Doğrulanmış üretici fiyatı henüz yok." : "No verified maker's price yet.";
+const listWords = tr => tr ? [["Üretici fiyatı: €499","Almanya, 20 Ara 2026"],["Son liste fiyatı: $1.234,50","ABD, 20 Ara 2026"],["Üretimden kalktı."],["Üretici fiyat yayımlamıyor."]] :
+  [["Maker's price: €499","Germany, 20 Dec 2026"],["Last list price: $1,234.50","US, 20 Dec 2026"],["Discontinued."],["The maker publishes no price."]];
 const priceWords = tr => tr ? ["Teslimat dahil en düşük fiyat","Teslimat dahil fiyat yok."] : ["Lowest delivered total","No delivered price yet."];
 const measureTops = (place,tr) => place.locator("dl").filter({ hasText:tr ? "Yerleşim" : "Fit" }).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
 const more = (page,name = "More Studio Reference 01") => page.getByRole("button",{ name, exact:true });
@@ -305,10 +314,10 @@ const scenarios = {
       assert.equal(await misses(more(page)),"","press area at "+width);
       // The tallest front decides the height. No card keeps empty room above its buttons on top of that.
       const spare = await page.locator("li[id^=card-] article").evaluateAll(cards => cards.map(card =>
-        card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p),[class*=_facts_]:empty")].map(el => {
-          // An empty line of facts keeps its place. The front ends where that place ends.
+        card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p),[class*=_facts_]")].map(el => {
+          // The line of facts keeps a place of its own, however little it says.
           const { top, bottom } = el.getBoundingClientRect();
-          return el.matches(":empty") ? top+parseFloat(getComputedStyle(el).minHeight) : bottom;
+          return el.matches("[class*=_facts_]") ? top+parseFloat(getComputedStyle(el).minHeight) : bottom;
         }))));
       assert.ok(Math.min(...spare) <= 20,"room above the buttons at "+width+" "+spare);
       const inside = await openCard(page);
@@ -2086,7 +2095,7 @@ const scenarios = {
       assert.deepEqual(await Promise.all((await offers.all()).map(async offer => (await lines(offer)).length)),[5],fail("own currency"));
       // A list with an offer has its link at the top of the page and no sentence of an empty list.
       const jump = page.getByRole("link",{ name:tr ? "Tekliflere git" : "Go to offers" });
-      assert.deepEqual([await jump.count(),await jump.first().getAttribute("href"),await page.getByText(tr ? "TRY ile satış teklifi yok." : "No offers in TRY.").count()],
+      assert.deepEqual([await jump.count(),await jump.first().getAttribute("href"),await page.getByText(tr ? /satış teklifi yok|bağlı bir mağaza yok/ : /No offers in|no store is connected/).count()],
         [1,"#offers",0],fail("link to the offers"));
       await page.getByLabel(tr ? "Teklif para birimi" : "Offer currency").fill("USD");
       await page.getByRole("button",{ name:tr ? "Teklifleri getir" : "View offers" }).click();
@@ -2097,7 +2106,7 @@ const scenarios = {
       await offers.nth(2).waitFor();
       const [converted,bare,open] = await Promise.all([0,1,2].map(i => lines(offers.nth(i))));
       const link = offers.nth(0).locator("a",{ hasText:rate.source }), source = (await link.innerText()).replace(/\s+/g," ");
-      const said = (words,amount) => words[+!tr]+money(amount,"TRY",tr)+(tr ? " · Kur " : " · Rate ");
+      const said = (words,amount) => (words[+!tr]+money(amount,"TRY",tr)+(tr ? " · Kur " : " · Rate ")).replace(/\s+/g," ");
       // The link shows the day on which the rate was published.
       assert.deepEqual([await link.locator("time").getAttribute("datetime"),/^Central bank \S/.test(source)],[rate.publishedAt,true],fail("rate date "+source));
       // The estimate is the second line and stands alone: the amount, the source of the rate and its date. The line of the store no longer holds it.
@@ -2221,34 +2230,101 @@ const scenarios = {
     }
   },
   async "a card without an outside source for its model keeps silent about it"() {
-    for (const tr of [true,false]) for (const width of [320,1280]) for (const theme of ["light","dark"]) {
-      const fail = part => [tr ? "tr" : "en",width,theme,part].join(" | ");
-      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, theme });
+    // The card has a delivered price. Its first small line is the store, and the source of the model would be the second.
+    const list = known => context => [item("one","Reference 01",{ ...priced(context), identitySources:known })];
+    for (const [known,more] of [[undefined,[]],[sources,["Manufacturer Reference 20 Dec 2026"]]]) {
+      const { page } = await visit("/en/catalog",{ talk:Object.assign(conversation(),{ shelf:list(known) }) });
       await settled(page);
       const notes = first(page).locator("small");
-      assert.deepEqual(await notes.allInnerTexts(),[],fail("no line"));
-      assert.equal(await sideways(page),0,fail("sideways scroll"));
+      assert.deepEqual((await notes.allInnerTexts()).slice(1),more,"the source of the model");
+      assert.deepEqual(await notes.getByRole("link",{ name:"Reference", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel])),known ? [["https://identity.example/0","noreferrer"]] : [],"its link");
       await page.context().close();
     }
-    // A model with a source shows the source in the place of the sentence.
-    const { page } = await visit("/en/catalog",{ talk:Object.assign(conversation(),{ version:2, sources }) });
-    const notes = first(page).locator("small");
-    // The later publication brings the source. The wait ends either way and the comparison names what stands there.
-    await notes.filter({ hasText:"Manufacturer" }).waitFor().catch(() => {});
-    assert.deepEqual([await notes.allInnerTexts(),await notes.getByRole("link",{ name:"Reference", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel]))],
-      [["Manufacturer Reference 20 Dec 2026"],[["https://identity.example/0","noreferrer"]]],"en | only without a source");
-    await page.context().close();
-    // The card is as tall with the line as without it.
-    for (const width of [390,1280]) {
-      const tall = await Promise.all([sources,undefined].map(async known => {
-        const { page } = await visit("/en/catalog",{ viewport:{ width, height:800 }, talk:Object.assign(conversation(),{ version:2, sources:known }) });
-        await settled(page);
-        await (known ? page.locator("li small") : page.locator("li [class*=facts]:empty")).first().waitFor();
-        const height = await page.locator("li article").first().evaluate(node => node.offsetHeight);
-        await page.context().close();
-        return height;
-      }));
-      assert.equal(tall[1],tall[0],"the height of a card without a source at "+width);
+  },
+  // The clock of the visitor stands hours behind the day that the page was seen on. The day stays as it was written.
+  async "the price a manufacturer lists stands on its card with its country and its day, a card without one says why, and all cards keep one height"() {
+    const made = [{ variantId:"one", source:"headphones.long-maker-name.example", manufacturer:true, url:"https://identity.example/0", checkedAt:seen, expiresAt:later }];
+    const rows = [["one","Reference 01"],["two","Monitor 02"],["three","İz 03"],["four","Model 04"],["five","Studio 05"]];
+    for (const tr of [true,false]) for (const width of [1440,1024,390,360,320]) {
+      const fail = part => [tr ? "tr" : "en",width,part].join(" | "), state = { prices:[] };
+      const list = context => rows.map(([id,model],i) => item(id,model,{ identitySources:made.map(row => ({ ...row, variantId:id })), listPrice:state.prices[i] ?? null, ...(state.offer && i === 1 && priced(context)) }));
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ talk:Object.assign(conversation(),{ shelf:list, price:() => ({ identitySources:made }) }), viewport:{width,height:800}, timezoneId:"America/Los_Angeles" });
+      const read = async () => { await settled(page); return page.locator("li[id^=card-]").evaluateAll(cards => cards.map(card => [...card.querySelectorAll("article > div:first-child > div small")].map(node => node.innerText))); };
+      assert.deepEqual(await read(),rows.map(() => [unknown(tr)]),fail("no price is known"));
+      const height = async () => (await sizes(page)).cards[0][3], before = await height();
+      state.prices = lists;
+      await page.reload();
+      const cards = await read();
+      assert.deepEqual(cards.slice(0,4),listWords(tr).map(words => [words.map((part,i) => i && width <= 360 ? part.split(",")[0] : part).join("\n")]),fail("two prices and two reasons"));
+      assert.deepEqual(cards[4],[unknown(tr)],fail("no record"));
+      assert.equal(await height(),before,fail("one height with a price and without one"));
+      // The page still says that no model has a delivered price.
+      assert.equal(await page.getByText(tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." : "No model on this page has a delivered price yet.",{ exact:true }).count(),1,fail("no delivered price"));
+      // The source of the model stands in the story of the card.
+      if (width === 1440) {
+        await page.locator("li[id=card-one] button[aria-expanded]").click();
+        await page.locator("#story-one[data-open]").getByRole("link",{ name:"headphones.long-maker-name.example", exact:true }).waitFor().catch(() => {});
+        assert.equal(await page.locator("#story-one").getByRole("link",{ name:"headphones.long-maker-name.example", exact:true }).count(),1,fail("the source in the story"));
+      }
+      // A row of the list has no story, so it names the source as well, and it has room for the day on every screen.
+      if (width === 1440 || width === 320) {
+        const view = name => page.getByRole("button",{ name, exact:true });
+        await view(tr ? "Liste" : "List").click();
+        const [line,source] = (await read())[0];
+        assert.deepEqual([line,source.includes("headphones.long-maker-name.example")],[listWords(tr)[0].join("\n"),true],fail("a row of the list"));
+        const gaps = await page.locator("li[id=card-one] article > div:first-child > div small").evaluateAll(lines => lines.slice(1).map((line,i) => line.getBoundingClientRect().top-lines[i].getBoundingClientRect().bottom));
+        assert.ok(gaps.length && gaps.every(gap => gap > -1),fail("no line stands on another "+gaps));
+        await view(tr ? "Izgara" : "Grid").click();
+      }
+      // A delivered price stands alone on its card. The card beside it keeps the maker's price and is as tall.
+      state.offer = true;
+      await page.reload();
+      const [one,two] = (await read()).map(card => card.join("\n"));
+      assert.deepEqual([one.includes(listWords(tr)[0][0]),two.includes(listWords(tr)[1][0]),two.includes("Proof shop")],[true,false,true],fail("a delivered price alone"));
+      const beside = await height();
+      state.prices = [];
+      await page.reload();
+      await settled(page);
+      assert.equal(beside,await height(),fail("a maker's price beside a delivered one makes no card taller"));
+      await page.context().close();
+    }
+  },
+  async "a product page and a comparison name the seller, the page, the country, the day and the tax of a list price"() {
+    const told = tr => tr ? [" · Vergi dahil"," · Vergi hariç"] : [" · Tax included"," · Tax not included"], end = tr => tr ? "Üretimden kalktı · " : "Discontinued · ";
+    const expected = (tr,i) => { const [line,place] = listWords(tr)[i];
+      return [(i === 1 ? end(tr) : "")+line,"Studio · "+(place ? place+told(tr)[i] : tr ? "Son kontrol: 20 Ara 2026" : "Last checked: 20 Dec 2026")]; };
+    const block = page => page.locator("article a[href^='https://maker.example/']").evaluateAll(links => links.map(link => [...link.closest("div").parentElement.innerText.split("\n"),link.href,link.rel]));
+    for (const i of lists.keys()) await screens("/products/one",Object.assign(conversation(),{ price:() => ({ listPrice:lists[i] }) }),async (page,fail,tr) => {
+      assert.deepEqual(await block(page),[[...expected(tr,i),lists[i].url,"noreferrer"]],fail("list "+i));
+      // It takes the place of no delivered price: the sentence stays, and nothing offers to watch it.
+      assert.deepEqual([await page.getByText(priceWords(tr)[1],{ exact:true }).count(),await page.getByText(priceWords(tr)[0]).count(),
+        await page.getByRole("link",{ name:/^(Fiyatı takip et|Watch price)/ }).count()],[1,0,0],fail("no offer "+i));
+    });
+    // An unknown tax is not told. A model that is out of stock at its maker, or whose page names no state, keeps its price. One price may stand for the euro area.
+    for (const tr of [true,false]) {
+      const { page } = await visit((tr ? "/tr" : "/en")+"/products/one",{ talk:Object.assign(conversation(),{ price:() => ({ listPrice:{ ...lists[0], country:"EU", taxIncluded:null, status:tr ? "out-of-stock" : null } }) }) });
+      await settled(page);
+      assert.deepEqual((await block(page)).map(words => words.slice(0,2)),[[listWords(tr)[0][0],"Studio · "+(tr ? "Avro bölgesi, 20 Ara 2026" : "Euro area, 20 Dec 2026")]],"unknown tax, out of stock or no state, euro area");
+      await page.context().close();
+    }
+    await screens("/products/one",conversation(),async (page,fail,tr) => assert.equal(await page.getByText(unknown(tr),{ exact:true }).count(),1,fail("no record")));
+    const rows = () => [item("one","Reference 01",{ listPrice:lists[0] }),item("two","Monitor 02",{ listPrice:null })];
+    await screens("/compare",Object.assign(conversation(),{ rows }),async (page,fail,tr) => {
+      assert.deepEqual(await block(page),[[...expected(tr,0),lists[0].url,"noreferrer"]],fail("one line in the comparison"));
+      assert.equal(await page.getByText(priceWords(tr)[1],{ exact:true }).count(),2,fail("both without a delivered price"));
+      assert.deepEqual(await page.locator("article").evaluateAll((nodes,words) => nodes.map(node => node.innerText.split(words).length-1),unknown(tr)),[0,1],fail("the other one says why it has none"));
+    });
+  },
+  async "the quick view repeats the list price of the card"() {
+    for (const tr of [true,false]) for (const i of [...lists.keys(),lists.length]) {
+      const listPrice = lists[i] ?? null, words = tr => listWords(tr)[i] ?? [unknown(tr)];
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ talk:Object.assign(conversation(),{ shelf:() => [item("one","Reference 01",{ listPrice })], price:() => ({ listPrice }) }) });
+      await settled(page);
+      await page.getByRole("button",{ name:(tr ? "Hızlı incele " : "Quick view ")+"Reference 01", exact:true }).click();
+      const line = page.getByRole("dialog").locator("small").filter({ hasText:words(tr)[0] });
+      await line.waitFor().catch(() => {});
+      assert.deepEqual(await line.allInnerTexts(),[words(tr).join("\n")],(tr ? "tr " : "en ")+i);
+      await page.context().close();
     }
   },
   async "a compared model without a price says so where the price of the others stands"() {
@@ -2269,13 +2345,13 @@ const scenarios = {
       assert.deepEqual([tops.length,tops[0] < (await price.boundingBox()).y,tops[1] < (await line.boundingBox()).y],[2,true,true],fail("measures above the price"));
       assert.ok(await legible(line) >= 4.5,fail("legible"));
     });
-    // A product keeps the sentence once, next to its watch link. No link leads to an empty list of offers. A catalog page
+    // A product keeps the sentence once, and no link stands beside it: nothing is there to watch. No link leads to an empty list of offers. A catalog page
     // where no model has a price says it once for the whole page, and no card repeats it.
     for (const tr of [true,false]) {
       const { page } = await visit((tr ? "/tr" : "/en")+"/products/one");
       await settled(page);
       const line = page.getByText(none(tr),{ exact:true });
-      assert.deepEqual([await line.count(),await line.locator("xpath=..").getByRole("link").count()],[1,1],(tr ? "tr" : "en")+" | product | once, by the watch link");
+      assert.deepEqual([await line.count(),await line.locator("xpath=..").getByRole("link").count()],[1,0],(tr ? "tr" : "en")+" | product | once, without a watch link");
       await page.goto(address((tr ? "/tr" : "/en")+"/catalog"));
       await settled(page);
       assert.deepEqual([await page.getByText(none(tr),{ exact:true }).count(),await page.getByText(tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." :
@@ -2284,23 +2360,23 @@ const scenarios = {
     }
   },
   // The first screen is promised to a model without a photo: a photo stands above the price and moves the link below it.
-  async "a product page opens with its price and its actions, and without a photo the smallest phone shows its watch link and its main button in the first screen"() {
-    for (const tr of [true,false]) for (const [arm,more] of [["no price",{}],["priced",{ price:priced }],["photo",{ picture:photo }],["photo, priced",{ picture:photo, price:priced }]]) {
+  async "a product page opens with its price and its actions, and without a photo the smallest phone shows its main button in the first screen"() {
+    for (const tr of [true,false]) for (const [arm,more] of [["no price",{}],["list price",{ price:() => ({ listPrice:lists[0] }) }],["priced",{ price:priced }],["priced, list price",{ price:context => ({ ...priced(context), listPrice:lists[0] }) }],["photo",{ picture:photo }],["photo, priced",{ picture:photo, price:priced }]]) {
       const fail = part => [tr ? "tr" : "en",arm,part].join(" | ");
       const { page } = await visit((tr ? "/tr" : "/en")+"/products/one",{ talk:Object.assign(conversation(),more), viewport:{width:320,height:568} });
       await settled(page);
       // Each visit is the page it stands for: one of the two price lines and never both.
-      const total = page.getByText(priceWords(tr)[0]), none = page.getByText(priceWords(tr)[1],{ exact:true });
-      assert.deepEqual([await none.count(),await total.count()],more.price ? [0,1] : [1,0],fail("its own price line"));
+      const total = page.getByText(priceWords(tr)[0]), none = page.getByText(priceWords(tr)[1],{ exact:true }), sold = arm.includes("priced");
+      assert.deepEqual([await none.count(),await total.count()],sold ? [0,1] : [1,0],fail("its own price line"));
       // The link is found by the start of its name. Its whole wording is the business of another scenario.
       const link = page.getByRole("link",{ name:new RegExp("^"+(tr ? "Fiyatı takip et" : "Watch price")) });
-      assert.equal(await link.count(),1,fail("one watch link"));
+      assert.equal(await link.count(),+sold,fail("a watch link for an offer alone"));
       // One button acts. A price can be watched, so its link is the main button. Without a price the comparison leads until the model is chosen.
       const compare = page.locator("article button[aria-pressed]:not([aria-label])"), acts = place => place.evaluate(node => getComputedStyle(node).boxShadow !== "none");
-      assert.deepEqual([await acts(link),await acts(compare)],more.price ? [true,false] : [false,true],fail("one main button"));
+      assert.deepEqual([sold && await acts(link),await acts(compare)],[sold,!sold],fail("one main button"));
       // The model has no offer and no measurement here. Each section says so in its own words, and no link leads to the empty list.
       const said = text => page.getByText(text,{ exact:true }).count();
-      assert.deepEqual(await Promise.all([tr ? "TRY ile satış teklifi yok." : "No offers in TRY.",tr ? "Ölçüm yok." : "No measurements.",
+      assert.deepEqual(await Promise.all([sold ? tr ? "TRY ile satış teklifi yok." : "No offers in TRY." : tr ? "Mağaza fiyatı yok: henüz bağlı bir mağaza yok." : "No store price: no store is connected yet.",tr ? "Ölçüm yok." : "No measurements.",
         tr ? "Sonuç bulunamadı." : "No results."].map(said)),[1,1,0],fail("empty sections in their own words"));
       assert.equal(await page.getByRole("link",{ name:tr ? "Tekliflere git" : "Go to offers" }).count(),0,fail("no link to an empty list"));
       // Nothing has scrolled. The whole link stands above the bottom edge, and a press on its first and its last pixel row reaches it.
@@ -2308,25 +2384,28 @@ const scenarios = {
         const box = node.getBoundingClientRect(), hit = y => node.contains(document.elementFromPoint(box.left+box.width/2,y));
         return [scrollY,Math.round(box.top),Math.round(box.bottom),innerHeight,hit(box.top+1),hit(box.bottom-1)];
       });
-      const stand = await stands(link);
-      if (!more.picture) for (const seen of more.price ? [stand] : [stand,await stands(compare)]) assert.ok(seen[0] === 0 && seen[1] >= 0 && seen[2] <= seen[3] && seen[4] && seen[5],
-        fail("first screen "+(more.price ? "with a price " : "without a price ")+JSON.stringify(seen)));
-      // The price line leads, be it a price or the sentence that there is none: the link to watch the price stands under it.
-      assert.ok((await (more.price ? total : none).boundingBox()).y < stand[1],fail("its price line above the watch link"));
+      const stand = await stands(sold ? link : compare);
+      if (!more.picture) assert.ok(stand[0] === 0 && stand[1] >= 0 && stand[2] <= stand[3] && stand[4] && stand[5],
+        fail("first screen "+(sold ? "with a price " : "without a price ")+JSON.stringify(stand)));
+      // The price line leads, be it a price or the sentence that there is none: the main button stands under it.
+      assert.ok((await (sold ? total : none).boundingBox()).y < stand[1],fail("its price line above the main button"));
+      // The price to pay leads with its actions, and the maker's price follows them. Without one the maker's price stands above the actions.
+      const maker = page.getByText(arm.includes("list price") ? listWords(tr)[0][0] : unknown(tr)), under = await compare.boundingBox();
+      assert.deepEqual([await maker.count(),(await maker.boundingBox()).y > under.y+under.height],[1,sold],fail("the maker's price under a delivered one"));
       // The measures of the model follow the row of the bookmark and the comparison choice, once, with a photo too.
       const tops = await measureTops(page.locator("article"),tr);
       const row = await page.getByRole("button",{ name:/^Reference 01 · / }).first().locator("xpath=..").boundingBox().catch(() => null);
       assert.deepEqual([tops.length,!!row && tops[0] >= row.y+row.height],[1,true],fail("measures under the actions"));
       assert.equal(await sideways(page),0,fail("sideways scroll"));
       // A chosen model is no longer the next step.
-      if (!more.price) { await compare.click(); assert.deepEqual([await compare.getAttribute("aria-pressed"),await acts(compare)],["true",false],fail("chosen")); }
+      if (!sold) { await compare.click(); assert.deepEqual([await compare.getAttribute("aria-pressed"),await acts(compare)],["true",false],fail("chosen")); }
       await page.context().close();
     }
   },
   async "an empty list of offers is one sentence without a form, and the form stays once another currency was asked for"() {
     await screens("/products/one",conversation(),async (page,fail,tr) => {
       const field = page.getByLabel(tr ? "Teklif para birimi" : "Offer currency"), line = code => page.getByText(tr ? code+" ile satış teklifi yok." : "No offers in "+code+".",{ exact:true });
-      const [title,words] = await Promise.all([page.locator("#offers"),line("TRY")].map(place => place.boundingBox()));
+      const [title,words] = await Promise.all([page.locator("#offers"),page.getByText(tr ? "Mağaza fiyatı yok: henüz bağlı bir mağaza yok." : "No store price: no store is connected yet.",{ exact:true })].map(place => place.boundingBox()));
       assert.equal(await field.count(),0,fail("no form over an empty list"));
       if (page.viewportSize().width > 600) assert.ok(title.y < words.y+words.height && words.y < title.y+title.height,fail("one line "+JSON.stringify([title,words])));
       const asked = new URL(page.url());
@@ -2337,23 +2416,27 @@ const scenarios = {
     });
   },
   async "offers that come and go leave the currency form in the hand"() {
+    const watched = page => page.getByRole("link",{ name:/^Watch price/ }).count();
     const talk = conversation(), field = page => page.getByLabel("Offer currency"), said = (page,words) => page.getByText(words,{ exact:true }).count();
     // An unread list names itself and brings no form.
     talk.offers = () => null;
     const { page } = await visit("/en/products/one",{ talk, clock:true });
     await page.getByText("Offers unavailable.",{ exact:true }).waitFor();
-    assert.equal(await field(page).count(),0,"unread");
+    assert.deepEqual([await field(page).count(),await watched(page)],[0,0],"unread");
     talk.offers = ({ market, shipTo, currency }) => [{ source:"Store", section:"import", grantVersion:1, expiresAt:later, total:120.5, alertEligible:false,
       quote:{ variantId:"one", destination:{ market, shipTo, currency }, price:100, shipping:15, tax:5.5, stock:2, deliveryConfirmed:true, observedAt:seen, condition:"new", url:"https://store.example/one" } }];
     await refresh(page);
     await field(page).fill("USD");
+    // An offer can be watched as soon as it stands in the list, with or without a delivered total of the model.
+    assert.equal(await watched(page),1,"an offer to watch");
     talk.offers = () => [];
     await refresh(page);
     assert.deepEqual([await said(page,"No offers in TRY."),await field(page).inputValue().catch(() => null),await field(page).evaluate(node => node === document.activeElement).catch(() => null)],[1,"USD",true],"the last offer left");
+    assert.equal(await watched(page),0,"nothing left to watch");
     await page.context().close();
   },
   async "the watch link of a product says before the press that watching the price is a Premium feature"() {
-    await screens("/products/one",conversation(),async (page,fail,tr) => {
+    await screens("/products/one",Object.assign(conversation(),{ price:priced }),async (page,fail,tr) => {
       const link = page.getByRole("link",{ name:(tr ? "Fiyatı takip et" : "Watch price")+" · Premium", exact:true });
       assert.equal(await link.count(),1,fail("says Premium"));
       // The words stand in one piece: no gap of the link's row and no line break splits them.
@@ -2409,9 +2492,9 @@ const scenarios = {
       await shown(mark(say.save));
       assert.deepEqual([await mark(say.save).count(),await compare.count(),await page.locator("header a[aria-label='"+say.account+"']").count()],[1,1,1],fail("both pieces"));
       assert.equal(await row.evaluate((node,name) => [...node.children].findIndex(child => child.getAttribute("aria-label")?.endsWith(name)),say.save),0,fail("one row"));
-      // The row stands under the offers, so it never pushes the watch link down the first screen of a phone.
-      assert.deepEqual(await page.locator("article a[href*='/watches']").evaluateAll((nodes,under) => nodes.map(node => under.getBoundingClientRect().top >= node.getBoundingClientRect().bottom),
-        await row.elementHandle()),[true],fail("under the watch link"));
+      // The row stands under the price line, so the page opens with what is known of the price.
+      assert.deepEqual(await page.getByText(priceWords(tr)[1],{ exact:true }).evaluateAll((nodes,under) => nodes.map(node => under.getBoundingClientRect().top >= node.getBoundingClientRect().bottom),
+        await row.elementHandle()),[true],fail("under the price line"));
       // A member saves the model and takes it back.
       await mark(say.save).click();
       await shown(mark(say.drop));

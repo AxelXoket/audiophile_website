@@ -6,7 +6,7 @@ type Schemas = components["schemas"];
 // The generated gallery item intersects Photo with an empty OpenAPI refinement.
 export type Product = Omit<Schemas["Product"], "gallery"> & { gallery?: Schemas["Photo"][] };
 export type Field = components["schemas"]["PublishedField"];
-export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal" | "fields">;
+export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal" | "listPrice" | "fields">;
 
 export const options = {
   driver: {
@@ -71,7 +71,7 @@ export function describe(field: { value: Pick<Field["value"], "kind" | "label" |
 
 /** Every price on the site uses this form. */
 export function money(amount: number, currency: string, tr: boolean) {
-  return amount.toLocaleString(tr ? "tr-TR" : "en-US",{ minimumFractionDigits:Number.isInteger(amount) ? 0 : 2 }) + " " + currency;
+  return amount.toLocaleString(tr ? "tr-TR" : "en-US",{ style:"currency", currency, minimumFractionDigits:Number.isInteger(amount) ? 0 : 2 });
 }
 
 export function photos(product: Product) {

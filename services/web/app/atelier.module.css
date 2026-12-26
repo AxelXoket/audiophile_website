@@ -299,9 +299,14 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .site .save[aria-busy=true]{--from:var(--ring);--hold:#0000 25%,var(--signal);border-width:2px;color:var(--sub);opacity:1;animation:turn 1.1s linear infinite}
 .save[aria-pressed=true] svg{animation:mark .39s var(--motion)}
 @keyframes mark{0%{transform:translateY(-3px)}50%{transform:translateY(2px)}100%{transform:none}}
-.facts{padding:0 20px 14px;flex:1}
-/* The place of the source line stays, so a card keeps its size without one. */
-.facts:empty{min-height:calc(1lh + 14px);font-size:12px}
+/* The room of one line belongs to every card, so all of them keep one size. */
+.facts{padding:0 20px 14px;flex:1;font-size:12px;min-height:calc(1lh + 14px)}
+/* The two lines of a maker's price fit the room of one, so a card without other facts keeps its size. */
+.facts>.listed{display:block}
+.grid[data-list=false] .facts>.listed{line-height:1.275;margin-bottom:-6px;&:first-child{margin-top:-6px}}
+.listed .seen{display:inline}
+/* The narrowest cards keep the country. The day stands on the product page. */
+@media(max-width:360px){.grid[data-list=false] .facts .seen{display:none}}
 .connections{font-size:13px;overflow-wrap:anywhere}
 .connections summary{cursor:pointer;font-size:12px;min-block-size:var(--link-height);padding-block:5px;line-height:1.35;font-weight:550}
 @media(hover:hover){.connections summary:hover{color:var(--signal)}}
@@ -550,7 +555,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .info,.brand{font-size:12px}.model{font-size:clamp(16px,4.45vw,20px)}
   .save svg{width:17px}
   .story{padding:0 10px 12px;font-size:13px}.crown{margin-inline:-10px;padding-inline:10px 0}
-  .facts{padding:0 10px 10px}.facts:empty{min-height:calc(2lh + 10px)}
+  .facts{padding:0 10px 10px;min-height:calc(2lh + 10px)}
   /* An open card takes both columns, over the card beside it, so its text gets a full line. Its front stays where it was, and no other card moves. */
   .grid[data-list=false] li:has([data-open]:not([data-front])){
     z-index:3;--front:calc((100cqi - 12px)/2);--around:-1px calc(-100% - 13px);

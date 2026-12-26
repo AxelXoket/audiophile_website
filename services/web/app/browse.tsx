@@ -10,7 +10,7 @@ import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQ
 import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
-import { CardInside, Compare, Connections, LibraryAlert, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
+import { CardInside, Compare, Connections, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { SelectedModel } from "./Reading";
@@ -29,8 +29,8 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   ]);
   signal.throwIfAborted();
   const remaining = displayTime(page, filters);
-  const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, fields }) =>
-    ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal,
+  const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice, fields }) =>
+    ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice,
       fields: fields?.filter(f => isConnection(f.value.kind)) }));
   const { market, shipTo, currency } = query;
   return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
@@ -179,7 +179,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   }
   const { items, selection: query, destination } = page;
   // A page where no model has a price says so once, above the list. Its cards then carry no price line.
-  const priced = items.some(item => item.lowestOffer && item.lowestTotal != null);
+  const delivered = (item: typeof items[number]) => item.lowestOffer && item.lowestTotal != null, priced = items.some(delivered);
   const base = { ...destination, lang: query.lang };
   // A chosen model on this page has its name at hand. One from another page is read by its code.
   const names = new Map(items.map(row => [row.variant.id, row.variant.brand + " " + row.variant.model]));
@@ -293,7 +293,10 @@ export default function Browse({ params }: Route.ComponentProps) {
           <div className={s.facts}>
             {priced && <Lowest item={item} tr={tr}/>}
             <Connections item={item} tr={tr}/>
-            <ModelSources sources={item.identitySources} tr={tr}/>
+            {/* A delivered price stands alone. Any other card tells the maker's price or why there is none. The source of the model takes
+                the place of that line, and the story of a card names it as well. A row of the list has no story, so it shows both. */}
+            {!delivered(item) && <ListPrice price={item.listPrice} tr={tr}/>}
+            {(list || delivered(item)) && <ModelSources sources={item.identitySources} tr={tr}/>}
           </div>
           {!list && save(id,model)}
           </CardInside>

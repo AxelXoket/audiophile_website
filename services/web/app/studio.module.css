@@ -270,6 +270,7 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
   .detail>.discussion:has(>h2+p:not([role])+a:last-child)>h2{flex-basis:100%}
   .detail .product>.compact{gap:12px}
   .detail .product>.compact>div:has([data-artwork=empty]){width:88px}
+  .detail .product>.compact .total{padding-block:8px;&:first-child{margin-top:0}}
 }
 
 .detail table{border-spacing:0;width:100%;text-align:left;font-variant-numeric:tabular-nums}

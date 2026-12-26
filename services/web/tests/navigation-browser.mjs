@@ -812,20 +812,20 @@ check("a Google return on /account follows the saved selection",async () => {
   }
 });
 
-check("the Google verification steps stay on /account",async () => {
-  // Human verification before Google. The form waits on the fixed address and posts the token.
-  {
+check("the Google verification steps stay on the page and in the language they came to",async () => {
+  // Human verification before Google. The form waits on the address it came to, the login page of a language or the fixed one, and posts the token.
+  for (const [at,lang] of [["/account","en"],["/tr/login","tr"],["/en/login","en"]]) {
     const [state,answer] = signsIn("/auth/google");
     const {ctx,page} = await open("premium",{},"/tr",answer);
     await page.route("https://challenges.cloudflare.com/**",route => route.fulfill({contentType:"text/javascript",
       body:"window.turnstile={render(node,options){options.callback('synthetic');return 'one'},remove(){}}"}));
-    await page.goto(address("/account?verify=google"));
+    await page.goto(address(at+"?verify=google"));
     const form = page.locator("form[action='/auth/google']");
     await form.locator("button:enabled").waitFor();
     // The page keeps the step in its history entry and shows the plain address.
-    assert.equal(page.url(),address("/account"));
-    assert.equal(await form.locator("input[name=captcha]").inputValue(),"synthetic");
-    assert.equal(await page.getByText("Signed out",{exact:true}).count(),1);
+    assert.deepEqual([page.url(),await page.locator("html").getAttribute("lang")],[address(at),lang]);
+    assert.equal(await form.locator("input[name=captcha]").inputValue(),"synthetic",at);
+    if (at === "/account") assert.equal(await page.getByText("Signed out",{exact:true}).count(),1);
     await form.locator("button").click();
     await reaches(page,"/");
     assert.equal(state.posts,1);
@@ -1015,7 +1015,7 @@ check("a model without a photograph shows the drawing of exactly its variant",as
     await page.goto(address("/"+lang+"/products/"+drawn)); await settled(page);
     const under = await picture("article","product");
     // On a phone the drawing stands above the price, as a photograph does.
-    if (width === 390) assert.ok(under <= (await page.locator("article a[href*='/watches']").boundingBox()).y,where+" above the price");
+    if (width === 390) assert.ok(under <= (await page.getByText(tr ? "Teslimat dahil fiyat yok." : "No delivered price yet.",{exact:true}).boundingBox()).y,where+" above the price");
     await page.goto(address("/"+lang+"/compare").replace("id=two","id="+drawn)); await settled(page);
     await picture("article:nth-of-type(2)","comparison");
     // The model beside it has no drawing and keeps the words.

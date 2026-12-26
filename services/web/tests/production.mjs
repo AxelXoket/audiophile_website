@@ -645,7 +645,7 @@ try {
   await view.getByRole("heading", { name: /ananda/i }).waitFor();
   assert.deepEqual(await cardLight(), [0,0]);
   await plugSources(view,true);
-  assert.match(await view.innerText(), /515 EUR/);
+  assert.match(await view.innerText(), /€515/);
   await page.keyboard.press("Escape");
   assert.equal(await view.count(), 0);
   assert.equal(await open.evaluate(button => button === document.activeElement), true);
@@ -867,7 +867,7 @@ try {
       await dialog.locator("figure img").waitFor();
       assert.match(await dialog.innerText(),/Prior lab/);
       await plugSources(dialog,true);
-      assert.match(await dialog.innerText(),/515 EUR/);
+      assert.match(await dialog.innerText(),/€515/);
       await tab.evaluate(() => {
         const card = document.querySelector("article");
         window.transitionProof = new Promise(resolve => {
@@ -877,7 +877,7 @@ try {
             const modal = document.querySelector("dialog[open]");
             resolve({ listed: card.isConnected, waiting: !!modal?.querySelector("[role=status]"),
               stale: !!document.querySelector('a[href="https://desk.invalid/product"]') ||
-                !!modal?.querySelector("figure,dl,a:not([href$='/login'])") || /Frame 1|Prior lab|515 EUR/.test(modal?.textContent ?? "") });
+                !!modal?.querySelector("figure,dl,a:not([href$='/login'])") || /Frame 1|Prior lab|€515/.test(modal?.textContent ?? "") });
           });
           observer.observe(card,{subtree:true,childList:true});
         });
@@ -895,7 +895,7 @@ try {
       await dialog.getByRole("heading",{name:/ananda/i}).waitFor();
       await dialog.getByText(/Prior lab/).waitFor({state:"detached"});
       assert.equal(await dialog.locator("figure").count(),0);
-      assert.match(await dialog.innerText(),/515 EUR/);
+      assert.match(await dialog.innerText(),/€515/);
     } finally {
       barrier.resolve();
       await isolated.close();
@@ -943,12 +943,12 @@ try {
   stage = "catalog documents";
   await page.locator("li a").first().click();
   await page.getByRole("heading", { name: "Satış teklifleri" }).waitFor();
-  await page.getByText(/Teslimat dahil 515 EUR/).first().waitFor();
+  await page.getByText(/Teslimat dahil €515/).first().waitFor();
   const outages = origin + "/api/v1/products/*/measurements?*";
   await page.route(outages, route => route.fulfill({ status: 503, json: {} }));
   await restorePage("article:has(> h1)", 1);
   await text("Ölçümler alınamadı.");
-  await page.getByText(/Teslimat dahil 515 EUR/).first().waitFor();
+  await page.getByText(/Teslimat dahil €515/).first().waitFor();
   await page.unroute(outages);
   await page.getByRole("link", {name:"Katalog",exact:true}).click();
   const boxes = page.locator("li input[type=checkbox]");
@@ -1911,8 +1911,8 @@ try {
     });
     observer.observe(article,{childList:true,subtree:true});
   });
-  // Every product page has the watch link. The link to the offers stands only while there are some.
-  const focused=single.locator('a[href*="/watches"]');
+  // Every product page has the comparison choice. The watch link and the link to the offers stand only while there are some.
+  const focused=single.locator('button[aria-labelledby]');
   await focused.focus();
   assert.ok(await focused.evaluate(node=>node===document.activeElement));
   assert.equal(await exchange("WITHDRAW_PHOTO"), "withdrawn");

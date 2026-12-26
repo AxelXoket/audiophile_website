@@ -12,9 +12,9 @@ import s from "./atelier.module.css";
 import c from "./studio.module.css";
 
 function amount(micros: number, tr: boolean) {
-  return (micros / 1_000_000).toLocaleString(tr ? "tr-TR" : "en-GB", {
-    minimumFractionDigits:2, maximumFractionDigits:6
-  }) + " USD";
+  return (micros / 1_000_000).toLocaleString(tr ? "tr-TR" : "en-US", {
+    style:"currency", currency:"USD", minimumFractionDigits:2, maximumFractionDigits:6
+  });
 }
 // Hands a file to the browser's own download.
 export function saveFile(file: Blob, name: string) {

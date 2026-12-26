@@ -29,8 +29,10 @@ public sealed partial class CatalogTests
 
     // Runs one browser script of the web tests against the HTTPS origin and returns its PASS lines.
     // The script asks for what only this side knows, one word a line. `answer` gives the reply, or null for none.
+    // Each line carries the second it came in, so a slow walk and a hanging one can be told apart. The limit is for the hanging one:
+    // the longest walk takes about 70 seconds alone and more than 90 beside other suites.
     private static async Task<string> RunBrowserScript(string script, AccountHost host, int port, TcpListener renderer,
-        int renderPort, object input, Func<string, Task<string?>> answer, int seconds = 90)
+        int renderPort, object input, Func<string, Task<string?>> answer, int seconds = 180)
     {
         var web = Path.GetFullPath("../../../../../services/web", AppContext.BaseDirectory);
         Assert.True(File.Exists(Path.Combine(web, "build/server/index.js")));
@@ -59,11 +61,12 @@ public sealed partial class CatalogTests
             try
             {
                 var passed = new List<string>();
+                var clock = Stopwatch.StartNew();
                 async Task ReadOutput()
                 {
                     while (await run.StandardOutput.ReadLineAsync(Cancel) is { } line)
                     {
-                        if (line.StartsWith("PASS ", StringComparison.Ordinal)) passed.Add(line.Trim());
+                        if (line.StartsWith("PASS ", StringComparison.Ordinal)) passed.Add($"{clock.Elapsed.TotalSeconds:0.0} s {line.Trim()}");
                         else if (await answer(line) is { } reply) await run.StandardInput.WriteLineAsync(reply);
                     }
                 }
