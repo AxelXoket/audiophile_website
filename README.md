@@ -100,7 +100,6 @@ The account service is the only public entry. The renderer, the reader and Postg
 | [Database design](ddd.md) | Tables, roles and retention |
 | [Content permissions](docs/content.md) | What a source allows. Read it before changing a route or source |
 | [Deployment](docs/deployment.md) | One computer or a server |
-| [Handoff](docs/handoff.md) | The state of this branch and its known limits |
 
 ## Privacy and Security
 
