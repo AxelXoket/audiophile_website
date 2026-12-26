@@ -187,6 +187,9 @@
 .editChoice a{display:inline-flex;align-items:center;min-height:44px;font-weight:500}
 .discussion article{margin-block:16px}.discussion article strong{font-size:17px}.discussion em{color:var(--sub)}
 .discussion :is(article,form) button{margin:6px 8px 0 0}
+/* The ways back into a closed conversation keep a gap side by side and one under the other. */
+.ways{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.discussion form~[role=status]{margin-top:12px}
 .discussion form,.discussion article{max-width:760px}
 .discussion form label{display:block;margin:12px 0}
 .discussion form button{background:var(--brass);color:var(--on);padding-inline:14px;border-radius:5px}
@@ -210,6 +213,10 @@
 .reactions{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;color:var(--sub);font-size:13px}
 .discussion .reactions.reactions>button[type]{margin:0;justify-content:start;text-align:start;padding:0;border:0;border-radius:3px;font-size:13px;color:var(--ink)}
 .discussion .reactions.reactions>button[aria-pressed=true]{color:var(--brass)}
+/* A short word keeps its place in the row and still takes a 44px press. The last one has room to be that wide itself, so no edge of a card cuts it. */
+.reactions>button:last-child{min-width:44px}
+.reactions>button{position:relative}
+.reactions>button::after{content:"";position:absolute;inset-block:0;inset-inline:min(0px,calc((100% - 44px)/2))}
 .discussion button[aria-disabled=true]{opacity:.55;cursor:default}
 @media(hover:hover){.discussion .reactions.reactions>button:hover{color:var(--brass)}}
 
@@ -239,7 +246,7 @@
 }
 .detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child))>*{margin:0}
 .detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child)) h2{font-size:20px;min-width:7em}
-.detail>.discussion>a[href$="/login"]{display:inline-flex;min-height:44px;align-items:center}
+.discussion a[href$="/login"],.toVideo{display:inline-flex;min-height:44px;align-items:center}
 @media(max-width:540px){
   .detail>.discussion:has(>h2+p:not([role])+a:last-child)>h2{flex-basis:100%}
   .detail .product>.compact{grid-template-columns:minmax(0,1fr);gap:12px}

@@ -15,9 +15,11 @@ import { SignIn } from "./sign-in";
 import { actions } from "./actions";
 import { Pending } from "./Pending";
 import { Driver, Guest, Plans, Preview } from "./Studio";
-import { AccountTools } from "./tools";
+import { AccountTools, saveFile } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
 
+// The parts of an account download, in the order of their buttons.
+const parts = { profile: "Profil", collection: "Koleksiyon", watches: "Takipler", requests: "İstekler", comments: "Yorumlar", likes: "Beğeniler" } satisfies Record<Section, string>;
 const periodLabels = {
   active: ["Etkin", "Active"], paid: ["Ödendi", "Paid"],
   ending: ["Dönem sonunda bitecek", "Ends after this period"],
@@ -39,10 +41,11 @@ export default function Member() {
   const [generation, advance] = useState(0);
   const [onward, setOnward] = useState("");
   const [again, setAgain] = useState(false);
+  // The parts whose download has more pages to come.
+  const [further, setFurther] = useState<Section[]>([]);
   const active = useRef<ReturnType<typeof createAccount> | null>(null);
   const departing = useRef(false);
   const signed = useRef(false);
-  const reread = useRef(() => {});
   const reading = useRef<{id:string; tag:string} | null>(null);
   const [tools, setTools] = useState<ReturnType<typeof actions> | null>(null);
 
@@ -73,6 +76,8 @@ export default function Member() {
         if (active.current !== current) return;
         signed.current = state.kind === "member";
         if (signed.current) setAgain(false);
+        // The account drops its download cursors whenever it leaves the member view, also for a moment while it reads again.
+        else setFurther([]);
         setUnread(null);
         advance(n => n + 1);
         if (state.kind === "signed-out") {
@@ -98,6 +103,12 @@ export default function Member() {
             location.replace(next);
             return;
           }
+          if (mode) {
+            // A member has no use for a sign-in address. The section named with it, or the account page, opens at its own address.
+            const { area, page, ids } = selection();
+            location.replace(workspaceUrl(area, page, ids)!);
+            return;
+          }
           if (state.collection) move(n => n < state.collection!.length ? n : 0);
           const session = current.session();
           const premium = premiumVisible(state, Date.now());
@@ -117,7 +128,6 @@ export default function Member() {
       setNotice("");
       setBusy(false);
     };
-    reread.current = reset;
     // Only a page restored from the back-forward cache has left and come back.
     const resume = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -159,11 +169,10 @@ export default function Member() {
     return () => clearTimeout(timer);
   }, [view]);
 
-  // A step that asks for a fresh sign-in is refused while the session stays open. The page reads the account
-  // again and says what to do. A session that the server closed cannot do the step at all.
+  // A step that asks for a fresh sign-in is refused while the session stays open. The request has read the
+  // account again by then, and the page says what to do. A session that the server closed cannot do the step at all.
   function refused(status: number) {
     if (status !== 403) return setAgain(true);
-    if (!signed.current) reread.current();
     setNotice(fresh);
   }
 
@@ -189,16 +198,17 @@ export default function Member() {
   }
 
   function download(section: Section) {
+    // A part keeps its mark until its last page, or until the server asks to start it over.
+    const mark = (more: boolean) => setFurther(list => [...list.filter(item => item !== section), ...(more ? [section] : [])]);
     return run(async current => {
-      const { file, more } = await current.exportPage(section);
+      const { file, more } = await current.exportPage(section).catch(error => {
+        if (error instanceof AccountError && error.status === 409) mark(false);
+        throw error;
+      });
       if (current !== active.current) return;
-      const link = document.createElement("a");
-      const url = URL.createObjectURL(file);
-      link.href = url;
-      link.download = section + ".json";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (more) setNotice(tr ? "Sonraki sayfayı indir." : "Download the next page.");
+      saveFile(file, section + ".json");
+      mark(more);
+      if (more) setNotice(tr ? parts[section] + ": sonraki sayfayı indir." : "Download the next page of " + section + ".");
     });
   }
 
@@ -293,7 +303,8 @@ export default function Member() {
             <a className={view.collection?.length === 0 ? c.collect : undefined} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
             {view.collection?.length ?
               <ul>{view.collection.slice(offset,offset+6).map(item => <li key={item.variantId}>
-                <ProductLink id={item.variantId} page={page} resolve gone={!item.available}/>
+                {/* One item of the row: the name and, under it, the line on what the model is. */}
+                <span><ProductLink id={item.variantId} page={page} resolve about gone={!item.available}/></span>
                 <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>
               </li>)}</ul> : null}
             {offset > 0 && <button onClick={() => move(offset-6)}>{tr ? "Önceki" : "Previous"}</button>}
@@ -305,9 +316,11 @@ export default function Member() {
               {view.save ? tr ? "Sohbet kaydını durdur" : "Stop saving new chats" : tr ? "Yeni sohbetleri kaydet" : "Save new chats"}
             </button>}
             <h2>{tr ? "Verilerini indir" : "Download your data"}</h2>
-            {(["profile", "collection", "watches", "requests", "comments", "likes"] as const).map((section,i) =>
+            <p>{tr ? "Her düğme bir bölümü JSON dosyası olarak indirir." : "Each button downloads one part as a JSON file."}</p>
+            {(Object.keys(parts) as Section[]).map(section =>
               <button key={section} disabled={busy} onClick={() => void download(section)}>
-                {tr ? ["Profil","Koleksiyon","Takipler","İstekler","Yorumlar","Beğeniler"][i] + " · JSON" : "Export " + section}</button>)}
+                {further.includes(section) ? tr ? parts[section] + " · sonraki sayfa" : "Next page of " + section :
+                  tr ? parts[section] + " · JSON" : "Export " + section}</button>)}
           </div>}
           {!preview && target.invalid ? <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p> :
             restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}

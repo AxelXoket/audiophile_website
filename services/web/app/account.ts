@@ -407,7 +407,8 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
       if (signal.aborted && !(error instanceof AccountError && error.status === 401)) signal.throwIfAborted();
       if (error instanceof AccountError) {
         if (error.status === 409) pages.delete(section);
-        if (error.status === 403) clear("signed-out");
+        // A refused export leaves the session open. Only a session the server closed signs the page out.
+        if (error.status === 403) await refresh(true);
         throw error;
       }
       throw new AccountError(503);

@@ -86,8 +86,8 @@ export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"];
     <h3>{tr ? "Video incelemesi" : "Video review"}</h3>
     <p>{clip.channel} ({clip.lang}) <LocalTime value={clip.publishedAt} tr={tr}/></p>
     <p>{tr ? "Yöntem" : "Review method"} {term(clip.method)} · {tr ? "İlişki" : "Disclosure"} {term(clip.disclosure)}</p>
-    <p>{tr ? "Video izninin bitişi" : "Video approval expires"} <LocalTime value={clip.expiresAt} tr={tr}/>.</p>
-    {watch ? <a href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr}/>}
+    <p>{tr ? "Video izninin bitişi" : "Video approval expires"} <LocalTime value={clip.expiresAt} tr={tr}/></p>
+    {watch ? <a className={c.toVideo} href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr}/>}
     <p>{tr ? "Kaynak" : "Source"} <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
       {clip.channel} · YouTube</a></p>
   </section>;

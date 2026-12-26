@@ -61,7 +61,7 @@ internal static class AccountDatabase
                 'accounts.enter_session(bytea,boolean)', 'accounts.sign_out(bytea)', 'accounts.erase_member(bytea)',
                 'accounts.discuss(bytea,text,text,uuid,uuid,text,text)', 'accounts.discussion_export(bytea,text,text)',
                 'accounts.export_page(bytea,text,text)', 'accounts.remove_request(bytea,uuid)',
-                'accounts.chat_history(bytea,boolean)', 'accounts.login_position()',
+                'accounts.chat_history(bytea,boolean)', 'accounts.factor_enabled(bytea)', 'accounts.login_position()',
                 'accounts.start_session(bytea,uuid,bytea,boolean,boolean,bigint)',
                 'accounts.finish_session(bytea,bigint,bytea,bytea,boolean)',
                 'accounts.active_sessions(bytea,integer)', 'accounts.end_sessions(bytea)',

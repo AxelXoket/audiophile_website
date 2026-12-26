@@ -42,7 +42,7 @@ test("guests can read but cannot send a comment or like", async () => {
     requests.push(url);
     return url.endsWith("/me") ? new Response(null,{status:401,headers}) : json(guest);
   }, new AbortController().signal);
-  await client.begin();
+  assert.equal(await client.begin(),null,"a guest has no session tag");
   assert.deepEqual(await client.list(null,null),guest);
   await assert.rejects(client.write({ method:"POST",body:{ text:"test" } }));
   await assert.rejects(client.write({ method:"PUT",id,like:true }));
@@ -113,11 +113,16 @@ test("member pages expire and reports use the active session", async () => {
     assert.equal(init.method, "PUT");
     return new Response(null,{status:204,headers});
   },new AbortController().signal);
-  await client.begin();
+  assert.equal(await client.begin(),headers["X-Session-Scope"],"a member is known by the tag of the session");
   assert.equal(await client.write({method:"PUT",id,like:false,report:true}),"done");
   client.close();
 });
 
+test("a session that cannot be read is an outage, neither a member nor a guest", async () => {
+  const client = discussion("sample", async () => new Response(null,{status:503,headers}),new AbortController().signal);
+  await assert.rejects(client.begin());
+  assert.equal(client.signedOut,false);
+});
 test("a refused write names its reason and keeps the session", async () => {
   let status = 0;
   const client = discussion("fixture", async (url,init) => url.endsWith("/me") ? me() :

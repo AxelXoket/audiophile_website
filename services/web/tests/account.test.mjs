@@ -202,18 +202,36 @@ test("private export refuses unsafe or malformed pages", async () => {
   }
 });
 
-test("stale export requires a new session and a new write token", async () => {
+test("a refused export keeps an open session and reads its write token again", async () => {
   const f = fixture();
   await f.api.refresh();
   f.state.export = () => status(403);
+  f.state.me.csrfToken = "new";
+  await assert.rejects(f.api.exportPage("collection"), {status:403});
+  // The server still knows the session. The page stays a member page and is not told that the session ended.
+  assert.equal(f.view().kind, "member");
+  assert.equal(f.history.filter(view => view.kind === "signed-out").length, 0);
+  assert.equal(f.calls.filter(call => call.path === base + "/export").length, 1);
+  f.state.export = () => attachment({version:1, items:[], next:null, section:"collection"});
+  await f.api.exportPage("collection");
+  assert.equal(f.calls.at(-1).headers.get("X-CSRF-Token"), "new");
+  // A refusal from a session the server closed signs the page out and says so.
+  f.state.export = () => status(403);
+  f.state.me = () => status(401);
   await assert.rejects(f.api.exportPage("collection"), {status:403});
   assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
   await assert.rejects(f.api.exportPage("collection"), {status:401});
-  f.state.me.csrfToken = "new";
-  f.state.export = () => attachment({version:1, items:[], next:null, section:"collection"});
+});
+
+test("a refused export asks the server again while another request holds the page", async () => {
+  const f = fixture();
   await f.api.refresh();
-  await f.api.exportPage("collection");
-  assert.equal(f.calls.at(-1).headers.get("X-CSRF-Token"), "new");
+  f.api.session().reserve(true);
+  f.state.export = () => status(403);
+  const reads = () => f.calls.filter(call => call.path === base + "/me").length, before = reads();
+  await assert.rejects(f.api.exportPage("collection"), {status:403});
+  assert.equal(reads(), before + 1);
+  assert.equal(f.view().kind, "member");
 });
 
 test("free membership shows the real empty collection without a billing offer", async () => {

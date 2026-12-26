@@ -77,7 +77,7 @@ function useLibrary() {
     } catch { if (api === controller.current) fail(true); }
     finally { if (api === controller.current) wait(false); }
   }
-  return { ids, toggle, busy: busy || panel.kind === "loading" || offline, offline, failed, member: !!collection,
+  return { ids, toggle, busy: busy || panel.kind === "loading" || offline, reading: panel.kind === "loading", offline, failed, member: !!collection,
     retry() { fail(false); void controller.current?.refresh(); } };
 }
 
@@ -215,9 +215,11 @@ export default function Browse({ params }: Route.ComponentProps) {
   function save(id: string, name: string) {
     const saved = library.ids.has(id);
     return <button type="button" className={s.save} disabled={library.busy}
-      aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove bookmark" :
+      aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" :
+        // Until the account answers, nobody is asked to sign in.
+        library.reading ? tr ? "Koleksiyon okunuyor" : "Reading the collection" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove bookmark" :
         tr ? "Koleksiyona ekle" : "Save to collection" : tr ? "Kaydetmek için giriş yap" : "Sign in to save")}
-      aria-pressed={saved} onClick={() => void library.toggle(id, query)}>
+      aria-busy={library.reading || undefined} aria-pressed={saved} onClick={() => void library.toggle(id, query)}>
       <Icon name="save" fill={saved}/>
     </button>;
   }

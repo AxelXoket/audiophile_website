@@ -16,6 +16,15 @@ function amount(micros: number, tr: boolean) {
     minimumFractionDigits:2, maximumFractionDigits:6
   }) + " USD";
 }
+// Hands a file to the browser's own download.
+export function saveFile(file: Blob, name: string) {
+  const link = document.createElement("a"), url = URL.createObjectURL(file);
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 const jobLabels = {
   Queued: ["Sırada", "Queued"], Running: ["Çalışıyor", "Running"],
   Interrupted: ["Yarıda kaldı", "Interrupted"], Completed: ["Tamamlandı", "Completed"],
@@ -25,6 +34,15 @@ const costLabels = {
   Reserved: ["Ayrıldı", "Reserved"], Settled: ["Sonuçlandı", "Settled"],
   Released: ["Serbest bırakıldı", "Released"], PartiallySettled: ["Kısmen sonuçlandı", "Partially settled"],
   ReconciliationRequired: ["Mutabakat bekliyor", "Awaiting reconciliation"]
+} as const;
+// Why a model is in a saved report, and what the report could not find.
+const reasonLabels = {
+  catalog: ["Katalogdan", "From the catalog"], reference: ["Seçtiğin model", "A model you chose"],
+  wireless: ["Kablosuz", "Wireless"], "within-budget": ["Bütçeye uygun", "Within budget"]
+} as const;
+const gapLabels = {
+  price: ["Fiyat", "Price"], measurement: ["Ölçüm", "Measurement"], evidence: ["Kaynak", "Evidence"],
+  availability: ["Stok", "Availability"], preferences: ["Tercihler", "Preferences"]
 } as const;
 
 type Api = ReturnType<typeof actions>;
@@ -55,6 +73,10 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   const [history, setHistory] = useState<Result<"history">>();
   const [secret, setSecret] = useState("");
   const [codes, setCodes] = useState<string[]>([]);
+  // After too many wrong setup codes this session can confirm no authenticator. Only a new sign-in can.
+  const [spent, setSpent] = useState(false);
+  // Whether two-step sign-in is on. Unknown until the server answers.
+  const [factor, setFactor] = useState<boolean>();
   const [watches, setWatches] = useState<Result<"watches">>();
   const [notes, setNotes] = useState<Result<"notifications">>();
   const [checking, setChecking] = useState(false);
@@ -67,6 +89,9 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   const [missing, setMissing] = useState(false);
   // Unset until the confirmation has been opened once. After a cancel the first button takes the focus back.
   const [erasing, setErasing] = useState<boolean>();
+  // The block of the security page that was used last. Its notice stands there, not at the end of the page.
+  const [origin, setOrigin] = useState<"sessions" | "factor" | "erase">();
+  const said = (block: typeof origin) => <p role="status">{origin === block ? notice : ""}</p>;
   async function listed<T>(read: Promise<T>) {
     try {
       const rows = await read;
@@ -111,13 +136,21 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   }
 
   // A session that the server already closed cannot close the others or delete the account.
-  const exit = (mode: "all" | "erase") => run(async () => {
+  const exit = (mode: "current" | "all" | "erase") => run(async () => {
     try { await api.leave(mode); }
     catch (error) {
       if (error instanceof AccountError && error.status === 401) refused(401);
       throw error;
     }
   });
+
+  // The browser may refuse the clipboard. The text stays on the page to select by hand.
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice(tr ? "Kopyalandı." : "Copied.");
+    } catch { setNotice(tr ? "Kopyalanamadı. Elle seç." : "Could not copy. Select it by hand."); }
+  }
 
   async function run(action: () => Promise<void>) {
     if (busy || api.signal.aborted) return;
@@ -223,7 +256,11 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
 
   useEffect(() => {
     // The request history stays behind its button. The export service refuses a sign-in older than five minutes.
-    if (area === "security") void run(() => list(1));
+    if (area === "security") void run(async () => {
+      await list(1);
+      // Without an answer the heading stands alone, and the setup stays in reach.
+      setFactor(await api.twoStep().catch(() => undefined));
+    });
   }, [api, area]);
 
   useEffect(() => {
@@ -252,7 +289,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   })[value];
   return <>
     {(busy || checking || waiting) && <Pending tr={tr} compact/>}
-    {area === "security" && <><div className={c.block}>
+    {area === "security" && <><div className={c.block} onClickCapture={() => setOrigin("sessions")}>
     <h2>{tr ? "Cihazlar ve oturumlar" : "Devices and sessions"}</h2>
     {missing && <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>}
     {sessions && <>
@@ -266,38 +303,66 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     <button disabled={busy} onClick={() => {
       if (window.confirm(tr ? "Tüm oturumlar ve bekleyen girişler kapatılsın mı?" : "Sign out everywhere and close pending sign-ins?")) void exit("all");
     }}>{tr ? "Tüm oturumları kapat" : "Sign out everywhere"}</button>
+    {said("sessions")}
     </div>
-    <div className={c.block}>
+    <div className={c.block} onClickCapture={() => setOrigin("factor")}>
     <h2>{tr ? "İki adımlı doğrulama" : "Two-step verification"}</h2>
-    <button disabled={busy} onClick={() => void run(async () => {
+    {factor !== undefined && <p>{factor ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>}
+    {/* An authenticator that is on cannot be set up a second time. */}
+    {!factor && !spent && <button disabled={busy} onClick={() => void run(async () => {
       setCodes([]);
       setSecret("");
       setSecret(await api.setup());
-    })}>{tr ? "Doğrulayıcı kur" : "Set up authenticator"}</button>
+    })}>{tr ? "Doğrulayıcı kur" : "Set up authenticator"}</button>}
+    {secret && <>
+      <p>{tr ? "Anahtarı doğrulayıcıya gir. Onaylayınca diğer oturumlar kapanır." : "Enter this key in your authenticator. Confirming signs out other sessions."}</p>
+      <code data-enrollment="">{secret}</code>
+      <button onClick={() => void copy(secret)}>{tr ? "Anahtarı kopyala" : "Copy key"}</button>
+    </>}
     {secret && <form onSubmit={event => {
       event.preventDefault();
-      const code = String(new FormData(event.currentTarget).get("code"));
+      const field = event.currentTarget.elements.namedItem("code") as HTMLInputElement;
       void run(async () => {
-        const recovery = await api.confirm(code);
+        let recovery: string[];
+        try { recovery = await api.confirm(field.value); }
+        catch (error) {
+          const status = error instanceof AccountError ? error.status : 0;
+          // A refused code leaves the setup open, and the next code is typed over the old one. A setup that
+          // ran out of time refuses every code, so the notice also names a new setup.
+          if (status === 422) {
+            field.focus();
+            field.select();
+            return setNotice(tr ? "Kodu yeniden dene. Olmazsa kurulumu yeniden başlat." : "Try the code again. If it fails, start the setup again.");
+          }
+          if (status !== 429) throw error;
+          // The count belongs to this session, and a new setup does not clear it. The setup closes and the way out takes its place.
+          setSecret("");
+          setSpent(true);
+          return setNotice(tr ? "Çok deneme oldu. Çıkış yapıp yeniden giriş yap." : "Too many attempts. Sign out, then sign in again.");
+        }
         setSecret("");
         setSessions(undefined);
         setCodes(recovery);
+        setFactor(true);
         // Confirming signs out other sessions, so the list has changed.
         await list(1);
       });
     }}>
-      <p>{tr ? "Anahtarı doğrulayıcıya gir. Onaylayınca diğer oturumlar kapanır." : "Enter this key in your authenticator. Confirming signs out other sessions."}</p>
-      <code data-enrollment="">{secret}</code>
       <label>{tr ? "Kurulum kodu" : "Setup code"} <input name="code" required pattern="[0-9]{6}" autoComplete="one-time-code" /></label>
       <button disabled={busy}>{tr ? "Doğrulayıcıyı onayla" : "Confirm authenticator"}</button>
     </form>}
     {codes.length > 0 && <>
       <p>{tr ? "Kodları sakla. Yalnızca bir kez gösterilir." : "Keep these single-use codes safe. They appear only once."}</p>
       {codes.map((value, i) => <code key={i} data-recovery="">{value} </code>)}
+      <button onClick={() => void copy(codes.join("\n"))}>{tr ? "Kodları kopyala" : "Copy codes"}</button>
+      <button onClick={() => saveFile(new Blob([codes.join("\n") + "\n"], { type: "text/plain" }), "recovery-codes.txt")}>
+        {tr ? "Kodları indir" : "Download codes"}</button>
       <button onClick={() => setCodes([])}>{tr ? "Kurtarma kodlarını gizle" : "Hide recovery codes"}</button>
     </>}
+    {said("factor")}
+    {spent && <button autoFocus disabled={busy} onClick={() => void exit("current")}>{tr ? "Çıkış yap" : "Sign out"}</button>}
     </div>
-    <div className={c.block}>
+    <div className={c.block} onClickCapture={() => setOrigin("erase")}>
     <h2>{tr ? "Hesabı sil" : "Delete account"}</h2>
     <p>{tr ? "Hesabın ve şu veriler kalıcı olarak silinir:" : "Your account and this data are deleted for good:"}</p>
     <ul>{(tr ? ["Oturumlar","Koleksiyon","Takipler ve bildirimler","Yorumlar ve beğeniler","Araştırma ve asistan istekleri","Premium üyelik ve kalan süresi"] :
@@ -308,6 +373,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       <button className={c.danger} disabled={busy} onClick={() => void exit("erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</button>
       <button autoFocus disabled={busy} onClick={() => setErasing(false)}>{tr ? "Vazgeç" : "Cancel"}</button>
     </> : <button className={c.danger} autoFocus={erasing === false} disabled={busy} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
+    {said("erase")}
     </div></>}
     {archive && <div className={c.block}>
     <button disabled={busy} onClick={() => void run(() => requests(true))}>{tr ? "İstek geçmişi" : "Request history"}</button>
@@ -328,12 +394,21 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const field = (key: string) => String(form.get(key) ?? "").trim();
+        const price = event.currentTarget.elements.namedItem("maximum");
         void run(async () => {
-          await api.saveWatch({ variantId: field("variant"), topic: field("topic") as typeof watchTopics[number],
-            maximum: field("maximum") ? Number(field("maximum")) : null,
-            alternative: null, seller: null,
-            destination: { market: field("market").toUpperCase(), shipTo: field("shipTo").toUpperCase(),
-              currency: field("currency").toUpperCase() } });
+          try {
+            await api.saveWatch({ variantId: field("variant"), topic: field("topic") as typeof watchTopics[number],
+              maximum: field("maximum") ? Number(field("maximum")) : null,
+              alternative: null, seller: null,
+              destination: { market: field("market").toUpperCase(), shipTo: field("shipTo").toUpperCase(),
+                currency: field("currency").toUpperCase() } });
+          } catch (error) {
+            if (!(error instanceof AccountError) || error.status !== 422) throw error;
+            // The price is the only value typed here. A watch without one has nothing to correct.
+            if (!(price instanceof HTMLInputElement)) return setNotice(tr ? "Bu takip kaydedilemedi." : "This watch could not be saved.");
+            price.focus();
+            return setNotice(tr ? "Fiyatı kontrol et." : "Check the price.");
+          }
           await alerts();
         });
       }}>
@@ -392,17 +467,17 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         </dl>
       </>}
       {job && <>
-        <p>{tr ? "İstek durumu" : "Request status"} {jobLabels[job.state][tr ? 0 : 1]}</p>
-        <p>{tr ? "Ücret durumu" : "Cost status"} {costLabels[job.cost.state][tr ? 0 : 1]}</p>
+        <p>{tr ? "İstek durumu" : "Request status"} · {jobLabels[job.state][tr ? 0 : 1]}</p>
+        <p>{tr ? "Ücret durumu" : "Cost status"} · {costLabels[job.cost.state][tr ? 0 : 1]}</p>
         <p>{tr ? "Kullanılan / üst sınır" : "Spent / ceiling"} · {job.cost.spentMicros == null ? "?" : amount(job.cost.spentMicros,tr)} / {amount(job.cost.ceilingMicros,tr)}</p>
         {job.state === "Completed" && <p role="status">{job.report ?
           (tr ? "Kaydedilen rapor" : "Saved report") : job.reassessment ?
           (tr ? "Güncel kaynaklar" : "Current evidence") : evidenceMissing ?
           (tr ? "Güncel kaynaklara ulaşılamıyor." : "Current evidence unavailable.") :
           (tr ? "Güncel veri yok." : "No current evidence.")}</p>}
-        {job.report?.choices.map(c => <p key={c.variantId}><ProductLink id={c.variantId} page={market} target={c.offer?.destination}/> {c.reason}
+        {job.report?.choices.map(c => <p key={c.variantId}><ProductLink id={c.variantId} page={market} target={c.offer?.destination} resolve/> · {reasonLabels[c.reason][tr ? 0 : 1]}
           {c.offer && <Sale {...c.offer} tr={tr} currency={c.offer.destination.currency} />}</p>)}
-        {job.report?.gaps.map((gap, i) => <p key={i}>{tr ? "Eksik" : "Missing"} {gap}</p>)}
+        {job.report?.gaps.map((gap, i) => <p key={i}>{tr ? "Eksik" : "Missing"} · {gapLabels[gap][tr ? 0 : 1]}</p>)}
         {job.reassessment && <Reading evidence={job.reassessment} page={market}/>}
         {(job.state === "Queued" || job.state === "Running") &&
           <button disabled={busy} onClick={() => void run(async () => {
@@ -413,6 +488,6 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       </>}
       </div>}
     </>}
-    <p role="status">{notice}</p>
+    <p role="status">{area === "security" && origin ? "" : notice}</p>
   </>;
 }

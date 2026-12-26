@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { catalog, displayTime, secureLink, type Page } from "./catalog";
 import { Pending } from "./Pending";
 import { watchDisplay } from "./display";
-import { detailUrl, label, money } from "./catalogDesign";
+import { describe, detailUrl, label, money } from "./catalogDesign";
 import { publicId } from "./journey";
 import type { components } from "./accounts.generated";
 import c from "./studio.module.css";
@@ -17,31 +17,44 @@ function useModel({ id, page, target, resolve = false }: Model) {
   const { market, shipTo, currency } = target ?? page;
   const { lang } = page;
   const key = JSON.stringify([code,market,shipTo,currency,lang]);
-  const [record, setRecord] = useState<{ key:string; title:string | null }>();
+  const [record, setRecord] = useState<{ key:string; title:string | null; about?:string }>();
   useEffect(() => {
     if (!code || !resolve) return;
     const api = catalog(location.origin);
     return watchDisplay(async signal => {
       const row = await api.product({ market, shipTo, currency, lang }, code, signal);
-      const { brand, model } = row.data!.variant;
-      return { title:brand + " " + model, remaining:displayTime(row) };
-    }, (value, error) => setRecord(value ? { key,title:value.title } : error ? {key,title:null} : undefined));
+      const { brand, model, form } = row.data!.variant, tr = lang === "tr";
+      const weight = row.data!.fields?.find(field => field.value.kind === "weight");
+      // What kind of headphone it is, and its weight when the catalog knows it.
+      const about = [label("form", form, tr), weight && describe(weight, tr)?.value].filter(Boolean).join(" · ");
+      return { title:brand + " " + model, about, remaining:displayTime(row) };
+    }, (value, error) => setRecord(value ? { key,title:value.title,about:value.about } : error ? {key,title:null} : undefined));
   }, [code, resolve, market, shipTo, currency, lang, key]);
   const href = code && detailUrl({ lang, market, shipTo, currency }, code);
-  return { href, title:resolve && code && record?.key===key ? record.title : undefined };
+  const known = resolve && code && record?.key===key ? record : undefined;
+  return { href, title:known?.title, about:known?.about };
 }
 
-export function ProductLink(props: Model) {
-  const { href, title } = useModel({ ...props, resolve:props.resolve && !props.gone });
+/** Said after the code of a model whose name the catalog did not give. Plain words, so the two stay in one line of their row. */
+const unread = (tr: boolean) => tr ? " Okunamadı" : " Could not be read";
+
+/** `about` adds one line on what the model is, once the catalog has answered. */
+export function ProductLink(props: Model & { about?: boolean }) {
+  const { href, title, about } = useModel({ ...props, resolve:props.resolve && !props.gone });
+  const tr = props.page.lang === "tr";
   // A model that left the catalog has no page and no name to read. Its code is all that is left of it.
-  if (props.gone) return <span data-gone>{props.id} <small>{props.page.lang === "tr" ? "Artık katalogda yok" : "No longer in the catalog"}</small></span>;
-  return href ? <a href={href}>{title || props.id}</a> : <span>{props.id}</span>;
+  if (props.gone) return <span data-gone>{props.id} <small>{tr ? "Artık katalogda yok" : "No longer in the catalog"}</small></span>;
+  if (!href) return <span>{props.id}</span>;
+  // A code is not a name to read. Until the catalog answers, the link says that it is reading.
+  if (props.resolve && title === undefined) return <a href={href} aria-busy="true">{tr ? "Model okunuyor" : "Reading the model"}</a>;
+  const link = <a href={href}>{title ?? (title === null ? props.id + unread(tr) : props.id)}</a>;
+  return props.about && about ? <>{link} <small data-about>{about}</small></> : link;
 }
 
 export function SelectedModel({id,page}: Pick<Model,"page" | "id">) {
-  const { title } = useModel({id,page,resolve:true});
-  if (title===undefined) return <Pending tr={page.lang==="tr"} compact/>;
-  return <span data-model={id}>{title ?? id}</span>;
+  const { title } = useModel({id,page,resolve:true}), tr = page.lang === "tr";
+  if (title===undefined) return <Pending tr={tr} compact/>;
+  return <span data-model={id}>{title ?? id + unread(tr)}</span>;
 }
 
 function formatTimes(tr:boolean, day:boolean, timeZone?:string) {
@@ -73,12 +86,16 @@ export function Reading({ evidence, page }: { evidence: Evidence; page: Page }) 
     if (!("variantId" in item)) return null;
     const { variantId, offer, facts, opinions, measurements, issueGroups } = item;
     return <article className={c.report} key={variantId}>
-      <h3><ProductLink id={variantId} page={page} target={offer?.destination}/></h3>
+      <h3><ProductLink id={variantId} page={page} target={offer?.destination} resolve/></h3>
       {offer ? <p>{money(offer.total,offer.destination.currency,tr)} · {label("condition", offer.condition ?? "unknown", tr)} · <LocalTime value={offer.observedAt} tr={tr}/>
         {" "}{offer.url ? <a href={offer.url} rel="noreferrer">{offer.source}</a> : offer.source}</p> :
         <p>{tr ? "Uygun güncel teklif yok." : "No eligible current offer."}</p>}
-      {facts.map((fact, i) => <p key={i}>{fact.kind} · {fact.label ?? fact.number} {fact.unit !== "category" && fact.unit}
-        <Sources tr={tr} list={fact.proofs}/></p>)}
+      {facts.map((fact, i) => {
+        // The catalog page names a field and its value in words. A field it cannot name shows its value alone.
+        const named = describe({ value: fact }, tr);
+        return <p key={i}>{named ? named.title + " · " + named.value : <>{fact.label ?? fact.number} {fact.unit !== "category" && fact.unit}</>}
+          {" "}<Sources tr={tr} list={fact.proofs}/></p>;
+      })}
       {measurements.series.map((series, i) => <div key={i}>
         <p>{series.kind} · {series.setup.rig} · {series.setup.method} {series.setup.methodVersion} · {series.setup.channel}</p>
         <p>{series.samples.map(v => v.hz + " Hz · " + v.value + " " + series.unit).join(" / ")}</p>

@@ -88,7 +88,9 @@ class ContentReview(unittest.TestCase):
         # The leads came from a search. Nobody has opened them yet.
         self.assertEqual({"lead", "missing"}, set(found["totals"]["videos"]))
         listed = {(p["brand"], p["model"], p["option"]) for p in book()["products"]}
-        self.assertEqual(listed, {(row["brand"], row["model"], entry["option"]) for row in found["models"] for entry in row["entries"] if entry["videos"]})
+        # Every listed option has a video lead. A model that is only researched may have one too.
+        self.assertLessEqual(listed, {(row["brand"], row["model"], entry["option"]) for row in found["models"] for entry in row["entries"] if entry["videos"]})
+        self.assertGreaterEqual(len(listed), 30)
 
     def test_video_state(self):
         self.assertEqual("missing", self.state("videos"))
@@ -139,6 +141,21 @@ class ContentReview(unittest.TestCase):
             about = dict(en=parts("en", (0, "Sits beside the " + row["model"] + ".")), tr=parts("tr", (0, row["model"] + "'ten hafif.")), measured=[source], heard=[dict(source, topic="bass")])
             with self.subTest(model=row["model"]):
                 content(book, known, [dict(entries[0], description=about), *entries[1:]], TODAY, CONTRACT.read_text("utf-8"))
+
+    def test_the_record_keeps_every_written_text_and_its_state(self):
+        load = lambda name: json.loads((CONTRACT.parents[1] / "services" / "ingestion" / name).read_text("utf-8"), object_pairs_hook=read_unique)
+        book = load("source-review.json")
+        rows = content(book, models(book, load("model-review.json")), load("content-review.json"), TODAY, CONTRACT.read_text("utf-8"))["models"]
+        written = {row["brand"] + " " + row["model"]: row for row in rows if row["description"] != "missing"}
+        self.assertEqual(23, len(written))
+        # A text whose maker page has to be opened again waits as a lead. The others have every source opened.
+        waiting = {"Audeze LCD-3", "Sennheiser HD 599", "Sennheiser HD 800 S", "Sennheiser HD 820", "Sennheiser IE 900"}
+        self.assertEqual(waiting, {name for name, row in written.items() if row["description"] == "lead"})
+        self.assertEqual({"checked"}, {row["description"] for name, row in written.items() if name not in waiting})
+        # The posts about the Elite describe its aluminium option, so none counts for the recorded one.
+        self.assertEqual("rejected", written["Meze Audio Elite"]["opinions"])
+        # No video has all of its answers yet.
+        self.assertEqual({"lead"}, {row["videos"] for row in written.values()})
 
     def test_a_description_source_may_name_a_measurement_thread(self):
         for path in ("index.php?threads/18424/", "index.php?posts/601970/"):

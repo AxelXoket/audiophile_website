@@ -158,6 +158,7 @@ public sealed partial class CatalogTests
     [InlineData("REVOKE USAGE ON SCHEMA alerts FROM catalog_account")]
     [InlineData("REVOKE EXECUTE ON FUNCTION accounts.enter_session FROM catalog_account")]
     [InlineData("REVOKE EXECUTE ON FUNCTION accounts.finish_session FROM catalog_account")]
+    [InlineData("REVOKE EXECUTE ON FUNCTION accounts.factor_enabled FROM catalog_account")]
     [InlineData("REVOKE EXECUTE ON FUNCTION membership.status_for FROM catalog_account")]
     [InlineData("REVOKE EXECUTE ON FUNCTION research.enabled FROM catalog_account")]
     [InlineData("REVOKE EXECUTE ON FUNCTION alerts.save FROM catalog_account")]

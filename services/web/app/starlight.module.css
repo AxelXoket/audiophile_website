@@ -1,5 +1,6 @@
 .cosmos.cosmos{isolation:isolate}
-.cosmos .layout{
+/* The page draws its heading before it knows the reader. The waiting sheet stands in the same grid as the form that follows it. */
+.cosmos .layout,div:has(> .reserve){
   --gap:clamp(24px,5vw,92px);
   --portrait:min(46.5vw,65svh,650px);
   max-width:1176px;
@@ -8,13 +9,14 @@
   min-height:calc(100svh - 142px);
   padding-block:clamp(14px,2.5vh,34px) clamp(28px,5vh,68px);
 }
-.cosmos .glass{
+/* The waiting sheet is the same card as the form that follows it. */
+.cosmos .glass,.reserve + div{
   padding-block:clamp(32px,3vw,48px);
   background:linear-gradient(90deg,color-mix(in srgb,var(--ground) 59%,transparent),var(--ground) 30%);
   border-radius:20px;
   box-shadow:0 14px 60px var(--shade);
 }
-.glass h1{letter-spacing:-.05em;margin-block:18px 30px}
+.glass h1,.reserve + div h1{letter-spacing:-.05em;margin-block:18px 30px}
 .cosmos .glass form:has(input[type=password]){row-gap:15px}
 .cosmos .glass form button{min-height:52px}
 .cosmos .glass form input:not([type=checkbox]){min-height:51px}
@@ -143,7 +145,7 @@
     min-height:0;
     padding-top:0;
   }
-  .reserve + div{padding-block-start:10px}
+  .reserve + div{padding-block-start:10px;border-radius:17px;background:var(--ground)}
   .cosmos .glass{
     border-radius:17px;
     margin-top:calc(-1 * var(--overlap));
@@ -168,11 +170,18 @@
 }
 /* Keep the controls in the opening viewport even beside the longer form. */
 @media(min-width:951px){
-  .feature{align-self:start}
-  .cosmos .layout{padding-top:clamp(0px,calc(15svh - 115px),30px)}
+  .cosmos .layout,div:has(> .reserve){padding-top:clamp(0px,calc(15svh - 115px),30px)}
+}
+/* A tall tablet has room to spare under the form. A share of it goes above, by the height of the screen alone, so the heading stays put. */
+@media(min-width:769px) and (max-width:950px){
+  .cosmos .layout,div:has(> .reserve){padding-top:calc(clamp(14px,2.5vh,34px) + clamp(0px,50svh - 512px,120px))}
+}
+/* The picture and the sheet share the top edge of their row, so the heading stays put when the form arrives or changes. */
+@media(min-width:769px){
+  .feature,.cosmos .glass,.reserve + div{align-self:start}
 }
 @media(min-width:721px) and (max-height:840px){
-  .cosmos .layout{padding-top:0}
+  .cosmos .layout,div:has(> .reserve){padding-top:0}
   .feature{align-self:start}
   .feature figcaption{gap:4px;padding:0}
   .feature .credit{gap:2px}
@@ -206,9 +215,30 @@
 @media(min-width:721px) and (max-width:768px){
   /* Anchor both states at the same edge regardless of their content height. */
   .cosmos .layout,div:has(> .reserve){padding-top:0}
-  .cosmos .glass,.reserve + div{
+  .feature,.cosmos .glass,.reserve + div{
     align-self:start;
     margin-block-start:clamp(0px,50svh - 400px,160px);
-    padding-block:22px;
+  }
+  .cosmos .glass,.reserve + div{padding-block:22px}
+}
+/* A phone on its side is too short for the space above the form. */
+@media(max-width:950px) and (max-height:520px) and (orientation:landscape){
+  /* The heading, the Google button and the first field share the 207 px under the header of a 320 px screen. */
+  .cosmos .layout,div:has(> .reserve){padding-top:0}
+  .cosmos .glass,.reserve + div{padding-block-start:4px}
+  .cosmos .glass h1,.reserve + div h1{font-size:28px;margin-block:0 8px}
+  /* Narrower than a tablet, the picture stands beside the form and no longer above it. */
+  @media(max-width:720px){
+    .cosmos .layout,div:has(> .reserve){
+      --portrait:min(30vw,36svh);
+      --overlap:0px;
+      max-width:none;
+      grid-template-columns:minmax(0,.62fr) minmax(0,1fr);
+      gap:12px;
+      align-items:start;
+    }
+    .feature{grid-template-columns:minmax(0,1fr);padding-block-start:8px}
+    .feature figcaption{place-items:center;text-align:center}
+    .space{top:calc(8px + var(--portrait)*.5 - var(--reach));left:-10%;right:-10%}
   }
 }

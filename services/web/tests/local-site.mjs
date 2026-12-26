@@ -62,7 +62,7 @@ function privateReply(role,key) {
     me:{plan:role,csrfToken:"synthetic"},
     membership:{plan:role,state:role === "free" ? "none" : "active",paidUntil:null,cadence:null},
     collection:[], "membership/sales":{available:false,prices:[]}, "preferences/chat-history":{save:false},
-    notifications:[],watchlist:[],research:{items:[],allowance:null,next:null},
+    notifications:[],watchlist:[],research:{items:[],allowance:null,next:null},authenticator:{enabled:false},
     sessions:{items:[{current:true,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}],hasMore:false},
     "member-comments/one":{items:[],next:null,myName:null,remainingMs:55000}
   };

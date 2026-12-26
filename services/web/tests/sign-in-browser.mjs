@@ -139,6 +139,27 @@ for (const lang of ["tr","en"]) {
     assert.deepEqual([await message("username"),await message("email")],["",said[1]]);
     await ctx.close();
   });
+  check("a refused registration field shows its message under that field, "+lang,async () => {
+    // Each value passes the browser's own check, so the page's message is the one that answers.
+    for (const [name,value] of [["username","ab"],["email","listener@host"],["password","short"],["confirmation","another synthetic password"]]) {
+      const {ctx,page} = await visit("/"+lang+"/register");
+      await fill(page,"register");
+      await page.locator("input[name="+name+"]").fill(value);
+      await page.locator("button[type=submit]:enabled").click();
+      await page.getByRole("alert").first().waitFor({timeout:3000});
+      assert.equal(await page.getByRole("alert").count(),1,name);
+      const place = await page.evaluate(name => {
+        const box = node => { const {top,bottom} = node.getBoundingClientRect(); return {top:Math.round(top),bottom:Math.round(bottom)}; };
+        const fields = [...document.querySelectorAll("main form input:not([type=hidden],[type=checkbox])")], field = fields.find(item => item.name === name);
+        const next = fields[fields.indexOf(field)+1] ?? document.querySelector("main form button[type=submit]");
+        return {field:box(field),message:box(document.getElementById(field.getAttribute("aria-describedby"))),next:box(next),focused:document.activeElement === field};
+      },name);
+      assert.ok(place.focused,name);
+      // The message follows its own field and stands before the next one.
+      assert.ok(place.message.top >= place.field.bottom && place.message.bottom <= place.next.top,name+" "+JSON.stringify(place));
+      await ctx.close();
+    }
+  });
   check("too many attempts show the wait, "+lang,async () => {
     // Seconds up to a minute and a half, then whole minutes that never promise too little.
     for (const [seconds,text] of [["1",t.one],["89",t.soon],["90",t.next],["601",t.later],[null,t.wait]]) {
@@ -177,6 +198,117 @@ for (const lang of ["tr","en"]) {
   });
 }
 
+// Where the picture and the form stand. Read in the page, so the numbers are what a reader sees.
+const stand = () => {
+  const box = node => { const {left,top,right,bottom} = node.getBoundingClientRect(); return {left,top,right,bottom}; };
+  const words = node => { const range = document.createRange(); range.selectNodeContents(node); return box(range); };
+  const heading = document.querySelector("main h1"), figure = document.querySelector("main figure"), art = figure.querySelector("[data-portrait]");
+  // The picture drifts up and down. Its place at rest is what the page laid out.
+  const rest = top => ({...box(art),top,bottom:top+art.offsetHeight});
+  const field = [...document.querySelectorAll("main form input:not([type=checkbox],[type=hidden])")][0];
+  return {width:document.documentElement.clientWidth,height:innerHeight,wide:document.documentElement.scrollWidth,
+    header:box(document.querySelector("header")),heading:box(heading),card:box(heading.closest("main figure ~ *")),field:box(field),
+    send:box([...document.querySelectorAll("main form button")].at(-1)),
+    figure:box(figure),art:rest(box(figure).top+art.offsetTop),sky:box(figure.querySelector("[data-nebula]")),
+    caption:box(figure.querySelector("figcaption")),name:words(figure.querySelector("figcaption strong"))};
+};
+const middle = box => (box.left+box.right)/2;
+const standing = async (lang,mode,width,height,run) => {
+  const ctx = await site.context("guest",{viewport:{width,height},hasTouch:true});
+  try {
+    const page = await ctx.newPage();
+    await page.goto(address("/"+lang+"/"+mode));
+    await settled(page);
+    const seen = await page.evaluate(stand);
+    assert.ok(seen.wide <= seen.width,"sideways scroll "+JSON.stringify(seen));
+    run(seen,JSON.stringify(seen));
+  } finally { await ctx.close(); }
+};
+// A phone on its side is 320 to 430 px tall. The form must be usable without scrolling past a picture.
+for (const [lang,mode] of [["tr","login"],["en","register"]])
+  for (const [width,height] of [[568,320],[640,400],[667,375],[720,520],[800,360],[844,390]])
+    check("a phone on its side shows the heading and the first field, "+lang+" "+mode+" "+width+"x"+height,() =>
+      standing(lang,mode,width,height,({header,heading,card,field,figure,art,sky,caption,name},all) => {
+        assert.ok(card.top >= header.bottom-1 && heading.top >= header.bottom && field.bottom <= height,"first screen "+all);
+        if (width > 720) return;
+        // The picture stands beside the form, clear of the header, with its name under it and its sky behind it.
+        assert.ok(figure.right <= card.left-8 && card.right-figure.left >= .9*(width-15),"side by side "+all);
+        // The drift is 5 px each way.
+        assert.ok(art.top-5 >= header.bottom && caption.top >= art.bottom-1 && name.bottom <= height,"picture and name "+all);
+        assert.ok(Math.abs(middle(name)-middle(art)) <= 2,"name under the picture "+all);
+        assert.ok(Math.abs((sky.top+sky.bottom)-(art.top+art.bottom)) <= 4 && sky.left < art.left && sky.right > art.right,"sky "+all);
+      }));
+// The page draws its heading before it knows the reader. The answer must not move it.
+for (const [width,height] of [[568,320],[800,360],[844,390]])
+  check("the heading keeps its place when the account answer arrives, "+width+"x"+height,async () => {
+    let answer;
+    const held = new Promise(done => { answer = done; });
+    const ctx = await site.context("guest",{viewport:{width,height},hasTouch:true},async (request,url) => { if (url.pathname === "/api/v1/me") await held; });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(address("/tr/login"));
+      const heading = page.locator("main h1:visible");
+      await heading.waitFor();
+      const place = () => heading.evaluate(node => [Math.round(node.getBoundingClientRect().top),getComputedStyle(node).fontSize]);
+      const waiting = await place();
+      assert.equal(await page.locator("main form").count(),0);
+      answer();
+      await page.locator("main form input").first().waitFor();
+      await settled(page);
+      assert.deepEqual(await place(),waiting);
+    } finally { await ctx.close(); }
+  });
+// The waiting sheet stands where the form will stand, whatever the height of that form: beside the picture and under it.
+for (const [width,height] of [[1280,800],[1920,1080],[900,1000],[820,1180],[768,1024],[390,844]]) for (const mode of ["login","register"])
+  check("the heading keeps its place and its width when the account answer arrives, "+mode+" "+width+"x"+height,async () => {
+    let answer;
+    const held = new Promise(done => { answer = done; });
+    const ctx = await site.context("guest",{viewport:{width,height}},async (request,url) => { if (url.pathname === "/api/v1/me") await held; });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(address("/tr/"+mode));
+      const heading = page.locator("main h1:visible");
+      await heading.waitFor();
+      const place = () => heading.evaluate(node => { const { left, top, width } = node.getBoundingClientRect(); return [left,top,width]; });
+      // The corner and the shadow of the card that holds the heading.
+      const look = () => heading.evaluate(node => { const { borderTopLeftRadius, boxShadow } = getComputedStyle(node.closest("[class*=sheet]")); return [borderTopLeftRadius,boxShadow]; });
+      const waiting = await place(), before = await look();
+      const ground = await heading.evaluate(node => getComputedStyle(node.closest("[class*=sheet]")).backgroundImage);
+      assert.equal(await page.locator("main form").count(),0);
+      answer();
+      await page.locator("main form input").first().waitFor();
+      await settled(page);
+      const shown = await place();
+      assert.ok(shown.every((value,i) => Math.abs(value-waiting[i]) <= 1),JSON.stringify({waiting,shown}));
+      // The waiting sheet and the form are one card: the same corner and the same shadow.
+      assert.deepEqual(before,await look());
+      assert.ok(parseFloat(before[0]) >= 17 && !before[1].includes(" 0px 0px 0px 1px"),JSON.stringify(before));
+      // Under the picture of a phone the waiting sheet overlaps nothing, so it is not see-through. Beside the picture it fades like the form.
+      assert.equal(ground === "none",width < 721,ground);
+      if (width < 721) return;
+      // From 721 px the form starts at the top edge of the picture.
+      const tops = await page.evaluate(() => [document.querySelector("main figure"),document.querySelector("main form").closest("[class*=sheet]")].map(node => node.getBoundingClientRect().top));
+      assert.ok(Math.abs(tops[0]-tops[1]) <= 1,JSON.stringify({tops}));
+    } finally { await ctx.close(); }
+  });
+// A tall tablet has spare room under the form. A share of it stands above the form, up to a limit.
+// A screen without spare room gets none. A screen wide enough for the larger picture keeps its form in place, however tall it is.
+check("a tall tablet leaves room above the form and keeps the register button in sight",async () => {
+  const seen = {};
+  for (const [mode,width,height] of [["login",820,1180],["login",820,1024],["register",820,1180],["login",820,1400],["login",1024,1100],["login",1024,1366]])
+    await standing("tr",mode,width,height,({header,card,send}) => { seen[mode+" "+width+"x"+height] = { above:Math.round(card.top-header.bottom), send:Math.round(send.bottom) }; });
+  const tall = seen["login 820x1180"].above, square = seen["login 820x1024"].above;
+  assert.ok(tall >= 100 && square <= 40 && tall-square >= 70 && tall-square <= 86,JSON.stringify(seen));
+  assert.ok(seen["register 820x1180"].above === tall && seen["register 820x1180"].send <= 1180,JSON.stringify(seen));
+  assert.ok(Math.abs(seen["login 820x1400"].above-154) <= 3 && Math.abs(seen["login 1024x1366"].above-seen["login 1024x1100"].above) <= 2,JSON.stringify(seen));
+});
+// An upright phone keeps the picture above the form, also the short one of 480 px.
+for (const [width,height] of [[390,844],[320,480]])
+  check("an upright phone keeps the picture above the form, "+width+"x"+height,() =>
+    standing("tr","login",width,height,({heading,field,art},all) => {
+      assert.ok(art.top < heading.top && art.left < heading.right && heading.left < art.right,"above "+all);
+      assert.ok(field.bottom <= height,"first screen "+all);
+    }));
 try {
   const only = process.env.SIGN_ONLY && new RegExp(process.env.SIGN_ONLY);
   const results = await parallel(checks.filter(item => !only || only.test(item.name)),8,async ({name,run}) => {

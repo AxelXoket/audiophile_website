@@ -26,6 +26,7 @@ internal sealed class AccountHost : IAsyncDisposable
     private readonly WebApplication app;
     internal IMeterFactory Meters => app.Services.GetRequiredService<IMeterFactory>();
     internal NpgsqlDataSource Database => app.Services.GetRequiredService<NpgsqlDataSource>();
+    internal AccessSecurity Access => app.Services.GetRequiredService<AccessSecurity>();
     internal bool Started => app.Lifetime.ApplicationStarted.IsCancellationRequested;
     internal Task<bool> TryStart() => AccountDatabase.StartAsync(app, Cancel);
     private readonly X509Certificate2 certificate;

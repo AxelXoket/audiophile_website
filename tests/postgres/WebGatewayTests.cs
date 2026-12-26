@@ -90,7 +90,8 @@ public class WebGatewayTests
         bool leaked = false;
         server.Run(async context => {
             Interlocked.Increment(ref calls);
-            leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For");
+            leaked = context.Request.Headers.Keys.Any(key => key is "Authorization" or "Cookie" or "X-CSRF-Token" or "X-Forwarded-For" or
+                "User-Agent" or "Referer");
             if (entry)
             {
                 Assert.Equal(clean.Split('?')[0], context.Request.Path.Value);
@@ -130,6 +131,8 @@ public class WebGatewayTests
         client.DefaultRequestHeaders.Add("X-CSRF-Token", "private");
         client.DefaultRequestHeaders.Add("Authorization", "Bearer private");
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.1");
+        client.DefaultRequestHeaders.Add("User-Agent", "private-reader/1.0");
+        client.DefaultRequestHeaders.Add("Referer", "https://127.0.0.1/private");
         var path = scenario switch {
             _ when entry => scenario,
             "document" => "/account",
@@ -198,6 +201,197 @@ public class WebGatewayTests
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
         }
+        await server.StopAsync(ct);
+    }
+
+    // typed address, Accept, what the renderer answers, the fixed address it must be asked for (null: not asked), status.
+    // The catalog row is a page the gateway knows: it is asked for itself.
+    [Theory]
+    [InlineData("/none", "text/html", "page", "/lost", 404)]
+    [InlineData("/none/", "text/html", "page", "/lost", 404)]
+    [InlineData("/de/login", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8", "page", "/lost", 404)]
+    [InlineData("/de/LOGIN", "text/html", "page", "/lost", 404)]
+    [InlineData("/de/catalog?market=TR", "text/html", "page", "/lost", 404)]
+    [InlineData("/de/products/fixture", "text/html", "page", "/lost", 404)]
+    [InlineData("/de/security", "text/html", "page", "/lost", 404)]
+    [InlineData("/de/compare", "text/html", "page", "/lost", 404)]
+    [InlineData("/TR/unknown", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/EN/unknown", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/de/unknown", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/de/products/fixture/more", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/account/more", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/en/unknown", "text/html", "page", "/en/lost", 404)]
+    [InlineData("/tr/unknown?token=private&q=secret", "text/html", "page", "/tr/lost", 404)]
+    [InlineData("/tr/products/fixture/more", "TEXT/HTML", "page", "/tr/lost", 404)]
+    [InlineData("/en/catalog", "text/html", "page", "/en/catalog", 404)]
+    [InlineData("/none", "application/json", "page", null, 404)]
+    [InlineData("/none", "text/html;q=0, application/json", "page", null, 404)]
+    [InlineData("//", "text/html", "page", null, 404)]
+    [InlineData("/tr//", "text/html", "page", null, 404)]
+    [InlineData("/de//login", "text/html", "page", null, 404)]
+    [InlineData("/none", "*/*", "page", null, 404)]
+    [InlineData("/none", null, "page", null, 404)]
+    [InlineData("post:/none", "text/html", "page", null, 404)]
+    [InlineData("/api/v1/unknown", "text/html", "page", null, 404)]
+    [InlineData("/auth/unknown", "text/html", "page", null, 404)]
+    [InlineData("/assets/unknown/file", "text/html", "page", null, 404)]
+    [InlineData("/media/unknown", "text/html", "page", null, 404)]
+    [InlineData("/api/v1/comparisons", "text/html", "page", null, 405)]
+    [InlineData("/none", "text/html", "found", "/lost", 404)]
+    [InlineData("/none", "text/html", "failed", "/lost", 404)]
+    [InlineData("/none", "text/html", "json", "/lost", 404)]
+    [InlineData("/none", "text/html", "closed", null, 404)]
+    [InlineData("/none", "text/html", "slow", "/lost", 404)]
+    [InlineData("/none", "text/html", "cut", "/lost", 404)]
+    [InlineData("/none", "text/html", "stalled", "/lost", 404)]
+    public async Task AnUnknownAddressGetsTheMissingPageAndKeepsItsWords(string typed, string? accept, string renderer,
+        string? asked, int status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        var seen = new List<string>();
+        var names = new List<string>();
+        server.Run(async context => {
+            lock (names) names.AddRange(context.Request.Headers.Keys);
+            // Everything the renderer could read about the request.
+            lock (seen) seen.Add(context.Request.Path + context.Request.QueryString + " " +
+                string.Join(" ", context.Request.Headers.Select(header => header.Key + "=" +
+                    (header.Key == "X-Document-Nonce" ? "random" : header.Value))));
+            if (renderer == "slow") await Task.Delay(Timeout.Infinite, context.RequestAborted);
+            await (renderer switch {
+                "found" => Results.Content("<html>found</html>", "text/html"),
+                "failed" => Results.Content("<html>failed</html>", "text/html", statusCode: 500),
+                "json" => Results.Problem(statusCode: 404),
+                _ => Results.Content("<html>missing</html>", "text/html", statusCode: 404)
+            }).ExecuteAsync(context);
+        });
+        await server.StartAsync(ct);
+        // A renderer that announces a page and ends before it, or announces it and never sends it. Both come
+        // after the headers, so the gateway has already taken the length of the page.
+        using var cut = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        cut.Start();
+        using var hold = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var announced = renderer is not ("cut" or "stalled") ? Task.CompletedTask : Task.Run(async () =>
+        {
+            using var peer = await cut.AcceptTcpClientAsync(ct);
+            var lines = new List<string>();
+            var reader = new StreamReader(peer.GetStream(), System.Text.Encoding.ASCII);
+            for (string? line; !string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct));) lines.Add(line);
+            lock (seen) seen.Add(lines[0].Split(' ')[1] + " " + string.Join(" ", lines.Skip(1).Where(line =>
+                !line.StartsWith("X-Document-Nonce:", StringComparison.OrdinalIgnoreCase))));
+            lock (names) names.AddRange(lines.Skip(1).Select(line => line.Split(':')[0]));
+            await peer.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 4096\r\n\r\n"), ct);
+            if (renderer == "cut") peer.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+            // The stalled renderer keeps the line open until the test is over.
+            else await Task.Delay(Timeout.Infinite, hold.Token).ContinueWith(_ => { }, TaskScheduler.Default);
+        }, ct);
+        var raw = "http://127.0.0.1:" + ((IPEndPoint)cut.LocalEndpoint).Port;
+        var renderers = new Dictionary<string, string> { ["closed"] = "http://127.0.0.1:1", ["cut"] = raw, ["stalled"] = raw };
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, renderers.GetValueOrDefault(renderer, server.Urls.Single()), "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        bool post = typed.StartsWith("post:", StringComparison.Ordinal);
+        // A whole address: one that starts with two slashes is no relative address.
+        using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get,
+            client.BaseAddress!.GetLeftPart(UriPartial.Authority) + (post ? typed[5..] : typed));
+        if (accept != null) request.Headers.TryAddWithoutValidation("Accept", accept);
+        request.Headers.Add("Cookie", "example=private");
+        request.Headers.Add("Referer", "https://127.0.0.1/tr/unknown?token=private");
+        request.Headers.Add("User-Agent", "private-reader/1.0");
+        request.Headers.Add("Accept-Language", "tr-TR");
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        using var response = await client.SendAsync(request, ct);
+        // A missing page waits three seconds for the renderer, for its headers and for its body alike. Other
+        // pages wait fifteen. The client of this test gives up after five.
+        Assert.InRange(started.Elapsed.TotalSeconds, renderer is "slow" or "stalled" ? 2 : 0, 9);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.False(response.Headers.Contains("Location"));
+        bool shown = asked != null && renderer == "page";
+        if (asked == null) Assert.Empty(seen);
+        else
+        {
+            var call = Assert.Single(seen);
+            // The fixed address and no query. No word of the typed address, its query or the visitor's headers travels on.
+            Assert.StartsWith(asked + " ", call);
+            foreach (var word in new[] { "none", "unknown", "fixture", "more", "private", "secret", "market", "Cookie", "Referer", "/de" })
+                Assert.DoesNotContain(word, call, StringComparison.OrdinalIgnoreCase);
+            // The renderer gets its own address and the mark for its scripts. No header of the visitor is among them.
+            Assert.Equal(new[] { "Host", "X-Document-Nonce" }, names.Order(StringComparer.Ordinal));
+        }
+        // An address the gateway did not take keeps the bare answer of the server.
+        var media = shown ? "text/html" : asked != null || renderer == "closed" ? "application/problem+json" : null;
+        if (status != 405) Assert.Equal(media, response.Content.Headers.ContentType?.MediaType);
+        if (media == "application/problem+json")
+            Assert.Equal(404, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
+        await hold.CancelAsync();
+        await announced.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        if (shown)
+        {
+            Assert.Equal("<html>missing</html>", await response.Content.ReadAsStringAsync(ct));
+            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("frame-src 'none'", policy.Split("; "));
+            Assert.Contains("form-action 'self'", policy.Split("; "));
+            Assert.Contains("'strict-dynamic'", policy);
+            Assert.Equal("noindex", Assert.Single(response.Headers.GetValues("X-Robots-Tag")));
+        }
+        await server.StopAsync(ct);
+    }
+
+    [Fact]
+    public async Task OnlyAFewMissingPagesRenderAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        int renders = 0;
+        bool broken = true;
+        var full = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.Run(async context => {
+            if (Volatile.Read(ref broken))
+            {
+                context.Abort();
+                return;
+            }
+            if (Interlocked.Increment(ref renders) == WebGateway.LostRenders) full.SetResult();
+            await release.Task.WaitAsync(context.RequestAborted);
+            await Results.Content("<html>missing</html>", "text/html", statusCode: 404).ExecuteAsync(context);
+        });
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, server.Urls.Single(), "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        async Task<(int Status, string? Media)> Ask()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/none");
+            request.Headers.Add("Accept", "text/html");
+            using var response = await client.SendAsync(request, ct);
+            return ((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType);
+        }
+        // A render that fails gives its place back.
+        for (int failure = 0; failure < WebGateway.LostRenders; failure++)
+            Assert.Equal((404, "application/problem+json"), await Ask());
+        Volatile.Write(ref broken, false);
+        var held = Enumerable.Range(0, WebGateway.LostRenders).Select(_ => Ask()).ToArray();
+        await full.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        // The next one gets the plain answer at once, and the renderer does not hear of it.
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal((404, "application/problem+json"), await Ask());
+        Assert.InRange(waited.ElapsedMilliseconds, 0, 800);
+        Assert.Equal(WebGateway.LostRenders, renders);
+        release.SetResult();
+        Assert.All(await Task.WhenAll(held), answer => Assert.Equal((404, "text/html"), answer));
+        // Every place is free again.
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, WebGateway.LostRenders).Select(_ => Ask())),
+            answer => Assert.Equal((404, "text/html"), answer));
+        Assert.Equal(2 * WebGateway.LostRenders, renders);
         await server.StopAsync(ct);
     }
 

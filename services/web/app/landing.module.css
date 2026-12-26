@@ -97,7 +97,7 @@
 /* A small mark under the drawing that the name below belongs to. It moves with the name, pointer or not, and keeps its size on a smaller drawing. */
 @keyframes mark{from{opacity:0}}
 .drum .piece[data-named]{z-index:205;opacity:1!important}
-.drum .piece[data-named]:not([data-state="pending"]):after{content:"";position:absolute;left:50%;bottom:2%;--dot:calc(7px/var(--size));width:var(--dot);height:var(--dot);margin-left:calc(var(--dot)/-2);border-radius:50%;background:var(--brass);animation:mark .34s var(--rise)}
+.drum .piece[data-named]:not([data-state="pending"]):after{content:"";position:absolute;left:50%;bottom:2%;--dot:calc(7px/var(--size));width:var(--dot);height:var(--dot);margin-left:calc(var(--dot)/-2);border-radius:50%;background:var(--brass);box-shadow:0 0 0 calc(2px/var(--size)) var(--ground);animation:mark .34s var(--rise)}
 .progress{grid-area:1/2;position:relative;z-index:4;justify-self:center;background:var(--ground);box-shadow:0 6px 40px var(--shade);border-radius:36px;padding:0 18px;pointer-events:none;text-align:center}
 .piece img,.print img{display:block;width:100%;height:auto;filter:drop-shadow(0 10px 9px #24170e20)}
 :global(html[data-theme=dark]) :is(.piece,.print) img{filter:drop-shadow(0 10px 9px #0005) drop-shadow(0 0 1px #fffbda35)}

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
-import { pathsFor, widths, checkScroll, returnHome, dragPage, steadyFrames, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair } from "./screen-matrix.mjs";
+import { pathsFor, widths, checkScroll, returnHome, dragPage, pressPage, liftFinger, steadyFrames, settledTop, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair } from "./screen-matrix.mjs";
 import { homeMarket } from "../app/journey.ts";
 import { publicQuery } from "../app/catalog.ts";
 
@@ -120,7 +120,7 @@ async function localResponse(route) {
     const values = {
       me:{plan:role,csrfToken:"synthetic"}, membership:{plan:role,state:role==="free"?"none":"active",paidUntil:null,cadence:null},
       collection:[], "membership/sales":{available:false,prices:[]}, "preferences/chat-history":{save:false},
-      notifications:[],watchlist:[],research:{items:[],allowance:null,next:null},
+      notifications:[],watchlist:[],research:{items:[],allowance:null,next:null},authenticator:{enabled:false},
       sessions:{items:[],hasMore:false},
       "comments/one":{items:[],next:null},"member-comments/one":{items:[],next:null,myName:null,remainingMs:55000}
     };
@@ -756,6 +756,35 @@ async function mobileHeaders() {
           }
         }
         if(await toggle.getAttribute("aria-pressed")==="true") await toggle.click();
+        await settled();
+        // A held finger keeps the page stretched: its frames stop changing while the masthead is out of place.
+        let down=true;
+        const shoot=page.screenshot.bind(page);
+        await pressPage(touch);
+        try {
+          const held=await steadyFrames(page);
+          assert.ok(held.length>=3 && new Set(held.slice(-3)).size===1);
+          const stretched=await captureViewport(page,join(viewports,"stretched.jpg"));
+          assert.throws(()=>checkTop(stretched.first),/painted logo/);
+          // A page that never comes back stays a failure.
+          await assert.rejects(settledTop(page),/painted logo|overscroll in progress/);
+          // The finger lifts after the fourth frame. Three equal frames of the stretched page have been seen by then.
+          let shots=0;
+          page.screenshot=async options=>{
+            const bytes=await shoot(options);
+            if(++shots===4) {
+              down=false;
+              await liftFinger(touch);
+            }
+            return bytes;
+          };
+          await settledTop(page);
+          assert.equal(down,false);
+          console.log("positive control","stretched page",stretched.first.shape);
+        } finally {
+          delete page.screenshot;
+          if(down) await liftFinger(touch);
+        }
       }
     }
   }
@@ -2246,10 +2275,10 @@ async function behavior() {
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true})));
   await page.getByText("Studio Reference 01",{exact:true}).waitFor({state:"detached"});
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
-  await page.getByText("one",{exact:true}).waitFor();
+  await page.getByText("one Could not be read",{exact:true}).waitFor();
   assert.equal(await page.getByText("Studio Reference 01",{exact:true}).count(),0);
   await preview.locator("[data-model=two]").waitFor();
-  assert.deepEqual(await names(),[["one","one"],["two","Studio Monitor 02"]]);
+  assert.deepEqual(await names(),[["one","one Could not be read"],["two","Studio Monitor 02"]]);
   assert.equal(await waves.count(),0);
   await snapshot("model-withdrawn");
   fault="";
@@ -2466,10 +2495,10 @@ async function behavior() {
       assert.deepEqual(await names(),products.slice(0,size).map(({variant:v})=>[v.id,v.brand+" "+v.model]));
       fault="products/one";
       await page.clock.fastForward(15100);
-      await preview.locator("[data-model=one]").filter({hasText:/^one$/}).waitFor();
+      await preview.locator("[data-model=one]").filter({hasText:/^one Okunamadı$/}).waitFor();
       await record("unavailable");
       const remaining=products.slice(1,size).map(({variant:v})=>[v.id,v.brand+" "+v.model]);
-      assert.deepEqual(await names(),[["one","one"],...remaining]);
+      assert.deepEqual(await names(),[["one","one Okunamadı"],...remaining]);
       const frame=shifts.at(-1).frame;
       if(!frame.unsafe) {
         await page.mouse.click(base.spot.x,base.spot.y);

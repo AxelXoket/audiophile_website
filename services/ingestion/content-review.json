@@ -4,27 +4,283 @@
     "model": "DT 770 PRO",
     "option": "80 ohm",
     "variant": "gtin-04010118474743",
-    "description": null,
-    "opinions": [],
+    "description": {
+      "en": "Character: A closed, wired studio headphone. It stands out for punchy bass and a sturdy build. Its weak points are sharp treble and a fixed cable. Sound: Bass is slightly raised, upper mids sit back, treble has a clear peak. That treble suits checking recordings and can tire in music. The stage is wide for a closed headphone. Comfort: In long use some find it comfortable, others too tight. It blocks low sounds poorly and leaks at high volume. Suits: Fits studio monitoring and checking recordings. Not for those sensitive to sharp treble. Needs no amplifier at normal volume; very loud levels may. Measured: Maker data: impedance 80 ohms, sensitivity 96 dB, 375 g with cable. Independent measurement: impedance 91 ohms, 283 g without cable.",
+      "tr": "Karakter: Kapalı, kablolu bir stüdyo kulaklığı. Vuruşlu bası ve sağlam yapısıyla öne çıkıyor. Zayıf yanları keskin tizi ve sabit kablosu. Ses: Bas hafif yüksek, üst orta geride, tizde belirgin bir tepe var. Bu tiz kayıt denetlerken işe yarıyor, müzikte fazla gelebiliyor. Sahnesi kapalı bir kulaklık için geniş. Konfor: Uzun kullanımda kimi dinleyici rahat, kimi baskısını fazla buluyor. Pes sesleri iyi yalıtmıyor, yüksek seste dışarı ses veriyor. Kime uyar: Stüdyoda izleme ve kayıt denetimi için uygun. Keskin tize duyarlı olanlara uymuyor. Normal seste amplifikatör şart değil; çok yüksek ses için gerekebiliyor. Ölçülen: Üretici verisi: 80 ohm empedans, 96 dB duyarlılık, kabloyla 375 g. Bağımsız ölçüm: 91 ohm empedans, kablo hariç 283 g.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://europe.beyerdynamic.com/p/dt-770-pro-80-ohm",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-a-i/dt-770-pro-80-%CF%89/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "bass",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-a-i/dt-770-pro-80-%CF%89/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "durability",
+          "url": "https://soundguys.com/beyerdynamic-dt-770-studio-80ohm-review-15348",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "durability",
+          "url": "https://forum.headphones.com/p/35081",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-a-i/dt-770-pro-80-%CF%89/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://soundguys.com/beyerdynamic-dt-770-studio-80ohm-review-15348",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/03/beyerdynamic-dt770-pro-80-ohms/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://forum.headphones.com/p/51451",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-a-i/dt-770-pro-80-%CF%89/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/03/beyerdynamic-dt770-pro-80-ohms/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.headphones.com/p/35081",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/03/beyerdynamic-dt770-pro-80-ohms/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/35081",
+        "posted": "2019-12-18",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "isolation",
+        "setting": "commute",
+        "position": "positive",
+        "summary": {
+          "en": "Found the isolation and build good and carried it around for a long time.",
+          "tr": "Yalıtımı ve yapısını iyi buldu, uzun süre yanında taşıdı."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/51451",
+        "posted": "2020-03-20",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "soundstage",
+        "setting": "long-term",
+        "position": "positive",
+        "summary": {
+          "en": "Still enjoys the detail and the large stage after many years, with equalisation.",
+          "tr": "Yıllar sonra ayrıntıyı ve geniş sahneyi hâlâ seviyor, ekolayzırla dinliyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/208630",
+        "posted": "2025-04-06",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "bass",
+        "setting": "studio",
+        "position": "mixed",
+        "summary": {
+          "en": "Too much and unclear bass for recording a deep voice, enjoyable for music.",
+          "tr": "Pes ses kaydı için bas fazla ve bulanık, müzikte keyifli."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/193995",
+        "posted": "2024-01-03",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Measured a clear difference between left and right at home and returned the unit.",
+          "tr": "Evde sol ile sağ arasında belirgin fark ölçtü, ürünü iade etti."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/215428",
+        "posted": "2026-02-27",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "durability",
+        "setting": "long-term",
+        "position": "mixed",
+        "summary": {
+          "en": "Likes it after a few years, but the faux leather that holds the pads has begun to crack.",
+          "tr": "Birkaç yıl sonra hâlâ seviyor, ama yastıkları tutan suni deri çatlamaya başladı."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/340550/",
+        "posted": "2020-03-01",
+        "seen": "2026-12-25",
+        "option": "80 ohm",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Names the fixed 3 m cable as the main drawback of this version.",
+          "tr": "Bu sürümün ana eksisi olarak sabit 3 m kabloyu gösteriyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/179202",
+        "posted": "2022-12-13",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "durability",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "One ear cup kept coming off the headband, so the unit went back.",
+          "tr": "Bir kulak kapağı kafa bandından ayrılıp durdu, ürün iade edildi."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/196638",
+        "posted": "2024-03-24",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "The hissing treble went away after adding layers of paper filter.",
+          "tr": "Kâğıt filtre katmanları ekleyince ıslıklı tiz geçti."
+        }
+      }
+    ],
     "videos": [
+      {
+        "id": "liOR3Ngzdvs",
+        "channel": "Tunelighting",
+        "published": "2021-01-07",
+        "lang": "en",
+        "method": "listening",
+        "disclosure": "independent",
+        "note": "Review by a buyer after almost two years with the 80 ohm version. Chapters: cost, comfort, cable, durability, drawbacks, choice of impedance.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      },
+      {
+        "id": "lAv6fcfslCY",
+        "channel": "Wheezy Tech",
+        "published": "2020-04-18",
+        "lang": "en",
+        "method": "comparison",
+        "disclosure": "affiliate",
+        "note": "Review of the 80 ohm version against the 250 ohm one. The description states that its store links are affiliate links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      },
       {
         "id": "es16wbyxAAI",
         "channel": "wikisound",
         "published": "2020-12-25",
-        "lang": null,
-        "method": null,
-        "disclosure": "unknown",
-        "note": "Comparison of three impedances. The channel also sells these models.",
-        "seen": null,
+        "lang": "ru",
+        "method": "measurement",
+        "disclosure": "affiliate",
+        "note": "Covers the 32, 80 and 250 ohm versions in Russian. The description sells the three versions in the channel's own shop.",
+        "seen": "2026-12-25",
         "checks": {
-          "model": null,
-          "variant": null,
-          "independent": null,
+          "model": true,
+          "variant": true,
+          "independent": false,
           "substance": null,
-          "reachable": null,
-          "regions": null,
-          "embeddable": null,
-          "rights": null
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
         }
       }
     ]
@@ -664,27 +920,299 @@
     "model": "HD 800 S",
     "option": "300 ohm",
     "variant": null,
-    "description": null,
-    "opinions": [],
+    "description": {
+      "en": "Character: An open, wired headphone with a detachable cable. It stands out for a very wide stage and for keeping sounds apart. Its weak points are thin bass and a treble that tires some listeners. Sound: Bass is light, the upper mids sit back and the treble has a sharp peak. Equalising tidies up the sound. Comfort: It is found comfortable in long sessions. Suits: Fits a quiet room and listeners who equalise. Not for those who want strong bass, nor for travel. With an equaliser it may need an amplifier. Measured: Figures given in reviews: impedance 300 ohms, sensitivity 102 dB at 1 V, 330 g without cable. Independent measurement: resonance at 5.4 kHz.",
+      "tr": "Karakter: Açık, kablolu bir kulaklık; kablosu çıkarılabiliyor. Çok geniş sahnesi ve sesleri birbirinden ayırmasıyla öne çıkıyor. Zayıf yanları ince bası ve kimi dinleyiciyi yoran tizi. Ses: Bas ince, üst orta geride, tizde keskin bir tepe var. Ekolayzır sesi toparlıyor. Konfor: Uzun dinlemede rahat bulunuyor. Kime uyar: Sessiz odada dinleyene ve ekolayzır kullanana uygun. Güçlü bas isteyene ve yolculuğa uymuyor. Ekolayzırla kullanırken amplifikatör gerekebiliyor. Ölçülen: İncelemelerde verilen değerler: 300 ohm empedans, 1 V'ta 102 dB duyarlılık, kablo hariç 330 g. Bağımsız ölçüm: 5,4 kHz'de rezonans.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://global.sennheiser-hearing.com/products/hd-800-s",
+          "seen": null
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundguys.com/sennheiser-hd-800-s-review-88114/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/18424/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "soundstage",
+          "url": "https://forum.headphones.com/p/150855",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://forum.headphones.com/p/94317",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/2098212/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/601970/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/18424/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/18424/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.headphones.com/p/150855",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/sennheiser-hd-800-s-review-88114/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/601970/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/790321/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/18424/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundguys.com/sennheiser-hd-800-s-review-88114/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/150855",
+        "posted": "2021-11-10",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "A very wide stage that separates sources and makes detail easier to hear.",
+          "tr": "Kaynakları ayıran, ayrıntıyı kolay duyuran çok geniş bir sahne."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/103007",
+        "posted": "2021-02-06",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "treble",
+        "setting": "stock-pads",
+        "position": "positive",
+        "summary": {
+          "en": "Owns both and prefers the S for smoother highs and a little more bass than the HD 800.",
+          "tr": "İkisini de kullanıyor; S'i HD 800'e göre yumuşak tizi ve biraz fazla bası için seçiyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/94317",
+        "posted": "2020-12-25",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Detailed, but a peak in the mid treble becomes tiring. Bass is the weakest part.",
+          "tr": "Ayrıntılı, ama orta tizdeki tepe yoruyor. En zayıf yanı bas."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/601970/",
+        "posted": "2020-12-15",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Comfortable and clear, but too bright even with equalisation. Returned it.",
+          "tr": "Rahat ve net, ama ekolayzırla bile fazla parlak. İade etti."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/601891/",
+        "posted": "2020-12-15",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Excellent with a cut near 6 kHz and a bass boost, yet bass impact still falls short.",
+          "tr": "6 kHz kesintisi ve bas yükseltmesiyle çok iyi, ama bas vuruşu yine eksik."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/2098212/",
+        "posted": "2024-10-01",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "bass",
+        "setting": "long-term",
+        "position": "mixed",
+        "summary": {
+          "en": "Owned and loved it, but the thin bass limited an otherwise excellent headphone.",
+          "tr": "Kullandı ve sevdi, ama ince bas çok iyi bir kulaklığı sınırladı."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/170804",
+        "posted": "2022-08-06",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Finds voices more natural than on the original Focal Clear.",
+          "tr": "Sesleri ilk Focal Clear'a göre daha doğal buluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/199277",
+        "posted": "2024-06-24",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Second day: voices and instruments lack weight, staging is strong with a tube amplifier.",
+          "tr": "İkinci gün: ses ve çalgılarda ağırlık eksik, lambalı amplifikatörle sahne güçlü."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/796563/",
+        "posted": "2021-05-27",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "comfort",
+        "setting": "long-term",
+        "position": "positive",
+        "summary": {
+          "en": "Light, secure and cool on the head, easy to forget while listening.",
+          "tr": "Başta hafif, sağlam ve serin; dinlerken unutuluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/98870",
+        "posted": "2021-01-18",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "The cable was alarmingly hard to unplug. Great staging, weak lows.",
+          "tr": "Kabloyu çıkarmak korkutacak kadar zordu. Sahne çok iyi, alt frekanslar zayıf."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/17609",
+        "posted": "2019-02-11",
+        "seen": "2026-12-25",
+        "option": "300 ohm",
+        "topic": "durability",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "A loaned unit felt mostly solid, but the thin metal rings of the cups flex.",
+          "tr": "Ödünç ürün genelde sağlam, ama kapakların ince metal halkaları esniyor."
+        }
+      }
+    ],
     "videos": [
+      {
+        "id": "UxReqim3KpY",
+        "channel": "Christian Svedin",
+        "published": "2025-06-09",
+        "lang": "en",
+        "method": "listening",
+        "disclosure": "unknown",
+        "note": "Chapters: build and comfort, stage and image, frequency spectrum, final thoughts. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      },
       {
         "id": "kCKJPa4BDfI",
         "channel": "The Headphone Show",
         "published": "2021-05-11",
-        "lang": null,
-        "method": null,
-        "disclosure": "unknown",
-        "note": "Build, tonality, technical performance and conclusion. Verify the S edition and current rights.",
-        "seen": null,
+        "lang": "en",
+        "method": "listening",
+        "disclosure": "affiliate",
+        "note": "Chapters: build, tonality, technicalities, verdict. The description opens with the product page of the shop that runs the channel.",
+        "seen": "2026-12-25",
         "checks": {
-          "model": null,
-          "variant": null,
-          "independent": null,
+          "model": true,
+          "variant": true,
+          "independent": false,
           "substance": null,
-          "reachable": null,
-          "regions": null,
-          "embeddable": null,
-          "rights": null
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
         }
       }
     ]
@@ -1015,6 +1543,3229 @@
           "regions": null,
           "embeddable": null,
           "rights": null
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "model": "ATH-AWKT",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone with a dynamic driver. It stands out for detail. Its weak point is bass that some listeners find too light. Sound: Bass is level and restrained; measured, the lowest bass is weak. Comfort: Found comfortable. Suits: Fits those after detail; not for those after strong bass. It is sensitive to the amplifier and can sound lifeless with a poor match. Measured: Maker data: impedance 48 ohms, sensitivity 102 dB/mW, about 405 g without cable. Independent measurement: at 20 Hz the lowest bass sits 11 dB below the target curve.",
+      "tr": "Karakter: Kapalı, kablolu, dinamik sürücülü bir kulaklık. Ayrıntısıyla öne çıkıyor. Zayıf yanı kimi dinleyiciye az gelen bası. Ses: Bas düz ve ölçülü; en alt bas ölçümde zayıf. Konfor: Rahat bulunuyor. Kime uyar: Ayrıntı arayana uygun; güçlü bas arayana uymuyor. Amplifikatöre duyarlı: yanlış eşleşmede cansız kalabiliyor. Ölçülen: Üretici verisi: 48 ohm empedans, 102 dB/mW duyarlılık, kablo hariç yaklaşık 405 g. Bağımsız ölçüm: en alt bas 20 Hz'de hedef eğrinin 11 dB altında.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.audio-technica.com/en-us/ath-awkt",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://www.audio-technica.co.jp/product/ATH-AWKT",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/oratory1990/over-ear/Audio-Technica%20ATH-AWKT/Audio-Technica%20ATH-AWKT.csv",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://majorhifi.com/audio-technica-ath-awkt-vs-ath-awas-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.hifiguides.com/p/171934",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "treble",
+          "url": "https://forum.hifiguides.com/p/167530",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://forum.hifiguides.com/p/170710",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.hifiguides.com/p/274616",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.hifiguides.com/p/167702",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.hifiguides.com/p/170710",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.hifiguides.com/p/167530",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "jI6j6SGEaOs",
+        "channel": "audio-2g",
+        "published": "2024-07-13",
+        "lang": "it",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 28 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Focal",
+    "model": "Azurys",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone with an aluminium-magnesium dome driver. It stands out for being easy to drive and for a balanced tone. Its weak points are isolation and, for some listeners, pressure on top of the head. Sound: Measured, bass and mids are balanced, with a slight peak in the upper mids. Comfort: Found comfortable, though it can press on top of the head. Its sound can change with the fit. It does not block outside sound well. Suits: Needs no amplifier; fits listening at home and at a desk. Not for those who want noise cancelling, sport use or wireless. Measured: Maker data: impedance 26 ohms, 306 g. Independent measurement: a slight peak at 3.5 kHz.",
+      "tr": "Karakter: Kapalı, kablolu, alüminyum-magnezyum kubbe sürücülü bir kulaklık. Kolay sürülmesi ve dengeli tonuyla öne çıkıyor. Zayıf yanları yalıtımı ve kimi dinleyicide baş üstüne yaptığı baskı. Ses: Ölçümde bas ve orta dengeli, üst ortada hafif bir tepe var. Konfor: Rahat bulunuyor, ama baş üstüne baskı yapabiliyor. Oturuşa göre sesi değişebiliyor. Dış sesi iyi kesmiyor. Kime uyar: Amplifikatör istemiyor; evde ve masada dinlemeye uygun. Gürültü engelleme, spor ya da kablosuz kullanım arayana uymuyor. Ölçülen: Üretici verisi: 26 ohm empedans, 306 g. Bağımsız ölçüm: 3,5 kHz'de hafif tepe.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.focal.com/products/azurys",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/198479",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.rtings.com/headphones/reviews/focal/azurys",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/2274493/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/209518",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/focal-azurys-review-117161/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.rtings.com/headphones/reviews/focal/azurys",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/198479",
+        "posted": "2024-05-29",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "One buyer finds it light on the head and easy to power.",
+          "tr": "Bir alıcı başta hafif ve kolay sürülür buluyor."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/2274493/",
+        "posted": "2025-04-07",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "A pressure point on the crown made it uncomfortable after a short session.",
+          "tr": "Tepedeki baskı noktası kısa bir dinlemeden sonra rahatsız etti."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/209518",
+        "posted": "2025-05-10",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Feels a sharp pressure at the very top of the head.",
+          "tr": "Başın en üstünde keskin bir baskı hissediyor."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/2274484/",
+        "posted": "2025-04-07",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "At an audition it sounded darker and at times dull.",
+          "tr": "Bir denemede daha koyu, yer yer donuk duyuldu."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/205681",
+        "posted": "2025-01-09",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Hears a peak in the upper mids or treble that can turn harsh. Said of three models of the maker together.",
+          "tr": "Üst orta ya da tizde sertleşebilen bir tepe duyuyor. Üreticinin üç modeli için birlikte söylüyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "e-6AehQCPz0",
+        "channel": "SECRETS of Home Theater and High Fidelity",
+        "published": "2025-03-13",
+        "lang": "en",
+        "method": null,
+        "disclosure": "sample",
+        "note": "Runs 7 min. The unit was sent for review.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Focal",
+    "model": "Bathys",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wireless headphone with active noise cancelling. Among noise-cancelling models it stands out for its sound. Its weak point: with an empty battery it does not play, even by cable. Sound: The lowest bass splits opinion: set back for one side, deep and accurate for the other. Comfort: Found comfortable; its weight can tire slighter users. On large heads the headband can run short. Its noise cancelling is found to trail its rivals; it is also rated very good. Suits: Good for travel and the office. Its microphones work over USB, not on the jack cable. Measured: Maker data: 350 g; battery 30 hours over Bluetooth, 35 on the jack cable. Independent measurement: battery test 31.5 hours; about 20 dB less low-pitched noise.",
+      "tr": "Karakter: Kapalı, kablosuz, etkin gürültü engellemeli bir kulaklık. Gürültü engellemeli modeller arasında sesiyle öne çıkıyor. Zayıf yanı pili bitince kabloyla da çalışmaması. Ses: En alt basta görüşler ayrılıyor: geride bulan da var, derin ve doğru bulan da. Konfor: Rahat bulunuyor; ağırlığı ufak yapılı kullanıcıyı yorabiliyor. İri başlarda baş bandı kısa kalabiliyor. Gürültü engellemesi rakiplerinin gerisinde bulunuyor; çok iyi bulan da var. Kime uyar: Yolculuk ve ofis için uygun. Jak kablosunda mikrofonları çalışmıyor, USB'de çalışıyor. Ölçülen: Üretici verisi: 350 g; Bluetooth ile 30 saat, jak kablosuyla 35 saat pil. Bağımsız ölçüm: pil testinde 31,5 saat; pes gürültüde yaklaşık 20 dB azaltma.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.focal.com/products/bathys",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundguys.com/focal-bathys-review-90686/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/177292",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/189819",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/focal-bathys-review-90686/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/176442",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/194988",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/175594",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.rtings.com/headphones/reviews/focal/bathys-wireless",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/focal-bathys-review-90686/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/176442",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "fit",
+          "url": "https://forum.headphones.com/p/176442",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.headphones.com/p/175594",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.headphones.com/p/186878",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/175594",
+        "posted": "2022-10-23",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "isolation",
+        "setting": "commute",
+        "position": "mixed",
+        "summary": {
+          "en": "Noise cancelling fell behind two rivals and was still enough for a flight.",
+          "tr": "Gürültü engelleme iki rakibin gerisinde kaldı, uçuş için yine de yetti."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/175594",
+        "posted": "2022-10-23",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "commute",
+        "position": "positive",
+        "summary": {
+          "en": "Weight and clamp stayed comfortable through a trip.",
+          "tr": "Ağırlığı ve baskısı bir yolculuk boyunca rahat kaldı."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/176442",
+        "posted": "2022-11-06",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "fit",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "The headband did not extend far enough for a large head, and the pair went back.",
+          "tr": "Baş bandı büyük bir baş için yeterince uzamadı, ürün iade edildi."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/176442",
+        "posted": "2022-11-06",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "The sub-bass sits a little below the mid-bass.",
+          "tr": "En alt bas, orta basın biraz gerisinde."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/194988",
+        "posted": "2024-02-01",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Calls the bass very deep.",
+          "tr": "Bası çok derin buluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/177292",
+        "posted": "2022-11-11",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "A spacious stage at first listen. Busy passages sounded congested over Bluetooth and cleaner in DAC mode.",
+          "tr": "İlk dinlemede ferah bir sahne. Yoğun bölümler Bluetooth ile sıkışık, DAC kipinde daha temiz duyuldu."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/186878",
+        "posted": "2023-05-24",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "isolation",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Found the noise cancelling weak and returned the pair.",
+          "tr": "Gürültü engellemeyi zayıf buldu, ürünü iade etti."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/189819",
+        "posted": "2023-08-11",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "office",
+        "position": "positive",
+        "summary": {
+          "en": "The clamp eased after two weeks, and it now stays on all day at work.",
+          "tr": "Baskı iki hafta sonra gevşedi, artık işte bütün gün takılı kalıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/193149",
+        "posted": "2023-12-04",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "firmware",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Finds the volume steps over Bluetooth far too coarse.",
+          "tr": "Bluetooth ile ses basamaklarını fazlasıyla kaba buluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/205681",
+        "posted": "2025-01-09",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Hears a peak in the upper mids or treble that can turn harsh. Said of three models of the maker together.",
+          "tr": "Üst orta ya da tizde sertleşebilen bir tepe duyuyor. Üreticinin üç modeli için birlikte söylüyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "7yJF8VND8vg",
+        "channel": "GearUP with Aaron",
+        "published": "2024-01-17",
+        "lang": "en",
+        "method": null,
+        "disclosure": "sample",
+        "note": "Runs 23 min. The unit was sent for review.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Focal",
+    "model": "Celestee",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone; the maker's own shop does not sell it. It stands out for being easy to drive. Its weak points are a tight clamp and a short cable. Sound: Bass is slightly raised and the upper mids sit slightly forward. Comfort: The clamp is tight; after an hour or two it can press on top of the head. It blocks voices and office noise, not low rumble. Suits: Good for the office and home; it needs no amplifier. Measured: Maker data: impedance 35 ohms, 430 g. Independent measurement: it isolates sounds above 100 Hz.",
+      "tr": "Karakter: Kapalı, kablolu bir kulaklık; üreticinin mağazasında satılmıyor. Kolay sürülmesiyle öne çıkıyor. Zayıf yanları sıkı baskısı ve kısa kablosu. Ses: Bas hafif yüksek, üst orta hafif önde. Konfor: Baskısı sıkı; bir iki saat sonra baş üstünde baskı noktası yapabiliyor. Konuşma ve ofis gürültüsünü kesiyor, pes uğultuyu kesmiyor. Kime uyar: Ofiste ve evde dinlemeye uygun; amplifikatör istemiyor. Ölçülen: Üretici verisi: 35 ohm empedans, 430 g. Bağımsız ölçüm: 100 Hz üstündeki sesleri yalıtıyor.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.focal.com/products/celestee",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundguys.com/focal-celestee-review-66050/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/140751",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://www.headphonesty.com/2022/03/review-focal-celestee/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/143381",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/focal-celestee-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/focal-celestee-review-luxury-closed-back",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://leclaireur.fnac.com/test/457296-test-labo-du-focal-celestee-le-nec-plus-ultra-des-audiophiles/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.rtings.com/headphones/reviews/focal/celestee",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headphones.com/blogs/reviews/focal-celestee-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://enjoythemusic.com/magazine/equipment/0622/Focal_Celestee_Closed_Back_Headphones_Review.htm",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/focal-celestee-review-66050/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/focal-celestee-review-66050/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://leclaireur.fnac.com/test/457296-test-labo-du-focal-celestee-le-nec-plus-ultra-des-audiophiles/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://www.rtings.com/headphones/reviews/focal/celestee",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/143381",
+        "posted": "2021-09-14",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "One buyer finds the clamp a little tiring.",
+          "tr": "Bir alıcı baskıyı biraz yorucu buluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/143381",
+        "posted": "2021-09-14",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "One buyer would like more bass.",
+          "tr": "Bir alıcı daha çok bas istiyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/106887",
+        "posted": "2021-02-24",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "At an audition the stage sounded wide for a closed headphone.",
+          "tr": "Bir denemede sahne kapalı bir kulaklığa göre geniş duyuldu."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/182456",
+        "posted": "2023-02-22",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "durability",
+        "setting": "long-term",
+        "position": "negative",
+        "summary": {
+          "en": "A rattle appeared in one cup after a year, and in the replacement too.",
+          "tr": "Bir yıl sonra bir kapakta tıkırtı çıktı, değiştirilen üründe de oldu."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "e-xTnDQIZjQ",
+        "channel": "headfi",
+        "published": "2021-01-29",
+        "lang": "en",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 12 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sony",
+    "model": "WH-CH720N",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wireless headphone with noise cancelling. It stands out for long battery life and low weight. Its weak point is bass that can cover the mids; its noise cancelling is disputed. Sound: Bass is clearly raised and can cover the mids. The treble can tire at high volume. Comfort: Found light and comfortable. Its noise cancelling splits opinion: weak on low sounds for one side, good enough for the other. Suits: Fits those after long battery life and a light headphone. It may not suit those who expect strong noise cancelling on the road. Measured: Maker data: 192 g. Independent measurement: battery beyond 38 and 40 hours in two tests; low-frequency noise cut by 13 dB in one test, about 20 dB in the other.",
+      "tr": "Karakter: Kapalı, kablosuz, gürültü engellemeli bir kulaklık. Uzun pil ömrü ve hafifliğiyle öne çıkıyor. Zayıf yanı ortayı bastırabilen bası; gürültü engellemesi tartışmalı. Ses: Bas belirgin yüksek, ortayı örtebiliyor. Tiz yüksek seste yorabiliyor. Konfor: Hafif ve rahat bulunuyor. Gürültü engellemesinde görüşler ayrılıyor: pes seslerde zayıf bulan da var, yeterli bulan da. Kime uyar: Uzun pil ve hafif bir kulaklık arayana uygun. Yolculukta güçlü gürültü engelleme bekleyene uymayabiliyor. Ölçülen: Üretici verisi: 192 g. Bağımsız ölçüm: pil iki testte 38 ve 40 saatin üstünde; pes gürültüde bir testte 13, ötekinde yaklaşık 20 dB azaltma.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.sony.jp/headphone/products/WH-CH720N/spec.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundguys.com/sony-wh-ch720n-review-99305/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wh-ch720n-wireless",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.techgearlab.com/reviews/audio/wireless-headphones/sony-wh-ch720n",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "isolation",
+          "url": "https://www.techgearlab.com/reviews/audio/wireless-headphones/sony-wh-ch720n",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundguys.com/sony-wh-ch720n-review-99305/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/sony-wh-ch720n-review-99305/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.techgearlab.com/reviews/audio/wireless-headphones/sony-wh-ch720n",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.soundguys.com/sony-wh-ch720n-review-99305/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "PTRF-Y1zC4Q",
+        "channel": "MCPHONEY",
+        "published": "2025-12-24",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 10 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "model": "99 CLASSICS 2ND GEN",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone with wooden cups. It stands out for being easy to drive, for comfort and for isolation. Its weak point is fine detail, which trails costlier models. Sound: The mid-bass is warm and full; vocals sit slightly forward and close. The treble comes slightly forward; the inserts in the box soften it. Comfort: The clamp is moderate and it stays comfortable in long use. It blocks outside sound well. Suits: Fits listening in noisy places; it needs no costly amplifier. Measured: Maker data: impedance 16 ohms, sensitivity 103 dB/mW, 290 g. Independent measurement: peaks between 5 and 7 kHz.",
+      "tr": "Karakter: Kapalı, kablolu, ahşap kapaklı bir kulaklık. Kolay sürülmesi, konforu ve yalıtımıyla öne çıkıyor. Zayıf yanı ince ayrıntısı: pahalı modellerin gerisinde kalıyor. Ses: Orta bas sıcak ve dolgun; vokaller hafif önde ve yakın. Tiz hafif öne çıkıyor; kutudaki ekler yumuşatıyor. Konfor: Baskısı orta, uzun kullanımda rahat. Dış sesi iyi kesiyor. Kime uyar: Gürültülü ortamda dinleyene uygun; pahalı amplifikatör istemiyor. Ölçülen: Üretici verisi: 16 ohm empedans, 103 dB/mW duyarlılık, 290 g. Bağımsız ölçüm: 5 ile 7 kHz arasında tepeler.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://mezeaudio.com/pages/99-classics-v2",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://everydaylistening.net/2026/03/05/meze-99-classics-2nd-gen-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://headfonics.com/meze-audio-99-classics-2nd-generation-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headfonics.com/meze-audio-99-classics-2nd-generation-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://headfonics.com/meze-audio-99-classics-2nd-generation-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://everydaylistening.net/2026/03/05/meze-99-classics-2nd-gen-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://headfonics.com/meze-audio-99-classics-2nd-generation-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.pragmaticaudio.com/reviews/2026/01/meze-audio-99-classics-v2/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/213316",
+        "posted": "2025-11-08",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "A paper towel under the pad softens the treble a little.",
+          "tr": "Yastığın altına konan kâğıt havlu tizi biraz yumuşatıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/214406",
+        "posted": "2026-01-03",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "durability",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "A new buyer praises the build of the cables and the sound.",
+          "tr": "Yeni bir alıcı kabloların işçiliğini ve sesi övüyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "kUu8u0aomF8",
+        "channel": "Nightmare Audio Reviews",
+        "published": "2026-08-18",
+        "lang": "en",
+        "method": null,
+        "disclosure": "independent",
+        "note": "Runs 26 min. Listed as independent of the maker and of sellers.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "model": "Elite",
+    "option": "Tungsten",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired planar magnetic headphone; this entry is the Tungsten finish. It stands out for comfort and a warm tone. Its weak point is warm, full bass that can veil detail. Sound: Bass is warm and full, and changes with the pads fitted. With the leather-faced pads the treble is smooth, not harsh. Vocals can sit a little back and sound hazy. Comfort: The clamp is light and it stays comfortable for hours. Suits: Fits those after a warm tone that does not tire. It is easy to drive. Measured: Maker data: impedance 32 ohms, sensitivity 101 dB/mW, 433 g. Independent measurement (aluminium Elite): impedance about 34 ohms, sensitivity below the maker's figure.",
+      "tr": "Karakter: Açık, kablolu, düzlemsel manyetik bir kulaklık; bu kayıt Tungsten renkli sürümü. Konforu ve sıcak tonuyla öne çıkıyor. Zayıf yanı ayrıntıyı perdeleyebilen sıcak, dolgun bası. Ses: Bas sıcak ve dolgun; takılan yastığa göre değişiyor. Tiz deri içeren yastıkla yumuşak, sert değil. Vokaller biraz geride, puslu kalabiliyor. Konfor: Baskısı hafif, saatlerce rahat. Kime uyar: Sıcak, yormayan ton arayana uygun. Kolay sürülüyor. Ölçülen: Üretici verisi: 32 ohm empedans, 101 dB/mW duyarlılık, 433 g. Bağımsız ölçüm (alüminyum Elite): yaklaşık 34 ohm empedans, duyarlılık üretici değerinin altında.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://mezeaudio.com/pages/elite",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/304-meze-audio-elite-headphones",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://www.techpowerup.com/review/meze-elite-open-back-planar-magnetic-headphones/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://twister6.com/2023/11/11/meze-audio-elite-tungsten/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.headphones.com/p/143912",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://twister6.com/2023/11/11/meze-audio-elite-tungsten/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://twister6.com/2023/11/11/meze-audio-elite-tungsten/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://twister6.com/2023/11/11/meze-audio-elite-tungsten/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/189383",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/141859",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/141859",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.techpowerup.com/review/meze-elite-open-back-planar-magnetic-headphones/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/304-meze-audio-elite-headphones",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/143912",
+        "posted": "2021-09-18",
+        "seen": "2026-12-25",
+        "option": "aluminium",
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "A buyer hears open, revealing highs without glare.",
+          "tr": "Bir alıcı tizleri açık ve ayrıntılı, parlamasız duyuyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/189383",
+        "posted": "2023-07-31",
+        "seen": "2026-12-25",
+        "option": "aluminium",
+        "topic": "bass",
+        "setting": "stock-pads",
+        "position": "negative",
+        "summary": {
+          "en": "With the leather pads the upper bass blooms and clouds the mids.",
+          "tr": "Deri yastıklarla üst bas kabarıyor ve ortaları bulandırıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/141859",
+        "posted": "2021-09-02",
+        "seen": "2026-12-25",
+        "option": "aluminium",
+        "topic": "bass",
+        "setting": "stock-pads",
+        "position": "negative",
+        "summary": {
+          "en": "On a short loan with the Alcantara pads the bass lacked punch.",
+          "tr": "Kısa bir ödünç dinlemede, Alcantara yastıklarla bas vuruşsuz kaldı."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/152727",
+        "posted": "2021-11-27",
+        "seen": "2026-12-25",
+        "option": "aluminium",
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Hears a stage that is neither wide nor small.",
+          "tr": "Sahneyi ne geniş ne dar duyuyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "IU2H7w0BvrY",
+        "channel": "Matt Coykendall",
+        "published": "2026-12-11",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 12 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "FiiO",
+    "model": "FA7",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A wired in-ear headphone with four balanced armature drivers and a detachable cable. It stands out for fit and isolation. Its weak point is a warm, bass-heavy tone that can cover the other ranges. Sound: The tone is warm and bass-heavy, and the bass can spill into the mids. The lowest bass is strong. The upper treble splits opinion: rolled off early for one side, well extended for the other. Comfort: It stays easy to wear in long sessions. Suits: Fits those who like a warm, bass-heavy tone. It is easy to drive; being sensitive, it can let a faint hiss through. Measured: Maker data: impedance 23 ohms, sensitivity 110 dB/mW, 5.3 g per earpiece. Independent measurement: the two channels match almost exactly.",
+      "tr": "Karakter: Kulak içi, kablolu, dört dengeli armatürlü bir kulaklık; kablosu çıkarılabiliyor. Oturuşu ve yalıtımıyla öne çıkıyor. Zayıf yanı öbür bölgeleri örtebilen sıcak, baslı tonu. Ses: Ton sıcak ve baslı; bas ortaya taşabiliyor. En alt bas güçlü. Üst tizde görüşler ayrılıyor: erken azaldığını söyleyen de var, iyi uzandığını söyleyen de. Konfor: Uzun dinlemede rahat. Kime uyar: Sıcak, baslı ton sevene uygun. Kolay sürülüyor; hassas olduğu için hafif hışırtı duyulabiliyor. Ölçülen: Üretici verisi: 23 ohm empedans, 110 dB/mW duyarlılık, tek kulaklık 5,3 g. Bağımsız ölçüm: iki kanalın sesi neredeyse eşit.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.fiio.com/fa7",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://hear.audio/2019/01/08/fiio-fa7-quad-ba-iem-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://crinacle.com/2019/08/28/cliffnotes-fiios-fa1-fa7-and-fh7-mainstream/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.hifiguides.com/p/174333",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://headfonics.com/2019/02/fiio-fa7-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.hifiguides.com/p/513127",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://www.headphonesty.com/2019/05/review-fiio-fa7/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://moonstarreviews.net/fiio-fa7-quad-driver-iem-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.audiophile-heaven.com/2019/09/perfect-one-trick-pony-fiio-fa7-iems.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://hear.audio/2019/01/08/fiio-fa7-quad-ba-iem-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://hear.audio/2019/01/08/fiio-fa7-quad-ba-iem-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audiophile-heaven.com/2019/09/perfect-one-trick-pony-fiio-fa7-iems.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audiophile-heaven.com/2019/09/perfect-one-trick-pony-fiio-fa7-iems.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://soundnews.net/headphones/iems/fiio-fa7-review-faster-harder-scooter/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://hear.audio/2019/01/08/fiio-fa7-quad-ba-iem-review/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/2287443/",
+        "posted": "2025-04-22",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "After a week one pair began to ring on certain high vocal notes.",
+          "tr": "Bir hafta sonra bir çift bazı tiz vokal notalarında çınlamaya başladı."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "Ttjkpo_Nht0",
+        "channel": "Soundnews",
+        "published": "2019-04-03",
+        "lang": "en",
+        "method": null,
+        "disclosure": "sample",
+        "note": "Runs 11 min. The unit was sent for review.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "FiiO",
+    "model": "FT13",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone. It stands out for a comfortable fit. Its weak point is hard, bright treble. Sound: The two pad sets in the box change the sound: bass is clearly raised with suede, more controlled with leather. With leather pads the treble is hard and bright. The stage is spacious for a closed headphone. Comfort: The clamp is moderate to light and comfortable for long; on small heads it can be too big and loose. Isolation is good, not perfect. Suits: Fits those after strong bass in a closed headphone; not for those sensitive to hard treble. Easy to drive; it needs no strong amplifier. Measured: Maker data: impedance 32 ohms, about 356 g without cable, clamp 4.2 newtons. Independent measurement: clamp 1.8-2.5 newtons.",
+      "tr": "Karakter: Kapalı, kablolu bir kulaklık. Rahat oturuşuyla öne çıkıyor. Zayıf yanı sert, parlak tizi. Ses: Kutudaki iki yastık sesi değiştiriyor: süet yastıkla bas belirgin yüksek, deri yastıkla daha denetimli. Tiz deri yastıkla sert ve parlak. Sahnesi kapalı bir kulaklık için ferah. Konfor: Baskısı orta ile hafif arası, uzun dinlemede rahat; küçük başlarda büyük ve gevşek kalabiliyor. Yalıtımı iyi, kusursuz değil. Kime uyar: Güçlü baslı, kapalı bir kulaklık arayana uygun; sert tize duyarlı olana uymuyor. Kolay sürülüyor, güçlü amplifikatör istemiyor. Ölçülen: Üretici verisi: 32 ohm empedans, kablo hariç yaklaşık 356 g, baskı 4,2 newton. Bağımsız ölçüm: baskı 1,8-2,5 newton.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.fiio.com/ft13",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://diyaudioheaven.wordpress.com/headphones/measurements/fiio/ft13/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://diyaudioheaven.wordpress.com/headphones/measurements/fiio/ft13/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.techradar.com/audio/headphones/fiio-ft13-wired-headphones-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.pragmaticaudio.com/reviews/2025/12/fiio-ft13/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://soundgale.com/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://headfonics.com/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://headphones.com/blogs/reviews/did-fiio-nail-their-ft1-upgrade-fiio-ft13-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://unheardlab.com/2025/11/25/fiio-ft13-review-the-case-of-overengineering/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://soundgale.com/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/did-fiio-nail-their-ft1-upgrade-fiio-ft13-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://soundgale.com/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.techradar.com/audio/headphones/fiio-ft13-wired-headphones-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://mobileaudiophile.com/closed-back-headphone-reviews/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://soundgale.com/fiio-ft13-review/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/216527",
+        "posted": "2026-05-24",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Heard distortion at moderate volume on one unit, which may have been faulty.",
+          "tr": "Bir üründe orta ses düzeyinde bozulma duydu; ürün kusurlu olabilir."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "WcZoozDFYwE",
+        "channel": "Porta.Fi",
+        "published": "2025-09-18",
+        "lang": "en",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 22 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "model": "HD 599",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired headphone with a detachable cable. It stands out for comfort and a warm sound that does not tire. Its weak points are bass that can spill into the mids and a weak lowest bass. Sound: The mid-bass is raised and can spill into the mids; the lowest bass rolls off. The treble is soft, not harsh; the very top sits a little back. Comfort: Light and easy to wear for hours. Being open, it does not isolate and it leaks sound. Suits: Fits relaxed listening at home; it needs no amplifier. Not for mixing or studio work. Measured: Maker data: impedance 50 ohms, sensitivity 106 dB at 1 V, 250 g. Independent measurement: mid-bass raised by 5 dB.",
+      "tr": "Karakter: Açık, kablolu bir kulaklık; kablosu çıkarılabiliyor. Konforu ve yormayan, sıcak sesiyle öne çıkıyor. Zayıf yanları orta seslere taşabilen bası ve zayıf kalan en alt bası. Ses: Orta bas yüksek, orta seslere taşabiliyor; en alt bas azalıyor. Tiz yumuşak, sert değil; en üst tiz biraz geride. Konfor: Hafif, saatlerce rahat. Açık olduğu için yalıtmıyor, sesi dışarı sızıyor. Kime uyar: Evde, rahat dinleme için uygun; amplifikatör istemiyor. Miks ve stüdyo işi için uygun değil. Ölçülen: Üretici verisi: 50 ohm empedans, 1 V'ta 106 dB duyarlılık, 250 g. Bağımsız ölçüm: orta bas 5 dB yüksek.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://us.sennheiser-hearing.com/products/hd-599",
+          "seen": null
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/959994/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/181046",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/83295",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "treble",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.headphones.com/p/96891",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://diyaudioheaven.wordpress.com/measurements/brands-s-se/hd599/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/sennheiser-hd-599-review-73988/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/959994/",
+        "posted": "2021-11-02",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "home",
+        "position": "positive",
+        "summary": {
+          "en": "Calls it a dream to wear, in bed too.",
+          "tr": "Takması çok rahat diyor, yatakta bile."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/181046",
+        "posted": "2023-01-21",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "The mid-bass can turn a little boomy.",
+          "tr": "Orta bas biraz uğultulu olabiliyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/96891",
+        "posted": "2021-01-07",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Praises the treble and the upper range.",
+          "tr": "Tizi ve üst bölgeyi övüyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "lgNIKaTK3QI",
+        "channel": "MXDOUT",
+        "published": "2017-04-28",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 17 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "model": "HD 820",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone with a dynamic driver. It stands out for comfort. Its weak point is tonal balance: the bass sounds cut off from the mids. Sound: The upper bass is raised, with a dip just above it. The treble is slightly sharp, noticeably on female vocals. The stage is wide for a closed headphone. Comfort: The clamp is light and it stays comfortable for long; it also fits over glasses. It blocks outside sound to a degree. Suits: Fits home listening; not for phones or use on the move. Measured: Maker data: impedance 300 ohms, sensitivity 103 dB at 1 V, 360 g without cable. Independent measurement: 409 g; with or without cable is not stated.",
+      "tr": "Karakter: Kapalı, kablolu, dinamik sürücülü bir kulaklık. Konforuyla öne çıkıyor. Zayıf yanı ton dengesi: bas orta seslerden kopuk duruyor. Ses: Üst bas yüksek, hemen üstünde bir çukur var. Tiz hafif keskin, kadın vokallerinde belirgin. Sahnesi kapalı bir kulaklık için geniş. Konfor: Baskısı az, uzun süre rahat; gözlüğün üstüne de oturuyor. Dış sesi bir ölçüde kesiyor. Kime uyar: Evde dinleyene uygun; telefonla ve hareket halinde kullanıma uygun değil. Ölçülen: Üretici verisi: 300 ohm empedans, 1 V'ta 103 dB duyarlılık, kablo hariç 360 g. Bağımsız ölçüm: 409 g; kablolu mu kablo hariç mi belirtilmiyor.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://us.sennheiser-hearing.com/products/hd-820",
+          "seen": null
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://enjoythemusic.com/magazine/equipment/0421/Sennheiser_HD820_Closed_Back_Stereo_Headphones_Review.htm",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/756629/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audiosciencereview.com/forum/index.php?posts/1713135/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-hd820-review-flagship-closed-back-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://enjoythemusic.com/magazine/equipment/0421/Sennheiser_HD820_Closed_Back_Stereo_Headphones_Review.htm",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-hd820-review-flagship-closed-back-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-hd820-review-flagship-closed-back-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://forum.headphones.com/p/208053",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-hd820-review-flagship-closed-back-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/15389",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "fit",
+          "url": "https://forum.headphones.com/p/15389",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/22740/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-hd820-review-flagship-closed-back-headphones",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/1713135/",
+        "posted": "2023-09-11",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "The most comfortable closed headphone this listener has tried.",
+          "tr": "Bu dinleyicinin denediği en rahat kapalı kulaklık."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/756629/",
+        "posted": "2021-04-23",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "The low range feels a little cut off from the rest.",
+          "tr": "Alt bölge geri kalandan biraz kopuk duruyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/208053",
+        "posted": "2025-03-13",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "soundstage",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Praises the sense of space and the deep sub-bass with organ music.",
+          "tr": "Org müziğinde ferahlığı ve derin alt bası övüyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/15389",
+        "posted": "2018-12-31",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "fit",
+        "setting": "glasses",
+        "position": "positive",
+        "summary": {
+          "en": "Sits over glasses and causes no sore spots.",
+          "tr": "Gözlüğün üstüne oturuyor, acıtan nokta yapmıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/15389",
+        "posted": "2018-12-31",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "The mids sound a little thin and distant.",
+          "tr": "Ortalar biraz ince ve uzak duyuluyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/15389",
+        "posted": "2018-12-31",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "Tight, fast bass that is slightly lean.",
+          "tr": "Sıkı ve hızlı bir bas, biraz zayıf."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "cJrdtbIZjss",
+        "channel": "L.Dre",
+        "published": "2022-08-12",
+        "lang": "en",
+        "method": null,
+        "disclosure": "independent",
+        "note": "Runs 7 min. Listed as independent of the maker and of sellers.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "HIFIMAN",
+    "model": "HE-R9",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone. It stands out for big, fun bass. Its weak point: that bass covers the mids. Sound: Bass is clearly raised and spills into the mids. The treble splits opinion: easy for one side, piercing for the other. The stage is wide. Comfort: It is light, though the headband can bother in long use. It does not block outside sound well. Suits: Fits those after fun, bass-heavy listening; not for those after a flat, reference sound. It is easy to drive and plays from portable devices too. Measured: Maker data: impedance 60 ohms in the wired guide, 32 ohms in the wireless version's guide; 328 g. Independent measurement: bass about 9 dB above the lower mids.",
+      "tr": "Karakter: Kapalı, kablolu bir kulaklık. Gür, eğlenceli basıyla öne çıkıyor. Zayıf yanı bu basın orta sesleri örtmesi. Ses: Bas belirgin yüksek, orta seslere taşıyor. Tizde görüşler ayrılıyor: rahat bulan da var, delici bulan da. Sahnesi geniş. Konfor: Hafif, ama baş bandı uzun kullanımda rahatsız edebiliyor. Dış sesi iyi kesmiyor. Kime uyar: Eğlenceli, baslı dinleme arayana uygun; düz, referans ses arayana uymuyor. Kolay sürülüyor, taşınabilir cihazla da çalıyor. Ölçülen: Üretici verisi: kablolu kılavuzda 60, kablosuz sürüm kılavuzunda 32 ohm empedans; 328 g. Bağımsız ölçüm: bas alt orta seslere göre yaklaşık 9 dB yüksek.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://hifiman.com/products/he-r9",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://hifiman.com/attachments/file/20250211/20250211035545_31997.pdf",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://hifiman.com/attachments/file/20250211/20250211035448_14150.pdf",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.techpowerup.com/review/hifiman-he-r9-closed-back-headphones/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench notes",
+          "url": "https://kuulokenurkka.com/en/affordable-closed-back-headphones-in-the-comparison-what-you-get-for-100-200-euros/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "bass",
+          "url": "https://headfonics.com/hifiman-he-r9-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.techpowerup.com/review/hifiman-he-r9-closed-back-headphones/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.techpowerup.com/review/hifiman-he-r9-closed-back-headphones/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.soundphilereview.com/reviews/hifiman-he-r9-review-37819/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/02/hifiman-he-r9/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/02/hifiman-he-r9/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.soundphilereview.com/reviews/hifiman-he-r9-review-37819/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.techpowerup.com/review/hifiman-he-r9-closed-back-headphones/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.techpowerup.com/review/hifiman-he-r9-closed-back-headphones/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/02/hifiman-he-r9/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.pragmaticaudio.com/reviews/2024/02/hifiman-he-r9/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.hifiguides.com/p/394057",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.soundphilereview.com/reviews/hifiman-he-r9-review-37819/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.hifiguides.com/p/382938",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "iTd53OnFhE4",
+        "channel": "Amplify Audio Reviews",
+        "published": "2022-12-21",
+        "lang": "en",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 9 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sennheiser",
+    "model": "IE 900",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A wired in-ear headphone with one dynamic driver and three cables. It stands out for its bass. Its weak point is the midrange. Sound: Bass is deep and textured, not bloated. Female vocals can sound veiled. Measured, the treble sits slightly under the target curve. Comfort: The boxed silicone tips may not seal well; other tips may be needed. Worn deep, its body can press on the ear. Suits: Fits those who care about bass quality; it may not suit vocal-led listening. It takes a little power; some listeners prefer a desktop amplifier. Measured: Maker data: impedance 16 ohms in the spec table, 18 in the feature list; sensitivity 123 dB at 1 V. Independent measurement: isolation up to 45 dB at high frequencies, far less in the bass.",
+      "tr": "Karakter: Kulak içi, kablolu, tek dinamik sürücülü bir kulaklık; üç kabloyla geliyor. Basıyla öne çıkıyor. Zayıf yanı orta sesleri. Ses: Bas derin ve dokulu, şişkin değil. Kadın vokalleri perdeli kalabiliyor. Tiz ölçümde hedef eğrinin hafif altında. Konfor: Kutudaki silikon uçlar kulağı iyi kapatmayabiliyor, başka uç gerekebiliyor. Derin takınca gövdesi kulağa baskı yapabiliyor. Kime uyar: Bas kalitesine önem verene uygun; vokal ağırlıklı dinleyene uymayabiliyor. Biraz güç istiyor; kimi dinleyici masaüstü amplifikatörü yeğliyor. Ölçülen: Üretici verisi: teknik tabloda 16, özellik listesinde 18 ohm empedans; 1 V'ta 123 dB duyarlılık. Bağımsız ölçüm: yalıtım yüksek frekanslarda 45 dB'ye kadar, basta çok daha az.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://eu.sennheiser-hearing.com/en-de/products/ie-900",
+          "seen": null
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.soundguys.com/sennheiser-ie-900-review-58946",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/155482",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/155525",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "bass",
+          "url": "https://www.audioreviews.org/sennheiser-ie-900-review-jk/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/199662",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie-900-review-this-is-the-bass-ive-been-looking-for",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie900-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie-900-review-this-is-the-bass-ive-been-looking-for",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie900-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.soundguys.com/sennheiser-ie-900-review-58946",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.soundguys.com/sennheiser-ie-900-review-58946",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie-900-review-this-is-the-bass-ive-been-looking-for",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "fit",
+          "url": "https://headphones.com/blogs/reviews/sennheiser-ie900-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/sennheiser-ie-900-review-58946",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/199662",
+        "posted": "2024-07-04",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Picks it for the texture of its bass.",
+          "tr": "Basının dokusu için bunu seçiyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/143447",
+        "posted": "2021-09-15",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "issue",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "One unit was exchanged under warranty after a driver failure.",
+          "tr": "Bir ürün sürücü arızasından sonra garanti kapsamında değiştirildi."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "HpSrOxLqz9g",
+        "channel": "Esser Audio",
+        "published": "2025-03-31",
+        "lang": "en",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 11 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Audeze",
+    "model": "LCD-3",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired planar magnetic headphone; it changed over the years, and older opinions describe older versions. It stands out for its bass. Its weak point is weight. Sound: Bass is high in quality and textured, modest in amount. Mids and treble are disputed: veiled and uneven for one side, soft and well liked for the other. Comfort: Heavy yet found comfortable; to some it is too heavy or tight. Being open, it does not isolate and leaks a lot of sound. Suits: Fits listening at home in a quiet room; it is not portable. It wants an amplifier; a phone may not be enough. Measured: Maker data (current page): impedance 110 ohms, sensitivity 101 dB/mW, 635 g. Independent measurement: one old unit's impedance measured 47 ohms in 2013.",
+      "tr": "Karakter: Açık, kablolu, düzlemsel manyetik bir kulaklık; yıllar içinde değişti, eski görüşler eski sürümlere ait. Basıyla öne çıkıyor. Zayıf yanı ağırlığı. Ses: Bas nitelikli ve dokulu, miktarı ölçülü. Orta ve tiz tartışmalı: perdeli ve dengesiz bulan da var, yumuşak bulup seven de. Konfor: Ağır ama rahat bulunuyor; kimi dinleyiciye fazla ağır ya da sıkı geliyor. Açık olduğu için yalıtmıyor, sesi çok sızdırıyor. Kime uyar: Evde, sessiz bir odada dinlemeye uygun; taşınabilir değil. Amplifikatör istiyor; telefon yetmeyebilir. Ölçülen: Üretici verisi (güncel sayfa): 110 ohm empedans, 101 dB/mW duyarlılık, 635 g. Bağımsız ölçüm: 2013'te eski bir örneğin empedansı 47 ohm ölçüldü.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.audeze.com/products/lcd-3",
+          "seen": null
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.soundandvision.com/content/review-audeze-lcd-3-planar-magnetic-headphone-page-2",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "bass",
+          "url": "https://headfonics.com/the-lcd-3-by-audeze/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.headphones.com/p/192216",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://kuulokenurkka.com/en/review-audeze-lcd-3/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.stereophile.com/content/spectacularly-yummy-audeze-lcd-2-and-lcd-3",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headfonics.com/the-lcd-3-by-audeze/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.stereophile.com/content/audeze-lcd-x-fazor-and-fresh-listen-current-lcd-2-and-lcd-3-page-2",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://headfonics.com/the-lcd-3-by-audeze/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://kuulokenurkka.com/en/review-audeze-lcd-3/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundandvision.com/content/review-audeze-lcd-3-planar-magnetic-headphone",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://kuulokenurkka.com/en/review-audeze-lcd-3/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.stereophile.com/content/spectacularly-yummy-audeze-lcd-2-and-lcd-3-measurements",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://www.soundandvision.com/content/review-audeze-lcd-3-planar-magnetic-headphone",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/192216",
+        "posted": "2023-10-28",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "positive",
+        "summary": {
+          "en": "Rates the texture of the bass above three other top models.",
+          "tr": "Bas dokusunu üç başka üst modelin önünde görüyor."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/600651/",
+        "posted": "2020-12-14",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "durability",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "A used unit had a cracked cup, and the maker replaced the drivers under warranty.",
+          "tr": "İkinci el bir üründe kapak çatlaktı; üretici sürücüleri garanti kapsamında değiştirdi."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "FNNJtSjAGhA",
+        "channel": "Max Settings",
+        "published": "2020-02-05",
+        "lang": "en",
+        "method": null,
+        "disclosure": "sample",
+        "note": "Runs 11 min. The unit was sent for review.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "model": "Poet",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired planar magnetic headphone. It stands out for comfort. Its upper treble is disputed. Sound: Bass reaches deep without excess; the mids are even and natural. The upper treble is raised; to some it is too bright. Comfort: Very comfortable, in long sessions too. Being open, it isolates little; at high volume people nearby can hear it. Suits: Fits those after calm, relaxed listening; it may not suit those sensitive to treble. It is easy to drive; with tube or older amplifiers the treble can dull. Measured: Maker data: impedance 55 ohms, sensitivity 101 dB/mW, 405 g. Independent measurement: impedance drops to 33 ohms above 1 kHz.",
+      "tr": "Karakter: Açık, kablolu, düzlemsel manyetik bir kulaklık. Konforuyla öne çıkıyor. Üst tizi tartışmalı. Ses: Bas derine iniyor, abartısız; orta dengeli ve doğal. Üst tiz yüksek; kimi dinleyiciye fazla parlak geliyor. Konfor: Çok rahat, uzun dinlemede de. Açık olduğu için az yalıtıyor; yüksek seste çevredekiler duyabiliyor. Kime uyar: Dingin, rahat dinleme arayana uygun; tize duyarlı olana uymayabiliyor. Kolay sürülüyor; lambalı ya da eski amplifikatörle tizi matlaşabiliyor. Ölçülen: Üretici verisi: 55 ohm empedans, 101 dB/mW duyarlılık, 405 g. Bağımsız ölçüm: empedans 1 kHz üstünde 33 ohma düşüyor.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://mezeaudio.com/pages/poet",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://mezeaudio.com/products/poet",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://kuulokenurkka.com/en/review-meze-audio-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://headfonics.com/meze-audio-poet-review/2/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://www.pragmaticaudio.com/reviews/2025/05/meze-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://kuulokenurkka.com/en/review-meze-audio-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.pragmaticaudio.com/reviews/2025/05/meze-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://kuulokenurkka.com/en/review-meze-audio-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/466-meze-audio-poet-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.pragmaticaudio.com/reviews/2025/05/meze-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://kuulokenurkka.com/en/review-meze-audio-poet/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/466-meze-audio-poet-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/meze-audio-poet-review-149754/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://www.soundguys.com/meze-audio-poet-review-149754/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "iyZf0n7VWb4",
+        "channel": "MrAyrit",
+        "published": "2025-03-23",
+        "lang": "en",
+        "method": null,
+        "disclosure": "sample",
+        "note": "Runs 12 min. The unit was sent for review.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": true,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Meze Audio",
+    "model": "105 Silva",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired headphone with a dynamic driver. It stands out for comfort and for being easy to drive. Its weak point is fine detail, which trails rivals at its own price too. Sound: There is a slight fullness in the upper bass, and the lowest bass is weak. Vocals and lead instruments come forward. The treble is lively and can tire on bright recordings. The stage is open and of moderate width. Comfort: Very comfortable; the clamp is light to moderate. Being open, it blocks little outside sound. Suits: Fits home, office and gaming use; not for use on the move. Measured: Figures given in reviews: impedance 42 ohms, sensitivity 112 dB/mW, 354 g without cable. Independent measurement: a dip around 1.5 kHz.",
+      "tr": "Karakter: Açık, kablolu, dinamik sürücülü bir kulaklık. Konforu ve kolay sürülmesiyle öne çıkıyor. Zayıf yanı ince ayrıntısı: kendi fiyatındaki rakiplerinin de gerisinde kalıyor. Ses: Üst basta hafif dolgunluk var, en alt bas zayıf. Vokaller ve öndeki çalgılar öne çıkıyor. Tiz canlı; parlak kayıtlarda yorabiliyor. Sahnesi açık, orta genişlikte. Konfor: Çok rahat; baskısı hafif ile orta arası. Açık olduğu için dış sesi az kesiyor. Kime uyar: Evde, ofiste ve oyunda kullanıma uygun; hareket halinde kullanım için değil. Ölçülen: İncelemelerde verilen değerler: 42 ohm empedans, 112 dB/mW duyarlılık, kablo hariç 354 g. Bağımsız ölçüm: 1,5 kHz çevresinde bir çukur.",
+      "measured": [
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/471-meze-audio-105-silva-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.audioreviews.org/meze-105-silva-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "listener notes",
+          "url": "https://forum.headphones.com/p/209902",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/471-meze-audio-105-silva-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.audioreviews.org/meze-105-silva-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audioreviews.org/meze-105-silva-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/471-meze-audio-105-silva-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.soundstagesolo.com/index.php/equipment/headphones/471-meze-audio-105-silva-headphones",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://twister6.com/2025/09/04/meze-105-silva/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audioreviews.org/meze-105-silva-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://twister6.com/2025/09/04/meze-105-silva/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://twister6.com/2025/09/04/meze-105-silva/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.audioreviews.org/meze-105-silva-review/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://twister6.com/2025/09/04/meze-105-silva/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "YEptQSHJyj0",
+        "channel": "GadgetryTech",
+        "published": "2025-07-23",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 22 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sony",
+    "model": "WH-1000XM6",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A wireless over-ear headphone with active noise cancelling; it also works by cable. It stands out for noise cancelling. Its weak point is comfort, which is disputed. Sound: The bass is clearly emphasised. Comfort: Wearing comfort splits opinion: light and comfortable for one side; thin pads and an inner bump that can touch the ear are faulted by the other. Suits: Good for travel and commuting. Measured: Maker data: 254 g; up to 30 hours of battery with noise cancelling on. Independent measurement: 31.75 and 37 hours of battery in two tests. A retailer's measurement: a dip around 8 kHz.",
+      "tr": "Karakter: Kablosuz, kulak üstü, etkin gürültü engellemeli bir kulaklık; kabloyla da çalışıyor. Gürültü engellemesiyle öne çıkıyor. Zayıf yanı tartışmalı konforu. Ses: Bas belirgin biçimde vurgulu. Konfor: Rahatlığında görüşler ayrılıyor: hafif ve rahat bulan da var; ince yastıklardan ve kulağa değebilen iç çıkıntıdan yakınan da. Kime uyar: Yolculuk ve işe gidiş geliş için uygun. Ölçülen: Üretici verisi: 254 g; gürültü engelleme açıkken 30 saate kadar pil. Bağımsız ölçüm: pil iki testte 31,75 ve 37 saat. Satıcı sitesinin ölçümü: 8 kHz çevresinde çukur.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://helpguide.sony.net/mdr/2984/v1/en/contents/TP1001863304.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://helpguide.sony.net/mdr/2984/v1/en/contents/TP1001856818.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://www.soundguys.com/sony-wh-1000xm6-review-137397/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wh-1000xm6",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://headphones.com/blogs/reviews/the-sony-xm6-hype-train-were-they-wrong",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/sony-wh-1000xm6-review-137397/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wh-1000xm6",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/sony-wh-1000xm6-review-137397/",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "c7w9hkJTKR8",
+        "channel": "6 Months Later",
+        "published": "2025-11-26",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 10 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Focal",
+    "model": "Stellia",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired headphone with a beryllium dome driver. It stands out for detail. Its weak point is a narrow stage. Sound: Bass is deep; the upper bass is a little raised. The mids are even and slightly forward. The treble is bright at times yet short of air at the very top; it tires some listeners. Comfort: Found comfortable; the clamp is tight at first and can hurt large heads. Isolation is middling for a closed headphone, and it leaks sound. Suits: Fits careful listening at home; not for travel. Its sound can change with the source; use it with a good amplifier. Measured: Maker data: impedance 35 ohms, 435 g. Independent measurement: impedance 29.8 to 56.7 ohms.",
+      "tr": "Karakter: Kapalı, kablolu, berilyum kubbe sürücülü bir kulaklık. Ayrıntısıyla öne çıkıyor. Zayıf yanı dar sahnesi. Ses: Bas derin; üst bas biraz yüksek. Orta dengeli, hafif önde. Tiz zaman zaman parlak, en üstte ise havası az; kimi dinleyiciyi yoruyor. Konfor: Rahat bulunuyor; baskısı başta sıkı, iri başlarda acıtabiliyor. Yalıtımı kapalı bir kulaklık için vasat; dışarı ses sızdırıyor. Kime uyar: Evde, dikkatli dinlemeye uygun; yolculuğa uygun değil. Sesi kaynağa göre değişebiliyor; iyi bir amplifikatörle kullanılmalı. Ölçülen: Üretici verisi: 35 ohm empedans, 435 g. Bağımsız ölçüm: empedans 29,8-56,7 ohm arasında.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://dam.focal-naim.com/m/29b6bc7396affaea/original/FP_Stellia_GB-pdf.pdf",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://www.focal.com/products/stellia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.hifinews.com/content/focal-stellia-headphones-lab-report",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://www.alpha-audio.net/review/review-focal-stellia-headphones/3/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "soundstage",
+          "url": "https://headphones.com/blogs/reviews/focal-stellia-review-closed-back-endgame-contender",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/28146/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "fit",
+          "url": "https://www.hifinews.com/content/focal-stellia-headphones-lab-report",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audiosciencereview.com/forum/index.php?threads/28146/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://headphones.com/blogs/reviews/focal-stellia-review-closed-back-endgame-contender",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.rtings.com/headphones/reviews/focal/stellia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.audioholics.com/headphone-reviews/focal-stellia-closed-back-headphone",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.headphones.com/p/68487",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.headphones.com/p/97862",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.rtings.com/headphones/reviews/focal/stellia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/63943",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "fit",
+          "url": "https://forum.headphones.com/p/63943",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/68487",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/focal-stellia-review-closed-back-endgame-contender",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.rtings.com/headphones/reviews/focal/stellia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://www.rtings.com/headphones/reviews/focal/stellia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://forum.headphones.com/p/21137",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/68487",
+        "posted": "2020-07-09",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "A sharp edge in the treble grew tiring, and the pair went back. The listener calls their hearing sensitive.",
+          "tr": "Keskin tiz yorucu oldu, ürün iade edildi. Dinleyici kulağının hassas olduğunu yazıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/97862",
+        "posted": "2021-01-12",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "At times a little harsh in the upper mids or lower treble. An equaliser removed it.",
+          "tr": "Üst orta ya da alt tizde yer yer biraz sert. Ekolayzır bunu giderdi."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/63943",
+        "posted": "2020-06-06",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "The clamp was strong on a large head until the band was stretched.",
+          "tr": "Büyük bir başta baskı güçlüydü, bant esnetilince geçti."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/21137",
+        "posted": "2019-04-28",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "leakage",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Leaks a lot of sound at louder volumes.",
+          "tr": "Yüksek seste dışarıya çok ses kaçırıyor."
+        }
+      },
+      {
+        "url": "https://www.audiosciencereview.com/forum/index.php?posts/975966/",
+        "posted": "2021-11-16",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "With an equaliser set to a target curve the bass has no punch.",
+          "tr": "Hedef eğriye ayarlı ekolayzırla bas vuruşsuz."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/177394",
+        "posted": "2022-11-13",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "long-term",
+        "position": "negative",
+        "summary": {
+          "en": "The stock headband hurts the top of the head in long sessions.",
+          "tr": "Kendi baş bandı uzun dinlemede başın üstünü ağrıtıyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "hgZGPcocG8Y",
+        "channel": "GadgetryTech",
+        "published": "2023-06-13",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 21 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": null,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Focal",
+    "model": "Utopia",
+    "option": "2022",
+    "variant": null,
+    "description": {
+      "en": "Character: An open, wired headphone with a beryllium driver, made for home use. It stands out for detail. Its weak point: it does not isolate and it leaks sound. Sound: Bass is tight and restrained, and goes deep when called for. The mids sit slightly forward; the upper mids can sound slightly nasal. The treble is highly detailed and at times sibilant. The stage splits opinion: narrow for one side, wide for the other. Comfort: Found comfortable for hours; the lower edge of the cups can press toward the jaw, and it can feel heavy. Suits: Fits a quiet room and a good source; a phone does not get the best from it. Measured: Maker data: impedance 80 ohms, 490 g. A retailer's measurement: about 4 dB more in the mids, around 1500 Hz.",
+      "tr": "Karakter: Açık, kablolu, berilyum sürücülü, ev için bir kulaklık. Ayrıntısıyla öne çıkıyor. Zayıf yanı yalıtmaması ve sesi dışarı sızdırması. Ses: Bas sıkı ve ölçülü; gerektiğinde derine iniyor. Orta hafif önde; üst orta hafif genizli gelebiliyor. Tiz çok ayrıntılı; yer yer ıslıklı gelebiliyor. Sahnede görüşler ayrılıyor: dar bulan da var, geniş bulan da. Konfor: Saatlerce rahat bulunuyor; yuvaların alt kenarı çeneye doğru baskı yapabiliyor, ağır gelebiliyor. Kime uyar: Sessiz bir odada, iyi bir kaynakla dinleyene uygun; telefondan en iyi sesi vermiyor. Ölçülen: Üretici verisi: 80 ohm empedans, 490 g. Satıcı sitesinin ölçümü: orta seslerde, 1500 Hz çevresinde yaklaşık 4 dB yükselme.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://dam.focal-naim.com/m/60e16a1d4cab5a65/original/FP_Utopia_EN-pdf.pdf",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://www.focal.com/products/utopia",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review measurements",
+          "url": "https://headphones.com/blogs/reviews/focal-2022-utopia-how-does-it-compare-to-original",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "treble",
+          "url": "https://www.audioholics.com/headphone-reviews/focal-new-utopia-2022-headphone-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.audioholics.com/headphone-reviews/focal-new-utopia-2022-headphone-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "leakage",
+          "url": "https://www.whathifi.com/reviews/focal-utopia-2022",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.techpowerup.com/review/focal-utopia-2022/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.audioholics.com/headphone-reviews/focal-new-utopia-2022-headphone-review",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.techpowerup.com/review/focal-utopia-2022/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://headphones.com/blogs/reviews/focal-2022-utopia-how-does-it-compare-to-original",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.techpowerup.com/review/focal-utopia-2022/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://headphones.com/blogs/reviews/focal-2022-utopia-how-does-it-compare-to-original",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://www.techpowerup.com/review/focal-utopia-2022/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.whathifi.com/reviews/focal-utopia-2022",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://headphones.com/blogs/reviews/focal-2022-utopia-how-does-it-compare-to-original",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://forum.headphones.com/p/175901",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.techpowerup.com/review/focal-utopia-2022/4.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://headphones.com/blogs/reviews/focal-2022-utopia-how-does-it-compare-to-original",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/175901",
+        "posted": "2022-10-29",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "long-term",
+        "position": "positive",
+        "summary": {
+          "en": "Wears it for hours in comfort and notes that its weight may bother some.",
+          "tr": "Saatlerce rahat takıyor; ağırlığının bazılarını rahatsız edebileceğini yazıyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/177642",
+        "posted": "2022-11-17",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "treble",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "At a show the treble picked out bright notes and pierced, as with the older version.",
+          "tr": "Bir fuarda tiz parlak notaları öne çıkardı ve battı; eski sürümdeki gibi."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/177782",
+        "posted": "2022-11-20",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "soundstage",
+        "setting": "long-term",
+        "position": "mixed",
+        "summary": {
+          "en": "After weeks the presentation still feels like a dense wall.",
+          "tr": "Haftalar sonra sunum hâlâ yoğun bir duvar gibi."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "dSOEflfw5tQ",
+        "channel": "MrAyrit",
+        "published": "2023-01-28",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 15 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Sony",
+    "model": "WF-C710N",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A wireless in-ear headphone with active noise cancelling. It stands out for comfort; its battery beats the maker's figure. Its weak point is uneven treble. Sound: Warm in tone, with slightly raised bass. In the treble, cymbals lose detail and sibilant sounds can come out dull or piercing. Comfort: Easy to wear for hours; it stays in for light exercise and can fall out in hard movement. Noise cancelling is good on mid and high sounds; on low sounds opinion is divided. Suits: Fits travel and daily use; its delay is too high for wireless gaming. Measured: Maker data: 5.2 g per earbud; at most 8.5 hours of battery, cancelling on. Independent measurement: 9 hours 25 minutes of battery; noise cancelling up to 30 dB at low frequencies.",
+      "tr": "Karakter: Kablosuz, kulak içi, etkin gürültü engellemeli bir kulaklık. Rahatlığıyla öne çıkıyor; pili üretici değerini aşıyor. Zayıf yanı dengesiz tizi. Ses: Ton sıcak, bas hafif yüksek. Tizde zillerin ayrıntısı kayboluyor, ıslıklı sesler donuk ya da delici çıkabiliyor. Konfor: Saatlerce rahat; hafif sporda yerinde kalıyor, sert harekette düşebiliyor. Gürültü engellemesi orta ve tiz seslerde iyi; pes seslerde görüşler ayrılıyor. Kime uyar: Yolculuk ve günlük kullanım için uygun; kablosuz oyun için gecikmesi fazla yüksek. Ölçülen: Üretici verisi: kulaklık başına 5,2 g; engelleme açıkken en çok 8,5 saat pil. Bağımsız ölçüm: pil 9 saat 25 dakika; gürültü engelleme alçak frekansta 30 dB'ye kadar.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.sony.jp/headphone/products/WF-C710N/spec.html",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://www.soundguys.com/sony-wf-c710n-review-136737/",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "isolation",
+          "url": "https://www.soundguys.com/sony-wf-c710n-review-136737/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "comfort",
+          "url": "https://www.soundguys.com/sony-wf-c710n-review-136737/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wf-c710n",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wf-c710n",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://www.soundguys.com/sony-wf-c710n-review-136737/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.hifiguides.com/p/555729",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wf-c710n",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://www.rtings.com/headphones/reviews/sony/wf-c710n",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [],
+    "videos": [
+      {
+        "id": "11k_A0PKFA8",
+        "channel": "Rouben Cherchian",
+        "published": "2025-07-19",
+        "lang": "en",
+        "method": null,
+        "disclosure": "affiliate",
+        "note": "Runs 9 min. The description carries affiliate or shop links.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
+        }
+      }
+    ]
+  },
+  {
+    "brand": "Audio-Technica",
+    "model": "ATH-WP900",
+    "option": "standard",
+    "variant": null,
+    "description": {
+      "en": "Character: A closed, wired, portable headphone with a dynamic driver. It stands out for low weight and comfort. Its weak point is isolation that is weak for a closed model. Sound: Bass is plentiful and reaches deep. Vocals and mids sit a little back. Treble is plentiful and lively; the stage is of average size. Comfort: Very light with a soft clamp. Suits: Fits those after a light, portable headphone; in noisy places it does not block much outside sound. It is easy to drive. Measured: Maker data: impedance 38 ohms, sensitivity 100 dB/mW, 243 g without cable. Independent measurement: 262 g; with or without cable is not stated.",
+      "tr": "Karakter: Kapalı, kablolu, dinamik sürücülü, taşınabilir bir kulaklık. Hafifliği ve konforuyla öne çıkıyor. Zayıf yanı kapalı bir model için zayıf yalıtımı. Ses: Bas bol, derine iniyor. Vokaller ve orta biraz geride. Tiz bol ve canlı; sahnesi orta büyüklükte. Konfor: Çok hafif, baskısı yumuşak. Kime uyar: Hafif, taşınabilir bir kulaklık arayana uygun; gürültülü yerde dış sesi pek kesmiyor. Kolay sürülüyor. Ölçülen: Üretici verisi: 38 ohm empedans, 100 dB/mW duyarlılık, kablo hariç 243 g. Bağımsız ölçüm: 262 g; kablolu mu kablosuz mu belirtilmiyor.",
+      "measured": [
+        {
+          "topic": "maker specifications",
+          "url": "https://www.audio-technica.co.jp/product/ATH-WP900",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "maker specifications",
+          "url": "https://www.audio-technica.com/en-us/ath-wp900",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bench measurements",
+          "url": "https://leclaireur.fnac.com/test/611299-test-labo-du-audio-technica-ath-wp900-un-quasi-sans-faute/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "review notes",
+          "url": "https://audio.com.pl/files/gtp/3016-Audio-Technica%20ATH-WP900.pdf",
+          "seen": "2026-12-25"
+        }
+      ],
+      "heard": [
+        {
+          "topic": "comfort",
+          "url": "https://forum.hifiguides.com/p/191700",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://leclaireur.fnac.com/test/611299-test-labo-du-audio-technica-ath-wp900-un-quasi-sans-faute/",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "isolation",
+          "url": "https://forum.hifiguides.com/p/220535",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.hifiguides.com/p/191700",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "bass",
+          "url": "https://forum.hifiguides.com/p/314794",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://forum.headphones.com/p/116705",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "vocals",
+          "url": "https://forum.hifiguides.com/p/220535",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "treble",
+          "url": "https://forum.hifiguides.com/p/191700",
+          "seen": "2026-12-25"
+        },
+        {
+          "topic": "soundstage",
+          "url": "https://forum.hifiguides.com/p/383529",
+          "seen": "2026-12-25"
+        }
+      ]
+    },
+    "opinions": [
+      {
+        "url": "https://forum.headphones.com/p/116705",
+        "posted": "2021-04-08",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "leakage",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Others can hear it at loud volume.",
+          "tr": "Yüksek seste çevredekiler duyabiliyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/116705",
+        "posted": "2021-04-08",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "bass",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "The bass is raised and not very articulate.",
+          "tr": "Bas yükseltilmiş, pek ayrıntılı değil."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/116705",
+        "posted": "2021-04-08",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "vocals",
+        "setting": "unspecified",
+        "position": "negative",
+        "summary": {
+          "en": "Vocals feel slightly recessed.",
+          "tr": "Vokaller biraz geride duruyor."
+        }
+      },
+      {
+        "url": "https://forum.headphones.com/p/116705",
+        "posted": "2021-04-08",
+        "seen": "2026-12-25",
+        "option": null,
+        "topic": "comfort",
+        "setting": "unspecified",
+        "position": "mixed",
+        "summary": {
+          "en": "So light that it comes close to feeling cheap.",
+          "tr": "O kadar hafif ki ucuz hissettirmeye yaklaşıyor."
+        }
+      }
+    ],
+    "videos": [
+      {
+        "id": "s2zZsrh8X1g",
+        "channel": "Dave Taylor",
+        "published": "2021-06-13",
+        "lang": "en",
+        "method": null,
+        "disclosure": "unknown",
+        "note": "Runs 11 min. The description does not say how the unit was obtained.",
+        "seen": "2026-12-25",
+        "checks": {
+          "model": true,
+          "variant": true,
+          "independent": null,
+          "substance": null,
+          "reachable": true,
+          "regions": [
+            "TR",
+            "DE",
+            "GB",
+            "NL",
+            "ES",
+            "IT",
+            "SG",
+            "ZA",
+            "US",
+            "BR",
+            "CA",
+            "AU"
+          ],
+          "embeddable": true,
+          "rights": "https://www.youtube.com/t/terms"
         }
       }
     ]

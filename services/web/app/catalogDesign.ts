@@ -49,7 +49,8 @@ export function parts(body: string, lang: "en" | "tr") {
   return found.map((words, place) => [names[place], words] as const);
 }
 
-export function describe(field: Field, tr: boolean) {
+/** A field of the catalog, or a fact of a research answer, as a name and a value in words. */
+export function describe(field: { value: Pick<Field["value"], "kind" | "label" | "number" | "unit"> }, tr: boolean) {
   const { kind, label: code, number, unit } = field.value;
   const title = fields[kind]?.[tr ? 0 : 1];
   if (!title) return null;

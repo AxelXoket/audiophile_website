@@ -57,33 +57,47 @@ export async function checkScroll(page,touch,width,audit) {
   mark("Home");
   const returned=await returnHome(page,audit);
   mark("returned",{returned});
-  if(width<500 && room<=2) {
-    // The document cannot emit scrollend at zero range. Wait for real compositor frames to stop changing.
-    const samples=await steadyFrames(page);
-    mark("steadyFrames",{samples});
-    assert.ok(samples.length>=3 && new Set(samples.slice(-3)).size===1,"overscroll in progress");
-    const settled=await captureViewport(page);
-    mark("settled viewport",{settled});
-    checkTop(settled.first,audit);
-  }
+  if(width<500 && room<=2) await settledTop(page,audit);
   return {scroll,room,end,returned,input};
 }
 
-export async function dragPage(touch,x=96,distance=400) {
+/** After a gesture on a page with no room to scroll: waits for the page to rest at its top, then checks what is painted.
+ * The document cannot emit scrollend at zero range, so real frames are compared. Three equal frames alone do not
+ * prove rest: under load a page that is still stretched repeats its frame. */
+export async function settledTop(page,audit) {
+  const samples=await steadyFrames(page,paintedInPlace);
+  if(audit) Object.assign(audit,{key:"steadyFrames",samples});
+  assert.ok(samples.length>=3 && new Set(samples.slice(-3)).size===1,"overscroll in progress");
+  const settled=await captureViewport(page);
+  if(audit) Object.assign(audit,{key:"settled viewport",settled});
+  checkTop(settled.first,audit);
+}
+
+/** Puts a finger down and moves it. The finger stays down until liftFinger. */
+export async function pressPage(touch,x=96,distance=400) {
   for(let i=0;i<=5;i++) {
     await touch.send("Input.dispatchTouchEvent",{type:i?"touchMove":"touchStart",
       touchPoints:[{x,y:640-Math.round(distance*i/5)}]});
   }
-  await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
 }
 
-export async function steadyFrames(page) {
+export function liftFinger(touch) {
+  return touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+}
+
+export async function dragPage(touch,x,distance) {
+  await pressPage(touch,x,distance);
+  await liftFinger(touch);
+}
+
+/** Samples frames until three in a row are equal and, when a check is given, the last one passes it. Three seconds at most. */
+export async function steadyFrames(page,resting) {
   const start=performance.now(),samples=[];
   while(performance.now()-start<3000) {
     const bytes=await page.screenshot({type:"jpeg",quality:82,animations:"disabled"});
     const hash=createHash("sha256").update(bytes).digest("hex");
     samples.push(hash);
-    if(samples.length>=3 && samples.slice(-3).every(item=>item===hash)) break;
+    if(samples.length>=3 && samples.slice(-3).every(item=>item===hash) && (!resting || await resting(page,bytes))) break;
   }
   return samples;
 }
@@ -249,6 +263,14 @@ export async function topOfPage(page,bytes) {
   },bytes?.toString("base64"));
 }
 
+const inPlace=state=>state.expected>0 && state.strokes===state.expected && state.shape.filled>0 &&
+  state.shape.missing+state.shape.extra<=state.shape.filled*.1;
+
+/** Tells whether a frame shows the masthead logo where the page lays it out. */
+async function paintedInPlace(page,bytes) {
+  return inPlace(await topOfPage(page,bytes));
+}
+
 export function checkTop(state,audit) {
   const mark=key=>{ if(audit) audit.key=(audit.settled?"settled.":"Home.")+key; };
   mark("scroll");
@@ -266,10 +288,8 @@ export function checkTop(state,audit) {
   mark("geometry");
   assert.ok(state.logo.top>=0 && state.logo.left>=0 && state.crest.height>0);
   if("strokes" in state) {
-    const {filled,missing,extra}=state.shape;
     mark("mask");
-    assert.ok(state.expected>0 && state.strokes===state.expected && filled>0 &&
-      missing+extra<=filled*.1,"painted logo is clipped or displaced");
+    assert.ok(inPlace(state),"painted logo is clipped or displaced");
   }
 }
 

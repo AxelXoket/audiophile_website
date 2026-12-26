@@ -21,12 +21,13 @@ for (const expired of [true,false]) test("exit stays bound to the displayed acco
   await controller.refresh();
   assert.equal(state.collection.length, 1);
   changed = true;
-  try {
-    await actions(controller.session()).leave("current");
-  } catch (error) {
-    assert.ok([401,403].includes(error.status));
-  }
-  assert.deepEqual(state, { kind: "signed-out" });
+  const api = actions(controller.session());
+  await assert.rejects(api.leave("current"), { status: expired ? 401 : 403 });
+  // A refused exit is no exit. The page shows the session this browser still has, and says nothing of an ending.
+  if (expired) assert.deepEqual(state, { kind: "signed-out" });
+  else assert.equal(state.kind, "member");
+  // The exit was asked of the displayed account. It is never sent again with the write token of another one.
+  await assert.rejects(api.leave("current"), { name: "AbortError" });
   assert.deepEqual(writes, ["first"]);
 });
 

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { build } from "vite";
 
-// Mount two saved models without a server: one that is in the catalog and one that left it.
+// Mount saved models without a server: one that is in the catalog, one that left it, one that tells what it is,
+// one whose answer is slow and one that cannot be read.
 const result = await build({ configFile:false, publicDir:false, envFile:false,
   define:{"process.env.NODE_ENV":JSON.stringify("production")},
   oxc:{ jsx:{ runtime:"automatic" } }, logLevel:"error",
@@ -14,7 +15,13 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
       '\nconst page = { lang:location.hash.slice(1), market:"DE", shipTo:"FR", currency:"EUR" };' +
       '\ncreateRoot(document.body).render(createElement("ul",null,' +
       'createElement("li",{id:"gone"},createElement(ProductLink,{id:"lost-model",page,resolve:true,gone:true})),' +
-      'createElement("li",{id:"here"},createElement(ProductLink,{id:"kept-model",page,resolve:true}))));\n';
+      'createElement("li",{id:"here"},createElement(ProductLink,{id:"kept-model",page,resolve:true})),' +
+      'createElement("li",{id:"told"},createElement(ProductLink,{id:"told-model",page,resolve:true,about:true})),' +
+      'createElement("li",{id:"plain"},createElement(ProductLink,{id:"told-model",page,resolve:true})),' +
+      'createElement("li",{id:"slow"},createElement(ProductLink,{id:"slow-model",page,resolve:true})),' +
+      'createElement("li",{id:"code"},createElement(ProductLink,{id:"kept-model",page})),' +
+      'createElement("li",{id:"picked"},createElement(SelectedModel,{id:"told-model",page})),' +
+      'createElement("li",{id:"unread"},createElement(SelectedModel,{id:"kept-model",page}))));\n';
   }}]
 });
 const chunks = [result].flat().flatMap(v => v.output).filter(v => v.type === "chunk");
@@ -28,13 +35,25 @@ try {
   const profile = await browser.newContext({serviceWorkers:"block"});
   for (const [lang,words] of [["en","No longer in the catalog"],["tr","Artık katalogda yok"]]) {
     const page = await profile.newPage(), asked = [], errors = [];
+    let answer, revived = false;
+    const slow = new Promise(done => { answer = done; });
+    await page.clock.install();
     page.on("pageerror",error => errors.push(error.message));
     await page.route("**/*",route => {
       const url = new URL(route.request().url());
       if (url.origin === origin && url.pathname === "/")
-        return route.fulfill({contentType:"text/html",body:'<!doctype html><html lang="'+lang+'"><body></body></html>'});
+        // The waiting sign of a chosen model draws with two colours of the site.
+        return route.fulfill({contentType:"text/html",body:'<!doctype html><html lang="'+lang+'"><head><style>:root{--wave:#777;--wave-hi:#ccc}</style></head><body></body></html>'});
       asked.push(url.pathname);
-      return route.abort();
+      // Two models are in the catalog, one with a weight and one that answers late. Every other question stays without an answer.
+      const known = { "told-model":"Told", "slow-model":"Slow", "kept-model":revived && "Kept" }[url.pathname.replace("/api/v1/products/","")];
+      if (!known) return route.abort();
+      const reply = () => route.fulfill({headers:{"Cache-Control":"private, no-store"},json:{
+        asOf:"2026-12-23T12:00:00Z",displayUntil:"2026-12-23T12:04:00Z",synthetic:true,rightsVersion:1,publicationVersion:1,
+        context:{market:"DE",shipTo:"FR",currency:"EUR",lang},
+        data:{variant:{id:known.toLowerCase()+"-model",brand:"Example",model:known,form:"over-ear"},lowestTotal:null,fields:[{value:{kind:"weight",number:250,unit:"g"},
+          proofs:[{source:"Bench",digest:"0".repeat(64),license:"Fixture",url:"https://example.org/weight",expiresAt:"2026-12-23T12:04:00Z"}]}]}}});
+      return known === "Slow" ? slow.then(reply) : reply();
     });
     page.setDefaultTimeout(4000);
     await page.goto(origin+"/#"+lang);
@@ -44,10 +63,41 @@ try {
     // The model that is here is asked for its name. It comes second on the page, so a lookup of the first would be seen by now.
     for (let i = 0; i < 60 && !asked.includes("/api/v1/products/kept-model"); i++) await page.waitForTimeout(50);
     assert.ok(asked.includes("/api/v1/products/kept-model"),"the present model is looked up: "+asked);
+    // A chosen model waits for its name and then shows it. One that cannot be read stops waiting: its code stands with the reason.
+    const failed = lang === "tr" ? "Okunamadı" : "Could not be read";
+    await page.locator("#unread [data-model]").waitFor();
+    assert.equal((await page.locator("#unread").innerText()).trim(),"kept-model "+failed);
+    await page.locator("#picked").getByText("Example Told",{exact:true}).waitFor();
     await page.waitForTimeout(400);
     assert.equal(await gone.locator("a").count(),0,"a model that left has no page to open");
     assert.equal((await gone.innerText()).trim(),"lost-model "+words);
     assert.ok(!asked.some(path => path.includes("lost-model")),"and nothing is asked about it: "+asked);
+    // A list that asks for it gets one line on what the model is. A link that does not ask stays a name.
+    const told = page.locator("#told");
+    await told.getByRole("link",{name:"Example Told"}).waitFor();
+    assert.equal(await told.locator("[data-about]").innerText(),lang === "tr" ? "Kulak çevreleyen · 250 g" : "Over-ear · 250 g");
+    await page.locator("#plain").getByRole("link",{name:"Example Told"}).waitFor();
+    assert.equal(await page.locator("#plain [data-about]").count(),0);
+    assert.equal(await page.locator("#here [data-about]").count(),0);
+    // A model whose name is on its way is a link that says so, not a code. The name takes its place.
+    const late = page.locator("#slow a");
+    assert.equal(await late.innerText(),lang === "tr" ? "Model okunuyor" : "Reading the model");
+    assert.equal(await late.getAttribute("aria-busy"),"true");
+    assert.match(await late.getAttribute("href"),new RegExp("^/"+lang+"/products/slow-model\\?"));
+    answer();
+    await page.locator("#slow").getByRole("link",{name:"Example Slow",exact:true}).waitFor();
+    assert.equal(await late.getAttribute("aria-busy"),null);
+    // A model that cannot be read keeps its code and says why there is no name. A link that asks for no name is a code and nothing else.
+    await page.locator("#here").getByRole("link",{name:"kept-model "+failed,exact:true}).waitFor();
+    assert.equal((await page.locator("#here").innerText()).trim(),"kept-model "+failed);
+    assert.equal((await page.locator("#code").innerText()).trim(),"kept-model");
+    // The catalog is asked again. A model that answers now gets its name, and the reason leaves.
+    revived = true;
+    await page.clock.fastForward(15100);
+    await page.locator("#here").getByRole("link",{name:"Example Kept",exact:true}).waitFor();
+    await page.locator("#unread").getByText("Example Kept",{exact:true}).waitFor();
+    assert.equal(await page.getByText(failed).count(),0);
+    assert.equal((await page.locator("#code").innerText()).trim(),"kept-model");
     assert.deepEqual(errors,[]);
     console.log("PASS saved model",lang,asked.length);
     await page.close();

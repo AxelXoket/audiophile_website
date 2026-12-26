@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { address, modelName, openSite, parallel, settled } from "./local-site.mjs";
 import { memberReady } from "./screen-matrix.mjs";
 
@@ -31,6 +32,8 @@ for (const lang of ["tr","en"]) {
       if (url.pathname.startsWith("/api/v1/")) calls.push(request.method()+" "+url.pathname.slice(8));
       return answer?.(request,url,calls);
     });
+    // No check reaches the desktop's clipboard. Every page gets a stand-in that keeps what it is handed.
+    await ctx.addInitScript(() => { if (navigator.clipboard) { window.copied = []; navigator.clipboard.writeText = async text => { window.copied.push(text); }; } });
     const page = await ctx.newPage();
     page.on("dialog",dialog => dialog.accept());
     await page.goto(address("/"+lang+path));
@@ -75,6 +78,190 @@ for (const lang of ["tr","en"]) {
   },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? {headers,json:{enrollment:"synthetic",
       uri:"otpauth://totp/Catalog?secret="+"A".repeat(32)+"&algorithm=SHA1&digits=6&period=30"}} :
     url.pathname === "/api/v1/authenticator/confirm" ? {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}} : undefined);
+  check("a page that reads the account again forgets the next page","premium","/privacy",async ({page,button}) => {
+    await button(tr ? "İstekler \u00b7 JSON" : "Export requests").click();
+    await button(tr ? "İstekler \u00b7 sonraki sayfa" : "Next page of requests").waitFor();
+    // Another tab signs in. The page starts a new account object, and that one knows no page.
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await button(tr ? "İstekler \u00b7 JSON" : "Export requests").waitFor();
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return {...page,json:{...page.json,next:uuid(9)}};
+  });
+  const asked = [];
+  const firstPage = tr ? "İstekler \u00b7 JSON" : "Export requests", nextPage = tr ? "İstekler \u00b7 sonraki sayfa" : "Next page of requests";
+  check("a long download names its part until the last page","premium","/privacy",async ({page,button,text}) => {
+    await text(tr ? "Her düğme bir bölümü JSON dosyası olarak indirir." : "Each button downloads one part as a JSON file.").waitFor();
+    const pending = page.waitForEvent("download");
+    await button(firstPage).click();
+    assert.equal((await pending).suggestedFilename(),"requests.json");
+    await page.getByRole("status").filter({hasText:tr ? "İstekler: sonraki sayfayı indir." : "Download the next page of requests."}).waitFor();
+    // Only the part with more pages changes its button.
+    assert.equal(await button(nextPage).count()+await button(tr ? "Profil \u00b7 JSON" : "Export profile").count(),2);
+    await button(nextPage).click();
+    await button(firstPage).waitFor();
+    assert.equal(await button(nextPage).count(),0);
+    assert.deepEqual(asked,[undefined,uuid(9)]);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return asked.push(request.postDataJSON().after) === 1 ? {...page,json:{...page.json,next:uuid(9)}} : page;
+  });
+  let restarted = 0;
+  check("a download that must start over drops its next page","premium","/privacy",async ({page,button}) => {
+    await button(firstPage).click();
+    await button(nextPage).click();
+    await page.getByRole("status").filter({hasText:tr ? "Bu bölümü baştan indir." : "Restart this export section."}).waitFor();
+    await button(firstPage).waitFor();
+    assert.equal(await button(nextPage).count(),0);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return restarted++ ? {status:409,headers,body:""} : {...page,json:{...page.json,next:uuid(9)}};
+  });
+  const chats = {save:false};
+  check("a download forgets its next page when the account is read again in place","premium","/privacy",async ({button}) => {
+    await button(firstPage).click();
+    await button(nextPage).waitFor();
+    // Saving the choice reads the account again on the same page, and the account starts every download over.
+    await button(tr ? "Yeni sohbetleri kaydet" : "Save new chats").click();
+    await button(tr ? "Sohbet kaydını durdur" : "Stop saving new chats").waitFor();
+    assert.equal(await button(nextPage).count(),0);
+    assert.equal(await button(firstPage).count(),1);
+  },(request,url) => {
+    if (url.pathname === "/api/v1/preferences/chat-history") {
+      if (request.method() === "PUT") chats.save = true;
+      return {headers,json:{save:chats.save}};
+    }
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return {...page,json:{...page.json,next:uuid(9)}};
+  });
+  const enrol = {headers,json:{enrollment:"synthetic",uri:"otpauth://totp/Catalog?secret="+"A".repeat(32)+"&algorithm=SHA1&digits=6&period=30"}};
+  // An empty list is the stand-in at work. Without it the check stops here, before anything is copied.
+  const copied = page => page.evaluate(() => window.copied);
+  check("the authenticator key can be copied","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    assert.deepEqual(await copied(page),[]);
+    await button(tr ? "Anahtarı kopyala" : "Copy key").click();
+    await page.getByRole("status").filter({hasText:tr ? "Kopyalandı." : "Copied."}).waitFor();
+    assert.deepEqual(await copied(page),["A".repeat(32)]);
+    // The form keeps one button, the one that sends the code.
+    assert.equal(await page.locator("form:has(input[name=code]) button").count(),1);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol : undefined);
+  check("a refused clipboard says so","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    assert.deepEqual(await copied(page),[]);
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("refused","NotAllowedError")); });
+    await button(tr ? "Anahtarı kopyala" : "Copy key").click();
+    await page.getByRole("status").filter({hasText:tr ? "Kopyalanamadı. Elle seç." : "Could not copy. Select it by hand."}).waitFor();
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol : undefined);
+  const state = tr ? ["Açık","Kapalı"] : ["On","Off"], twoStep = {asked:0};
+  check("the security page says that two-step sign-in is on","free","/security",async ({page,button}) => {
+    await page.getByText(state[0],{exact:true}).waitFor();
+    // An authenticator that is on cannot be set up a second time.
+    assert.equal(await button(w.setup).count()+await page.getByText(state[1],{exact:true}).count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator" ? {headers,json:{enabled:true}} : undefined);
+  check("a confirmed setup turns the two-step line on","free","/security",async ({page,button}) => {
+    await page.getByText(state[1],{exact:true}).waitFor();
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(w.confirm).click();
+    await page.getByText(state[0],{exact:true}).waitFor();
+    assert.equal(await button(w.setup).count()+await page.getByText(state[1],{exact:true}).count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname === "/api/v1/authenticator/confirm" ? {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}} : undefined);
+  check("an unanswered two-step question leaves the setup in reach","free","/security",async ({page,button}) => {
+    await button(w.setup).waitFor();
+    await settled(page);
+    assert.equal(twoStep.asked > 0,true);
+    assert.equal(await page.getByText(state[0],{exact:true}).count()+await page.getByText(state[1],{exact:true}).count(),0);
+    assert.equal(await page.getByText(tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.").count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator" ? (twoStep.asked++,{status:503,headers,body:""}) : undefined);
+  check("a notice on the security page stands in the block that was used","free","/security",async ({page,button}) => {
+    // The card with the heading of a block holds the notice of that block, and no other place repeats it.
+    const held = async (text,title) => {
+      await page.getByRole("status").filter({hasText:text}).waitFor();
+      assert.equal(await page.getByRole("status").filter({hasText:text}).count(),1,title);
+      assert.equal(await page.evaluate(([text,title]) => {
+        const box = node => node.getBoundingClientRect();
+        const note = box([...document.querySelectorAll("[role=status]")].find(node => node.textContent === text));
+        const card = box([...document.querySelectorAll("h2")].find(node => node.textContent === title).parentElement);
+        return note.height > 0 && note.top >= card.top && note.bottom <= card.bottom;
+      },[text,title]),true,title);
+    };
+    const failed = tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.";
+    await button(w.setup).click();
+    assert.deepEqual(await copied(page),[]);
+    await button(tr ? "Anahtarı kopyala" : "Copy key").click();
+    await held(tr ? "Kopyalandı." : "Copied.",tr ? "İki adımlı doğrulama" : "Two-step verification");
+    await button(tr ? "Tüm oturumları kapat" : "Sign out everywhere").click();
+    await held(failed,tr ? "Cihazlar ve oturumlar" : "Devices and sessions");
+    await button(tr ? "Hesabı sil" : "Delete account").click();
+    await button(tr ? "Kalıcı olarak sil" : "Delete for good").click();
+    await held(failed,tr ? "Hesabı sil" : "Delete account");
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    request.method() === "DELETE" && ["/api/v1/sessions","/api/v1/me"].includes(url.pathname) ? {status:503,headers,body:""} : undefined);
+  const sent = [], many = {out:false};
+  check("a wrong setup code says so and keeps the setup","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    const code = page.locator("input[name=code]");
+    await code.fill("123456");
+    await button(w.confirm).click();
+    await page.getByRole("status").filter({hasText:tr ? "Kodu yeniden dene. Olmazsa kurulumu yeniden başlat." : "Try the code again. If it fails, start the setup again."}).waitFor();
+    assert.equal(await button(w.setup).count(),1);
+    // The keyboard is in the field with the old code selected, so the next code replaces it.
+    assert.deepEqual(await code.evaluate(node => [document.activeElement === node,node.selectionStart,node.selectionEnd]),[true,0,6]);
+    await page.keyboard.type("654321");
+    await page.keyboard.press("Enter");
+    await page.locator("[data-recovery]").nth(7).waitFor();
+    assert.deepEqual(sent,["123456","654321"]);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname !== "/api/v1/authenticator/confirm" ? undefined : sent.push(request.postDataJSON().code) === 1 ? {status:422,headers,body:""} :
+      {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}});
+  check("too many setup codes close the setup and offer a new sign-in","free","/security",async ({page,button,text}) => {
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(w.confirm).click();
+    await page.getByRole("status").filter({hasText:tr ? "Çok deneme oldu. Çıkış yapıp yeniden giriş yap." : "Too many attempts. Sign out, then sign in again."}).waitFor();
+    // A new setup would meet the same count. The setup is gone, and the keyboard is on the way out.
+    assert.equal(await page.locator("input[name=code],[data-enrollment]").count()+await button(w.setup).count(),0);
+    assert.equal(await page.evaluate(() => document.activeElement.innerText),w.out);
+    assert.equal(many.out,false);
+    await page.keyboard.press("Enter");
+    await text(w.invite).waitFor();
+    assert.equal(many.out,true);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname === "/api/v1/authenticator/confirm" ? {status:429,headers,body:""} :
+    url.pathname === "/api/v1/logout" ? (many.out = true,{status:204,headers,body:""}) :
+    url.pathname === "/api/v1/me" && many.out ? {status:401,headers,body:""} : undefined);
+  check("a setup code that could not be checked keeps the setup","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(w.confirm).click();
+    await page.getByRole("status").filter({hasText:tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again."}).waitFor();
+    assert.equal(await page.locator("[data-enrollment]").count(),1);
+    assert.equal(await button(w.out).count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname === "/api/v1/authenticator/confirm" ? {status:503,headers,body:""} : undefined);
+  check("recovery codes can be copied and kept as a file","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(w.confirm).click();
+    await page.locator("[data-recovery]").nth(7).waitFor();
+    const codes = Array.from({length:8},(_,i) => String(i).repeat(32)).join("\n");
+    assert.deepEqual(await copied(page),[]);
+    await button(tr ? "Kodları kopyala" : "Copy codes").click();
+    await page.getByRole("status").filter({hasText:tr ? "Kopyalandı." : "Copied."}).waitFor();
+    assert.deepEqual(await copied(page),[codes]);
+    const pending = page.waitForEvent("download");
+    await button(tr ? "Kodları indir" : "Download codes").click();
+    const file = await pending;
+    assert.equal(file.suggestedFilename(),"recovery-codes.txt");
+    assert.equal(await readFile(await file.path(),"utf8"),codes+"\n");
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname === "/api/v1/authenticator/confirm" ? {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}} : undefined);
   for (const [path,api,line] of [["/collection","collection",w.noCollection],["/watches","membership",w.noPlan],["/privacy","preferences/chat-history",w.noChoice]]) {
     let down = true;
     check("a missing part offers another read on "+path,"premium",path,async ({page,button,text}) => {
@@ -87,7 +274,7 @@ for (const lang of ["tr","en"]) {
     },(request,url) => url.pathname === "/api/v1/"+api && down ? {status:503,headers,body:""} : undefined);
   }
 
-  // The export service refuses a sign-in older than five minutes, and a refusal signs the page out.
+  // The export service refuses a sign-in older than five minutes, so the history is asked for only on its button.
   let left = 2;
   check("reports arrive by themselves and the request history waits for its button","premium","/history",async ({page,calls,button,text}) => {
     await text(w.empty).waitFor();
@@ -164,6 +351,39 @@ for (const lang of ["tr","en"]) {
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll(list => [...new Set(list.map(link => new URL(link.href).pathname.split("/").at(-1)))]),["one","two"]);
     assert.match(await page.locator("h1").innerText(),/2$/);
+  },(request,url) => url.pathname === "/api/v1/collection" ?
+    {headers,json:["one","two"].map(variantId => ({variantId,available:true}))} : undefined);
+  const filed = "66666666-6666-4666-8666-666666666666";
+  check("a saved report names its models, its reasons and its gaps in words","premium","/history",async ({page,button}) => {
+    await button(tr ? "Araştırmayı aç" : "Read research").click();
+    await page.getByRole("link",{name:modelName("two"),exact:true}).waitFor();
+    const lines = await page.locator("p").filter({has:page.locator("a[href*='/products/']")}).evaluateAll(nodes => nodes.map(node =>
+      node.innerText.replace(/\s+/g," ").trim().split(" \u00b7 ").slice(0,2)));
+    assert.deepEqual(lines,[[modelName("one"),tr ? "Bütçeye uygun" : "Within budget"],[modelName("two"),tr ? "Seçtiğin model" : "A model you chose"]]);
+    assert.deepEqual(await page.getByText(tr ? /^Eksik / : /^Missing /).allInnerTexts(),
+      tr ? ["Eksik \u00b7 Fiyat","Eksik \u00b7 Ölçüm"] : ["Missing \u00b7 Price","Missing \u00b7 Measurement"]);
+  },(request,url) => {
+    const at = ms => new Date(Date.now()+ms).toISOString();
+    if (url.pathname === "/api/v1/research") return {headers,json:{items:[{id:filed,state:"Completed",createdAt:at(-60000)}],allowance:null,next:null}};
+    if (url.pathname === "/api/v1/research/"+filed) return {headers:{...headers,Date:new Date().toUTCString()},json:{
+      id:filed,operation:"research",sequence:5,state:"Completed",events:null,cost:{state:"Settled",spentMicros:12,ceilingMicros:100},
+      report:{lang:"en",gaps:["price","measurement"],choices:[
+        {variantId:"one",reason:"within-budget",offer:{source:"Test offer",total:120,destination:{market:"DE",shipTo:"FR",currency:"EUR"},observedAt:at(-1000),validUntil:at(120000)}},
+        {variantId:"two",reason:"reference"}]}}};
+  });
+  check("a saved model shows what it is under its name","premium","/collection",async ({page,button}) => {
+    const about = page.locator("li [data-about]");
+    await about.nth(1).waitFor();
+    assert.deepEqual(await about.allInnerTexts(),Array(2).fill(tr ? "Kulak çevreleyen" : "Over-ear"));
+    // The line stands under the name and starts where the name starts. The button keeps its place at the end of the row.
+    const rows = await page.locator("li").filter({has:page.locator("[data-about]")}).evaluateAll(list => list.map(row => {
+      const box = node => { const {left,top,right,bottom} = node.getBoundingClientRect(); return {left,top,right,bottom}; };
+      return {name:box(row.querySelector("a")),about:box(row.querySelector("[data-about]")),button:box(row.querySelector("button"))};
+    }));
+    assert.equal(rows.length,2);
+    for (const row of rows)
+      assert.ok(row.about.top >= row.name.bottom-1 && Math.abs(row.about.left-row.name.left) < 2 && row.button.left >= row.name.right && row.button.left >= row.about.right,JSON.stringify(row));
+    assert.equal(await button(tr ? "Kaldır" : "Remove").count(),2);
   },(request,url) => url.pathname === "/api/v1/collection" ?
     {headers,json:["one","two"].map(variantId => ({variantId,available:true}))} : undefined);
   check("two missing parts are both named","premium","/collection",async ({button,page}) => {
@@ -343,6 +563,18 @@ for (const lang of ["tr","en"]) {
     await button(w.save).click();
     await page.getByRole("status").filter({hasText:tr ? "30 saniye sonra dene." : "Retry in 30 seconds."}).waitFor();
   },(request,url) => url.pathname === "/api/v1/watchlist" && request.method() === "POST" ? {status:429,headers:{...headers,"Retry-After":"30"},body:""} : undefined);
+  check("a refused watch names the price, the only value typed","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
+    const form = page.locator("form"), price = tr ? "Fiyatı kontrol et." : "Check the price.";
+    await form.locator("[name=maximum]").fill("500");
+    await button(w.save).click();
+    await page.getByRole("status").filter({hasText:price}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.name),"maximum");
+    // A watch without a price has nothing typed to correct.
+    await form.locator("select").selectOption("restock");
+    await button(w.save).click();
+    await page.getByRole("status").filter({hasText:tr ? "Bu takip kaydedilemedi." : "This watch could not be saved."}).waitFor();
+    assert.equal(await page.getByText(price).count(),0);
+  },(request,url) => url.pathname === "/api/v1/watchlist" && request.method() === "POST" ? {status:422,headers,body:""} : undefined);
   const ended = {premium:false};
   check("a save refused because Premium ended asks for no new sign-in","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
     await page.locator("form [name=maximum]").fill("500");

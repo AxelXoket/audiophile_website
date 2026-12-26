@@ -19,7 +19,35 @@ const renderer = spawn(process.execPath, ["start.mjs"], {
 const stopped = once(renderer, "exit");
 let stage = "renderer startup";
 let browser;
+// What broke in a page, in fixed words and with the path alone. None of it carries page content or a request.
+const failures = [];
 function passed(name) { console.log("PASS " + name); }
+/** Returns a wait for the reads of one address: until none is on its way and the page has acted on the last answer. */
+function pendingReads(tab, read) {
+  let open = 0;
+  const idle = [];
+  const end = item => { if (read(item) && open && !--open) for (const done of idle.splice(0)) done(); };
+  tab.on("request", item => { if (read(item)) open++; });
+  tab.on("requestfinished", end);
+  tab.on("requestfailed", end);
+  return async () => {
+    if (open) await new Promise(done => idle.push(done));
+    // An answer reaches the page before the page has acted on it. A task of the lowest rank runs after that work.
+    await tab.evaluate(() => scheduler.postTask(() => {}, { priority: "background" }));
+  };
+}
+/** Moves the clock until the page reads again, three steps at most.
+ * A page sets the timer of its next read only after the last answer, and the time it allows a read runs on this clock.
+ * A step that meets a read on its way sets off no read and ends that one: the page drops what it shows. */
+async function nextRead(tab, read, settled) {
+  for (let step = 0; step < 3; step++) {
+    await settled();
+    const asked = tab.waitForRequest(read, { timeout: 1000 }).then(() => true, () => false);
+    await tab.clock.fastForward(15_100);
+    if (await asked) return;
+  }
+  assert.fail("The page did not read again.");
+}
 try {
   const ready = createInterface({ input: renderer.stdout });
   const line = await Promise.race([once(ready, "line"), stopped]);
@@ -111,7 +139,6 @@ try {
       "--ignore-certificate-errors-spki-list=" + process.env.BFF_PIN] });
   const profile = await browser.newContext({ serviceWorkers: "block" });
   const rejected = [];
-  const failures = [];
   let challengeScripts = 0;
   const remembered = [];
   const frames = [];
@@ -149,7 +176,7 @@ try {
   profile.on("page", tab => tab.on("popup",()=>rejected.push("popup")));
   page.on("popup",()=>rejected.push("popup"));
   page.setDefaultTimeout(10000);
-  page.on("pageerror", () => failures.push("script"));
+  page.on("pageerror", () => failures.push("script " + new URL(page.url()).pathname));
   page.on("response", response => {
     if (response.request().resourceType() === "script" && !response.ok()) failures.push("asset");
   });
@@ -319,7 +346,9 @@ try {
   passed("history preference and six private attachments");
   stage = "same-plan account change";
   await openArea("collection");
-  await page.locator("li").filter({ hasText: "he1000se" }).waitFor();
+  // A saved model is the row that links to its product page. The row shows its name, never its catalog code.
+  const saved = code => page.locator('li a[href*="/products/' + code + '"]');
+  await saved("he1000se").waitFor();
   const other = await profile.newPage();
   await other.goto(origin + "/en");
   // Target the tab that receives pointer input while both pages stay open.
@@ -331,8 +360,8 @@ try {
       channel.postMessage("refresh");
       channel.close();
     });
-    await page.locator("li").filter({ hasText: expected }).waitFor();
-    assert.equal(await page.getByText(absent, { exact: false }).count(), 0);
+    await saved(expected).waitFor();
+    assert.equal(await saved(absent).count(), 0);
   }
   await changed(b, "s12-pro", "he1000se");
   await changed(a, "he1000se", "s12-pro");
@@ -1062,8 +1091,8 @@ try {
   await openArea("history");
   await text("Research reports");
   await button("Read research").click();
-  await text("Request status Completed");
-  await text("Cost status Settled");
+  await text("Request status · Completed");
+  await text("Cost status · Settled");
   stage = "completed research lifetime";
   const gaps = [];
   const evidenceProfile = await browser.newContext({serviceWorkers:"block"});
@@ -1126,7 +1155,7 @@ try {
       await tab.clock.fastForward(15100);
       await expectReads(4);
       await tab.getByText("Current evidence unavailable.",{exact:true}).waitFor();
-      assert.equal(await tab.getByText("Cost status Settled",{exact:true}).count(),1);
+      assert.equal(await tab.getByText("Cost status · Settled",{exact:true}).count(),1);
       await tab.clock.fastForward(15100);
       const restored=tab.getByText(/Current lab/);
       await restored.waitFor();
@@ -1145,7 +1174,7 @@ try {
       await tab.clock.fastForward(15100);
       await expectReads(7);
       await restored.waitFor({state:"detached"});
-      assert.equal(await tab.getByText("Cost status Settled",{exact:true}).count(),0);
+      assert.equal(await tab.getByText("Cost status · Settled",{exact:true}).count(),0);
       assert.equal(paid,0);
       passed("completed offer, proof expiry, withdrawal, 503, visibility, regained evidence and 404 use GET only");
     }
@@ -1217,7 +1246,7 @@ try {
   stage = "research is read only";
   await openArea("history");
   await button("Read research").click();
-  await text("Request status Completed");
+  await text("Request status · Completed");
   assert.equal(await page.locator("[name=question],[name=operation],[name=provider]").count(),0);
   for (const name of ["Refresh research","Submit request","Retry the same request"])
     assert.equal(await button(name).count(),0);
@@ -1807,6 +1836,8 @@ try {
   passed("licensed JPEG, dimensions, attribution and original digest");
   stage = "independent connection withdrawal";
   const proofPage = await profile.newPage();
+  const productRead = item => new URL(item.url()).pathname === "/api/v1/products/airpods-pro-3";
+  const productReads = pendingReads(page, productRead);
   try {
     await proofPage.goto(discussion);
     const info = proofPage.locator("article:has(> h1)");
@@ -1851,6 +1882,10 @@ try {
     await page.bringToFront();
   }
   stage = "photo withdrawal";
+  // One clock serves every page of the profile. The steps above also moved this page, and one that met a read on its
+  // way made the page drop its product. The page finishes reading here, and it reads again if it shows nothing.
+  await productReads();
+  if (!await single.waitFor({ timeout: 1000 }).then(() => true, () => false)) await nextRead(page, productRead, productReads);
   await single.evaluate(article=>{
     const credits=Array.from(article.querySelectorAll("figcaption a"),a=>a.href);
     const observer=new MutationObserver(()=>{
@@ -1868,7 +1903,7 @@ try {
   await jumpToOffers.focus();
   assert.ok(await jumpToOffers.evaluate(node=>node===document.activeElement));
   assert.equal(await exchange("WITHDRAW_PHOTO"), "withdrawn");
-  await page.clock.fastForward(15_100);
+  await nextRead(page, productRead, productReads);
   await page.locator("figure").waitFor({ state: "detached" });
   await page.locator("article:has(> h1)").waitFor();
   const withdrawnSize=await missing(single,"empty");
@@ -1926,7 +1961,8 @@ try {
   // Keep credential-bearing requests, assertions and provider data out of logs.
   const frame = error.stack?.match(/production\.mjs:(\d+):/);
   console.error("stage=" + stage + " type=" + error.name + " line=" + frame?.[1] +
-    " cause=" + (error.cause?.code ?? "none") + (Number.isInteger(error.actual) ? " actual=" + error.actual : ""));
+    " cause=" + (error.cause?.code ?? "none") + (Number.isInteger(error.actual) ? " actual=" + error.actual : "") +
+    (failures.length ? " failures=" + failures.join(",") : ""));
   process.exitCode = 1;
 } finally {
   input.close();

@@ -630,7 +630,7 @@ public sealed partial class CatalogTests
             enrollment = (string)details!["enrollment"]!,
             code = Code((string)details["uri"]!, provider.Clock.Now)
         };
-        using var rejected = await Post(second, "authenticator/confirm", proof, 401);
+        using var rejected = await Post(second, "authenticator/confirm", proof, 422);
         Assert.Equal(0L, await Scalar(admin, "SELECT count(factor) FROM accounts.member"));
         await Request(second, HttpMethod.Get, "me", 200);
         using var confirmed = await Post(first, "authenticator/confirm", proof, status);
@@ -683,6 +683,7 @@ public sealed partial class CatalogTests
         await RefreshToken(next);
         var request = new { identifier = "Listener", password = Pass, captcha = attempt >= 20 && !expired ? "action" : null };
         using var result = await Post(next, "/auth/login", request, status);
+        Assert.Equal(status == 429 ? "600" : null, Wait(result));
         Assert.Equal(status == 204 && request.captcha != null ? 1 : 0, provider.Captchas);
         await Request(first, HttpMethod.Get, "me", 200);
         await Request(next, HttpMethod.Get, "me", status == 204 ? 200 : 401);
@@ -702,6 +703,246 @@ public sealed partial class CatalogTests
             }
         }
         Assert.Equal(status == 429 ? 3L : 4L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
+    }
+
+    private static string? Wait(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Retry-After", out var values) ? string.Join(",", values) : null;
+
+    // The wait may not show whether an identifier has an account, or how long its count has been running.
+    [Fact]
+    public async Task ALimitedSignInAnswersTheSameForAnyIdentifier()
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), configure: provider.Configure);
+        using var client = await host.Client();
+        await Signup(client, provider);
+        await using var admin = await fixture.Connect(db);
+        // Only the two identifier counts of this test stay at one.
+        await Execute(admin, "UPDATE accounts.throttle SET hits=900");
+        var identifiers = new[] { "listener", "stranger" };
+        foreach (var identifier in identifiers)
+        {
+            await RefreshToken(client);
+            using var refused = await Post(client, "/auth/login", new { identifier, password = "wrong" }, 401);
+            Assert.Null(Wait(refused));
+        }
+        await using (var counts = new NpgsqlCommand("""
+            UPDATE accounts.throttle t SET hits=20, expires_at=clock_timestamp()+
+                CASE WHEN t.bucket=(SELECT min(bucket) FROM accounts.throttle WHERE hits=1)
+                    THEN interval '1 minute' ELSE interval '9 minutes' END
+            WHERE hits=1
+            """, admin))
+            Assert.Equal(2, await counts.ExecuteNonQueryAsync(Cancel));
+        var answers = new List<string>();
+        foreach (var identifier in identifiers)
+        {
+            await RefreshToken(client);
+            using var limited = await Post(client, "/auth/login", new { identifier, password = Pass }, 429);
+            Assert.Equal("600", Wait(limited));
+            Assert.False(limited.Headers.Contains("Set-Cookie"));
+            var problem = (await limited.Content.ReadFromJsonAsync<JsonNode>(Cancel))!.AsObject();
+            problem.Remove("traceId");
+            answers.Add(string.Join(" ", limited.Headers.Select(header => header.Key).Order()) + " " + problem.ToJsonString());
+        }
+        Assert.Equal(answers[0], answers[1]);
+        Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
+
+        // Registration and both Google starts name the same wait at their limits.
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>());
+        using (var start = await client.GetAsync("/auth/google", Cancel)) Assert.Equal(302, (int)start.StatusCode);
+        await Execute(admin, "UPDATE accounts.throttle SET hits=900");
+        await RefreshToken(client);
+        using var register = await Post(client, "/auth/register", RegistrationBody(), 429);
+        Assert.Equal("600", Wait(register));
+        using var google = await client.GetAsync("/auth/google", Cancel);
+        Assert.Equal((429, "600"), ((int)google.StatusCode, Wait(google)));
+        using var posted = await client.PostAsJsonAsync("/auth/google", new { }, Cancel);
+        Assert.Equal((429, "600"), ((int)posted.StatusCode, Wait(posted)));
+    }
+
+    [Fact]
+    public async Task ABusyPasswordCheckAsksForOneSecond()
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), configure: provider.Configure);
+        using var client = await host.Client();
+        await Signup(client, provider);
+        var places = host.Access.Hashing;
+        int held = 0;
+        while (places.Wait(0, Cancel)) held++;
+        try
+        {
+            Assert.InRange(held, 2, 16);
+            await RefreshToken(client);
+            using var login = await Post(client, "/auth/login", new { identifier = "listener", password = Pass }, 429);
+            Assert.Equal("1", Wait(login));
+            using var register = await Post(client, "/auth/register", new {
+                username = "Second", email = "second@example.invalid", password = Pass, confirmation = Pass
+            }, 429);
+            Assert.Equal("1", Wait(register));
+        }
+        finally { places.Release(held); }
+        await RefreshToken(client);
+        using var open = await Post(client, "/auth/login", new { identifier = "listener", password = Pass }, 204);
+        Assert.Null(Wait(open));
+        await using var admin = await fixture.Connect(db);
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+    }
+
+    [Fact]
+    public async Task AWrongSetupCodeIsRefusedInputAndTheSessionStaysOpen()
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), configure: provider.Configure);
+        using var user = await host.Client();
+        await Signup(user, provider);
+        await RefreshToken(user);
+        using var login = await Post(user, "/auth/login", new { identifier = "listener", password = Pass }, 204);
+        await RefreshToken(user);
+        await using var admin = await fixture.Connect(db);
+        async Task<(string Enrollment, string Right, string Wrong)> Start()
+        {
+            using var setup = await Post(user, "authenticator/setup", new { }, 200);
+            var details = await setup.Content.ReadFromJsonAsync<JsonNode>(Cancel);
+            var uri = (string)details!["uri"]!;
+            // The server accepts the step before, the current one and the next.
+            var accepted = new[] { -30, 0, 30 }.Select(shift => Code(uri, provider.Clock.Now.AddSeconds(shift))).ToArray();
+            var wrong = Enumerable.Range(0, 4).Select(n => n.ToString("D6")).First(code => !accepted.Contains(code));
+            return ((string)details["enrollment"]!, accepted[1], wrong);
+        }
+        async Task Open()
+        {
+            await Request(user, HttpMethod.Get, "me", 200);
+            Assert.Equal(0L, await Scalar(admin, "SELECT count(factor) FROM accounts.member"));
+        }
+
+        var first = await Start();
+        // Five wrong tries are refused one by one. The sixth ends this setup, also for the right code.
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            using var wrong = await Post(user, "authenticator/confirm", new { code = first.Wrong, enrollment = first.Enrollment }, 422);
+            Assert.Equal("application/problem+json", wrong.Content.Headers.ContentType?.MediaType);
+            Assert.Null(Wait(wrong));
+            await Open();
+        }
+        using var spent = await Post(user, "authenticator/confirm", new { code = first.Right, enrollment = first.Enrollment }, 429);
+        Assert.Null(Wait(spent));
+        await Open();
+
+        // A value nobody issued, one that is no value at all, an empty and an oversized one are refused before the count.
+        foreach (var enrollment in new[] { "unissued", "x", "", new string('A', 1024) })
+        {
+            using var invalid = await Post(user, "authenticator/confirm", new { code = first.Right, enrollment }, 422);
+            await Open();
+        }
+
+        // The count belongs to the session. A new setup value does not start a new one.
+        var stale = await Start();
+        using var same = await Post(user, "authenticator/confirm", new { code = stale.Right, enrollment = stale.Enrollment }, 429);
+        Assert.Null(Wait(same));
+        await Open();
+
+        // A new sign-in does. A malformed code and a wrong one are refused there and leave tries.
+        await RefreshToken(user);
+        using var fresh = await Post(user, "/auth/login", new { identifier = "listener", password = Pass }, 204);
+        await RefreshToken(user);
+        var second = await Start();
+        // A setup value lives five minutes. One that ran out is refused input, also with the right code, and costs no try.
+        var plain = host.Access.Setup.Unprotect(second.Enrollment, out var until);
+        Assert.InRange(until - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+        var late = host.Access.Setup.Protect(plain, DateTimeOffset.UtcNow.AddSeconds(-1));
+        using var expired = await Post(user, "authenticator/confirm", new { code = second.Right, enrollment = late }, 422);
+        await Open();
+        foreach (var code in new[] { "12345", second.Wrong })
+        {
+            using var again = await Post(user, "authenticator/confirm", new { code, enrollment = second.Enrollment }, 422);
+            await Open();
+        }
+        using var confirmed = await Post(user, "authenticator/confirm", new { code = second.Right, enrollment = second.Enrollment }, 200);
+        Assert.Equal(1L, await Scalar(admin, "SELECT count(factor) FROM accounts.member"));
+        await Request(user, HttpMethod.Get, "me", 200);
+
+        // Only a request without a session is 401.
+        using var guest = await host.Client();
+        await RefreshToken(guest);
+        using var closed = await Post(guest, "authenticator/confirm", new { code = second.Right, enrollment = second.Enrollment }, 401);
+    }
+
+    [Fact]
+    public async Task TwoStepStateIsReadOnlyByItsOwnMember()
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 3, provider.Configure);
+        using var user = await host.Client();
+        using var other = await host.Client();
+        using var guest = await host.Client();
+        await Signup(user, provider);
+        await RefreshToken(user);
+        using var login = await Post(user, "/auth/login", new { identifier = "listener", password = Pass }, 204);
+        await RefreshToken(user);
+        await SignIn(host, other, "182");
+        async Task State(HttpClient client, bool expected)
+        {
+            var body = (await Request(client, HttpMethod.Get, "authenticator", 200))!.AsObject();
+            Assert.Equal(["enabled"], body.Select(pair => pair.Key));
+            Assert.Equal(expected, (bool)body["enabled"]!);
+        }
+        await State(user, false);
+        await State(other, false);
+        await Request(guest, HttpMethod.Get, "authenticator", 401);
+        await Request(user, HttpMethod.Get, "authenticator?member=other", 422);
+
+        using var setup = await Post(user, "authenticator/setup", new { }, 200);
+        var details = await setup.Content.ReadFromJsonAsync<JsonNode>(Cancel);
+        using var confirmed = await Post(user, "authenticator/confirm", new {
+            code = Code((string)details!["uri"]!, provider.Clock.Now), enrollment = (string)details["enrollment"]!
+        }, 200);
+        await State(user, true);
+        await State(other, false);
+        await Request(guest, HttpMethod.Get, "authenticator", 401);
+
+        // The function answers only for the entered session of its own member.
+        await using var admin = await fixture.Connect(db);
+        await using var account = await fixture.Connect(db, "test_account");
+        async Task<(Guid Member, byte[] Token)> Session(bool enabled)
+        {
+            await using var cmd = new NpgsqlCommand("SELECT s.account_id, s.digest FROM accounts.session s " +
+                "JOIN accounts.member m ON m.id=s.account_id WHERE (m.factor IS NOT NULL)=$1", admin);
+            cmd.Parameters.AddWithValue(enabled);
+            await using var row = await cmd.ExecuteReaderAsync(Cancel);
+            Assert.True(await row.ReadAsync(Cancel));
+            var found = (row.GetGuid(0), (byte[])row[1]);
+            Assert.False(await row.ReadAsync(Cancel));
+            return found;
+        }
+        async Task<object?> Direct(Guid? entered, byte[] token)
+        {
+            await using var step = await account.BeginTransactionAsync(Cancel);
+            await using var enter = new NpgsqlCommand("SELECT set_config('app.account_id',$1,true)", account, step);
+            enter.Parameters.AddWithValue(entered?.ToString() ?? "");
+            await enter.ExecuteScalarAsync(Cancel);
+            await using var read = new NpgsqlCommand("SELECT accounts.factor_enabled($1)", account, step);
+            read.Parameters.AddWithValue(token);
+            return await read.ExecuteScalarAsync(Cancel);
+        }
+        var (on, off) = (await Session(true), await Session(false));
+        Assert.Equal(true, await Direct(on.Member, on.Token));
+        Assert.Equal(false, await Direct(off.Member, off.Token));
+        foreach (var (entered, token) in new (Guid?, byte[])[] { (off.Member, on.Token), (on.Member, off.Token),
+            (null, on.Token), (on.Member, new byte[32]) })
+            Assert.Equal(DBNull.Value, await Direct(entered, token));
+
+        // A session that ended reads nothing.
+        await Request(user, HttpMethod.Post, "logout", 204);
+        await Request(user, HttpMethod.Get, "authenticator", 401);
+        await State(other, false);
+        await Execute(admin, "UPDATE accounts.session SET expires_at=clock_timestamp()");
+        Assert.Equal(DBNull.Value, await Direct(off.Member, off.Token));
+        await Request(other, HttpMethod.Get, "authenticator", 401);
     }
 
     [Theory]

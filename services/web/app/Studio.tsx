@@ -11,9 +11,10 @@ export function useDeparture() {
   const press = useRef<{ attempt?: Event } | null>(null);
   useEffect(() => {
     const attempt = (event: Event) => { if (press.current) press.current.attempt = event; };
-    const clear = () => {
+    const clear = (event: Event) => {
       // A new press cancels the navigation before it, and the page is still leaving. Only a stopped attempt of its own counts.
-      if (!press.current || press.current.attempt?.defaultPrevented) setPending(false);
+      // A page shown again has nothing left to wait for, whatever the press was doing.
+      if (event.type === "pageshow" || !press.current || press.current.attempt?.defaultPrevented) setPending(false);
     };
     const navigation = (window as Window & { navigation?:EventTarget }).navigation;
     navigation?.addEventListener("navigate", attempt);

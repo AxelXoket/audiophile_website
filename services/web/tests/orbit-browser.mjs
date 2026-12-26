@@ -118,6 +118,16 @@ const scenarios = {
     await page.locator(panel+'[data-running="true"]').waitFor();
     await page.locator(panel+" button[aria-label='Dönüşü durdur']").click();
     const at = await face(page,"dt");
+    // The dot under the named drawing wears a ring in the colour of the page, so it reads on a drawing behind it.
+    const dot = await page.locator(`${drum} [data-art=dt][data-named]`).evaluate(el => {
+      const probe = el.appendChild(document.createElement("i"));
+      probe.style.color = "var(--ground)";
+      const ground = getComputedStyle(probe).color;
+      probe.remove();
+      return { ring:getComputedStyle(el,"::after").boxShadow, ground };
+    });
+    const ring = /^(rgba?\([^)]+\)) 0px 0px 0px ([\d.]+)px$/.exec(dot.ring);
+    assert.ok(ring && ring[1] === dot.ground && +ring[2] >= 1.5,JSON.stringify(dot));
     const image = page.locator(`${drum} [data-art=dt] img`);
     const width = () => image.evaluate(el => el.getBoundingClientRect().width);
     const before = await width();

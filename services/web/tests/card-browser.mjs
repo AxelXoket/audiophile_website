@@ -31,7 +31,7 @@ const uuid = n => "019f2868-2100-7001-9000-" + n.toString(16).padStart(12,"0");
 function conversation(rows = []) {
   const list = rows.map(([name,parent = null],i) => ({ n:i+1, id:uuid(i+1), text:"Note "+(i+1)+" by "+name, name, parent:parent && uuid(parent), likes:new Set() }));
   const calls = [];
-  const state = { list, calls, refuse:undefined, vanish:undefined, lost:false, hold:undefined, wait:undefined, ahead:0, version:1, myName:"Reader Me", down:false,
+  const state = { list, calls, refuse:undefined, vanish:undefined, lost:false, hold:undefined, wait:undefined, ahead:0, version:1, myName:"Reader Me", down:false, remaining:55000,
     remove(id) {
       const row = list.find(item => item.id === id);
       if (list.some(item => item.parent === id)) return Object.assign(row,{ text:null, name:null, likes:new Set() });
@@ -47,6 +47,7 @@ function conversation(rows = []) {
     calls.push({ method, member:!!member, id, action, parent, after, body:method === "POST" ? request.postDataJSON() : undefined });
     const status = code => ({ status:code, headers, body:"" });
     if (method === "GET") {
+      if (member) await state.pause;
       if (state.down) return status(503);
       if (state.out && member) return status(401);
       if (after && state.vanish) { state.vanish = undefined; state.remove(after); }
@@ -56,7 +57,7 @@ function conversation(rows = []) {
       const items = found.slice(0,25).map(row => ({ id:row.id, parent:row.parent, text:row.text, createdAt:"2026-12-20T01:01:01Z",
         likes:row.likes.size, replies:list.filter(other => other.parent === row.id).length,
         ...(member ? { name:row.name, mine:row.name === state.myName, liked:row.likes.has("me") } : {}) }));
-      return { headers, json:{ items, next:found.length > 25 ? items.at(-1).id : null, ...(member ? { myName:state.myName, remainingMs:55000 } : {}) } };
+      return { headers, json:{ items, next:found.length > 25 ? items.at(-1).id : null, ...(member ? { myName:state.myName, remainingMs:state.remaining } : {}) } };
     }
     if (state.refuse) return status(state.refuse);
     if (method === "POST") {
@@ -66,8 +67,10 @@ function conversation(rows = []) {
       const n = Math.max(0,...list.map(row => row.n)) + 1;
       state.myName ??= body.name;
       list.push({ n, id:uuid(n), text:body.text, name:state.myName, parent:body.parent ?? null, likes:new Set() });
+      await state.late;
       return state.lost ? status(503) : { status:201, headers, json:{ id:uuid(n) } };
     }
+    await state.hold;
     const row = list.find(item => item.id === id);
     if (!row || row.text === null) return status(404);
     if (action === "/like") row.likes[method === "PUT" ? "add" : "delete"]("me"); else if (method === "DELETE") state.remove(id);
@@ -85,9 +88,15 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
     const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency"].includes(key)));
     const send = data => ({ headers, json:{ context, synthetic:true, asOf:"2026-12-20T12:00:00Z", displayUntil:"2026-12-20T12:01:00Z",
       rightsVersion:1, publicationVersion:talk.version, data } });
+    if (url.pathname === "/api/v1/me") {
+      await talk.me;
+      if (talk.left) return { status:401, headers, body:"" };
+      // Another session answers with its own tag.
+      if (talk.other) return { headers:{ ...headers, "X-Session-Scope":"E".repeat(64) }, json:{ plan:"free", csrfToken:"synthetic" } };
+    }
     if (url.pathname === "/api/v1/products/one") {
       await talk.wait;
-      const answer = send(item("one","Reference 01",story(context,talk.words)));
+      const answer = send(item("one","Reference 01",{ ...story(context,talk.words), photo:talk.picture }));
       if (talk.early) delete answer.json.data.opinions;
       answer.json.publicationVersion += talk.ahead;
       return talk.missing ? { status:404, headers, body:"" } : talk.gone ? { status:503, headers, body:"" } : answer;
@@ -114,6 +123,17 @@ async function talkPage(rows,options) {
 }
 /** Let the page live through one refresh without waiting for it. */
 async function refresh(page) { await page.clock.fastForward(15100); await settle(page); }
+/** Stop the clock of the page, so a deadline passes only when the scenario says so, however slow the machine is. */
+async function freeze(page) { await page.clock.pauseAt(await page.evaluate(() => Date.now())+3000); }
+/** Wait until the server got a request of this kind and, if asked, the read that follows its answer. */
+async function arrived(page,talk,method,read = false) {
+  for (let i = 0; i < 100; i++) {
+    const from = talk.calls.findLastIndex(call => call.method === method);
+    if (from >= 0 && (!read || talk.calls.slice(from).some(call => call.method === "GET"))) return;
+    await page.waitForTimeout(50);
+  }
+  assert.fail("no "+method+" reached the server");
+}
 const chain = [["Ada"],["Bo",1],["Cy",2],["Di",3],["Ed",4],["Flo",5]];
 
 /** Positions of every catalog card and the height of the document. */
@@ -569,6 +589,83 @@ const scenarios = {
       return box.top >= 0 && box.bottom <= innerHeight && el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)); }),
       "the focused button lies on the screen: "+JSON.stringify(await wide.boundingBox()));
   },
+  async "a card names its comments in the size of its other headings"() {
+    for (const width of [1280,320]) {
+      const { page } = await visit("/en/catalog",{ viewport:{width,height:800}, talk:conversation(chain) });
+      const inside = await openCard(page);
+      const size = name => inside.getByRole("heading",{name,exact:true}).evaluate(el => {
+        const style = getComputedStyle(el), range = document.createRange();
+        range.selectNodeContents(el);
+        return { font:style.fontSize, lines:range.getClientRects().length };
+      });
+      const [comments,opinions] = [await size("Comments"),await size("Listener opinions")];
+      assert.deepEqual(comments,{ font:"17px", lines:1 },width+" "+JSON.stringify(comments));
+      assert.equal(opinions.font,"17px");
+      await page.context().close();
+    }
+  },
+  async "a small quick view ends its picture at the credit and shows the name above the pager"() {
+    for (const [width,height] of [[568,320],[667,375],[390,844]]) {
+      const talk = conversation(chain);
+      Object.assign(talk,{ photo, picture:photo, version:2 });
+      const { page } = await visit("/en/catalog",{ talk, viewport:{width,height} });
+      await page.getByRole("button",{name:"Quick view Reference 01"}).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText(describe).waitFor();
+      await dialog.locator("figcaption").first().waitFor();
+      await settle(page);
+      const about = dialog.getByRole("region",{name:"Product information"});
+      // The picture side ends where its last line ends. No empty band follows the credit.
+      const band = await about.evaluate(el => { const stage = el.previousElementSibling;
+        return stage.getBoundingClientRect().bottom-stage.lastElementChild.getBoundingClientRect().bottom; });
+      const name = await dialog.getByRole("heading",{name:"Reference 01",exact:true}).boundingBox();
+      const pager = await dialog.getByRole("button",{name:"Next model"}).evaluate(el => el.parentElement.getBoundingClientRect().top);
+      const picture = await dialog.locator("[data-artwork]").first().evaluate(el => el.getBoundingClientRect().height);
+      const where = width+"x"+height+" "+JSON.stringify({band,name,pager,picture});
+      assert.ok(Math.abs(band) <= 1,where);
+      // A phone held sideways leaves a line of room between the name and the pager.
+      assert.ok(name.y >= 0 && name.y+name.height <= pager-(height < 420 ? 16 : 0),where);
+      // An upright phone keeps the larger picture.
+      if (height > 420) assert.ok(picture > height*.33,where);
+      // Sideways, the frame is low. The picture still takes most of it.
+      else assert.ok(await dialog.locator("[data-artwork] img").first().evaluate(el => {
+        const style = getComputedStyle(el), box = el.getBoundingClientRect().height;
+        return (box-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom))/box;
+      }) >= .7,where);
+      await page.context().close();
+    }
+  },
+  async "a quick view that cannot load fills its window and keeps the pager across it"() {
+    for (const [width,height] of [[1440,900],[390,844]]) {
+      const talk = conversation(chain);
+      Object.assign(talk,{ version:2, gone:true });
+      const { page } = await visit("/en/catalog",{ talk, viewport:{width,height} });
+      await page.getByRole("button",{name:"Quick view Reference 01"}).click();
+      const dialog = page.getByRole("dialog"), alert = dialog.getByRole("alert");
+      await alert.getByText("Product unavailable.").waitFor();
+      await settle(page);
+      const view = await dialog.getByRole("region",{name:"Quick view"}).boundingBox(), box = await alert.boundingBox();
+      const [prev,next] = [await dialog.getByRole("button",{name:"Previous model"}).boundingBox(),await dialog.getByRole("button",{name:"Next model"}).boundingBox()];
+      const pager = await dialog.getByRole("button",{name:"Next model"}).evaluate(el => { const { y, height } = el.parentElement.getBoundingClientRect(); return { y, height }; });
+      const where = width+"x"+height+" "+JSON.stringify({box,view,pager,prev,next,line:await alert.evaluate(el => getComputedStyle(el).borderBottomWidth)});
+      // The message block takes the whole window, or all of it above a pager that has its own row. Its words sit in the middle.
+      const filled = box.height+(pager.y >= box.y+box.height-1 ? pager.height : 0);
+      assert.ok(Math.abs(box.y-view.y) <= 1 && Math.abs(filled-view.height) <= 1 && Math.abs(box.width-view.width) <= 1,where);
+      // No line crosses the window.
+      assert.ok(where.includes('"line":"0px"'),where);
+      // The words and the way to ask again stand together in the middle.
+      const pair = await alert.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild);
+        const words = range.getBoundingClientRect(), again = el.querySelector("button").getBoundingClientRect(), all = el.getBoundingClientRect();
+        return { apart:again.top-words.bottom, off:(words.top+again.bottom)/2-(all.top+all.bottom)/2, wide:again.width };
+      });
+      assert.ok(pair.apart >= 0 && pair.apart <= 24 && Math.abs(pair.off) <= 2 && pair.wide >= 44,where+" "+JSON.stringify(pair));
+      // The pager spans the window, on a phone too.
+      assert.ok(prev.x-view.x < 20 && view.x+view.width-(next.x+next.width) < 20,where);
+      await page.context().close();
+    }
+  },
   async "asking again in a card brings the product back in place"() {
     const talk = conversation(chain);
     talk.gone = true;
@@ -576,6 +673,7 @@ const scenarios = {
     await more(page).click();
     const inside = opened(page), again = inside.getByRole("button",{name:"Retry",exact:true});
     await inside.getByText("Product unavailable.").waitFor();
+    assert.ok((await again.boundingBox()).width >= 44,"a finger finds the button");
     const here = page.url();
     // While the new answer is on its way, the card waits. The old failure does not stay on show.
     let release;
@@ -680,6 +778,24 @@ const scenarios = {
     await settle(page);
     assert.equal(await inside.evaluate(el => el.scrollTop),0,"the front shows whole when the keyboard returns to it");
   },
+  async "a bookmark says that the collection is being read and asks nobody to sign in meanwhile"() {
+    const talk = conversation();
+    let answer;
+    talk.me = new Promise(done => { answer = done; });
+    const { page } = await visit("/en/catalog",{ talk });
+    const reading = first(page).getByRole("button",{name:/Reading the collection$/});
+    await reading.waitFor();
+    assert.equal(await reading.getAttribute("aria-busy"),"true");
+    assert.ok(await reading.isDisabled());
+    assert.equal(await page.getByRole("button",{name:/Sign in to save$/}).count(),0);
+    answer();
+    const save = first(page).getByRole("button",{name:/Save to collection$/});
+    await save.waitFor();
+    assert.equal(await save.getAttribute("aria-busy"),null);
+    assert.ok(await save.isEnabled());
+    assert.equal(await page.getByRole("button",{name:/Reading the collection$/}).count(),0);
+    await page.context().close();
+  },
   async "in a list the bookmark follows the compare box"() {
     for (const width of [1280,768,390,320]) {
       const { page } = await visit("/en/catalog",{ viewport:{width,height:800} });
@@ -740,6 +856,7 @@ const scenarios = {
     talk.down = false;
     await inside.getByRole("button",{name:"Reopen comments"}).click();
     await note(page,1).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),"h2 Comments","the button left, the heading took the keyboard");
     assert.equal(await field(inside).inputValue(),words,"comments outage");
     await press(note(page,1),"Reply");
     assert.equal(await note(page,1).getByLabel("Reply",{exact:true}).inputValue(),"An answer in progress");
@@ -754,8 +871,8 @@ const scenarios = {
     assert.equal(await field(await openCard(page)).inputValue(),"");
   },
   async "a comment that leaves under a reply gives the words back"() {
-    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
-    const field = page.getByLabel("Reply",{exact:true});
+    const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy"]],{ clock:true });
+    const field = page.getByLabel("Reply",{exact:true}), settled = () => page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-disabled=true]"));
     await press(note(page,1),"Reply");
     await field.fill("A long answer");
     talk.remove(uuid(1));
@@ -764,11 +881,28 @@ const scenarios = {
     assert.equal(await note(page,1).count(),0);
     assert.equal(await field.inputValue(),"A long answer");
     assert.ok(await field.evaluate(el => el === document.activeElement));
-    await page.getByRole("button",{name:"Post reply"}).click();
+    // Another comment that leaves is still reported.
+    talk.remove(uuid(3));
+    await press(note(page,3),"Like");
     await page.getByText("This comment is no longer available.").waitFor();
+    // A refusal of the reply is told as well.
+    talk.refuse = 429;
+    await page.getByRole("button",{name:"Post reply"}).click();
+    await page.getByText("Wait a minute, then try again.").waitFor();
+    talk.refuse = undefined;
+    // Sending it changes nothing: the comment is still gone, and one line says so. The wait shows while the answer is on its way.
+    let free;
+    talk.hold = new Promise(done => { free = done; });
+    await page.getByRole("button",{name:"Post reply"}).click();
+    await page.locator("section[aria-label='Product comments'] > [role=status]").filter({hasText:"Loading"}).waitFor();
+    free();
+    await settled();
+    assert.equal(talk.calls.filter(call => call.method === "POST").length,2);
+    assert.deepEqual(await page.locator("section[aria-label='Product comments'] > [role=status]").allInnerTexts(),["This comment is gone. Your reply is still here."]);
     assert.equal(await field.inputValue(),"A long answer");
     await page.getByRole("button",{name:"Cancel"}).click();
     assert.equal(await field.count(),0);
+    assert.equal(await page.locator("section[aria-label='Product comments'] > [role=status]").count(),0,"news that was already told does not come back");
     assert.equal(await page.evaluate(() => document.activeElement.localName),"h2");
   },
   async "words written while a comment is on its way stay"() {
@@ -826,6 +960,10 @@ const scenarios = {
     await dialog.getByRole("alert").waitFor();
     assert.equal(await dialog.getByText(describe).count(),0);
     assert.equal(await field(dialog).inputValue(),"Written in the wide view");
+    // The message shares the window with the words written here, so the pager keeps to its own side.
+    const frame = await dialog.getByRole("region",{name:"Quick view"}).boundingBox(), forward = await dialog.getByRole("button",{name:"Next model"}).boundingBox();
+    const where = JSON.stringify({frame,forward});
+    assert.ok(forward.x+forward.width < frame.x+frame.width/2,where);
   },
   async "replies open under a visible parent and stay readable at any depth"() {
     for (const width of [1280,320]) {
@@ -928,7 +1066,7 @@ const scenarios = {
     await refresh(page);
     await note(page,27).waitFor();
     assert.equal(await field.inputValue(),"Slow answer");
-    // Member names and drafts still end with the last confirmed read.
+    // Member names and open fields still leave the screen with the last confirmed read.
     talk.down = true;
     for (let i = 0; i < 4; i++) await refresh(page);
     await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
@@ -989,6 +1127,7 @@ const scenarios = {
   },
   async "a deleted comment keeps its place until its last reply leaves"() {
     const { page, talk } = await talkPage([["Reader Me"],["Bo",1],["Reader Me"]],{ clock:true });
+    page.on("dialog",dialog => dialog.accept());
     const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.localName);
     await press(note(page,1),"Like");
     await press(note(page,1),"Show replies (1)");
@@ -1011,7 +1150,7 @@ const scenarios = {
     await note(page,1).waitFor({state:"detached"});
     await page.getByText("No comments yet.").waitFor();
   },
-  async "a refused or interrupted comment keeps its draft"() {
+  async "a refused or interrupted comment keeps its draft, and a lost answer warns next to its words"() {
     const { page, talk } = await talkPage([["Ada"]]);
     const field = page.getByLabel("Comment",{exact:true}), send = page.getByRole("button",{name:"Post comment"});
     await field.fill("Careful words");
@@ -1027,12 +1166,14 @@ const scenarios = {
     talk.down = true;
     await send.click();
     await page.getByText("This product no longer takes comments.").waitFor();
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),1,"a refused try does not settle the one before");
     assert.equal(await field.inputValue(),"Careful words");
     talk.refuse = undefined;
     talk.down = false;
     await send.click();
     await note(page,2).waitFor();
     assert.equal(await field.inputValue(),"");
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),0,"the words are saved and on the list");
     assert.equal(talk.list.filter(row => row.text === "Careful words").length,1);
     talk.lost = true;
     await field.fill("Lost answer");
@@ -1040,13 +1181,39 @@ const scenarios = {
     await page.getByText("It may be saved. Check the list before trying again.").waitFor();
     assert.ok(await note(page,3).isVisible(),"the list shows what was saved");
     assert.equal(await field.inputValue(),"Lost answer");
+    // The warning belongs to the words that were sent. A key that leaves them as they are keeps it, other words do not carry it.
+    await field.evaluate(box => box.dispatchEvent(new InputEvent("input",{bubbles:true})));
+    await settle(page);
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),1);
+    await field.fill("Another comment");
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),0);
+    await field.fill("Lost answer");
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),1,"the same words are back");
     talk.refuse = 401;
     await field.fill("Signed out elsewhere");
     await send.click();
-    await page.getByText("Check your session before trying again.").waitFor();
+    // A refused write names the same reason as a refused read, and names it first.
+    const told = page.getByText(/^(Your session ended\.|Check your session before trying again\.)$/).first();
+    await told.waitFor();
+    assert.equal(await told.innerText(),"Your session ended.");
+    assert.equal(await page.getByText("Check your session before trying again.").count(),0);
     assert.equal(await page.locator("section[aria-label='Product comments'] article").count(),0);
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"h2","the keyboard stays with the comments");
+    assert.equal(await field.count(),0);
     // The way back in stands next to the reason, before the comments are opened again.
-    assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).getAttribute("href"),"/en/login");
+    const back = page.getByRole("link",{name:"Sign in again",exact:true});
+    assert.equal(await back.getAttribute("href"),"/en/login");
+    // On a page the link and the button that reopens the comments stand side by side, apart. A narrow card puts one under the other.
+    for (const width of [1280,320]) {
+      await page.setViewportSize({width,height:800});
+      const [link,reopen] = [await back.boundingBox(),await page.getByRole("button",{name:"Reopen comments"}).boundingBox()];
+      assert.ok(link.height >= 44 && reopen.y < link.y+link.height && reopen.x-(link.x+link.width) >= 8,width+" "+JSON.stringify([link,reopen]));
+    }
+    // The server ended the session, so the words went with it. A member who reads on in this page does not find them.
+    talk.refuse = undefined;
+    await page.getByRole("button",{name:"Reopen comments"}).click();
+    await note(page,1).waitFor();
+    assert.equal(await field.inputValue(),"");
   },
   async "a session that ends during reading says so next to the way back in"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
@@ -1059,6 +1226,536 @@ const scenarios = {
     assert.equal(await page.getByRole("button",{name:"Reopen comments"}).count(),1);
     assert.equal(await page.locator("section[aria-label='Product comments'] article").count(),0);
     assert.equal(await page.getByText("Comments unavailable. Reopen this discussion.").count(),0);
+  },
+  async "a comment cut off by the member deadline says that it may be saved and keeps its words"() {
+    for (const outage of [false,true]) {
+      const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+      // The next read leaves the member view five more seconds.
+      await freeze(page);
+      talk.remaining = 5000;
+      await refresh(page);
+      talk.remaining = 55000;
+      // The server saves the comment. Its answer does not arrive in time.
+      talk.late = new Promise(() => {});
+      await page.getByLabel("Comment",{exact:true}).fill("Too late");
+      await page.getByRole("button",{name:"Post comment"}).click();
+      await arrived(page,talk,"POST");
+      // The list that follows the deadline is late, or cannot be read at all.
+      let release;
+      if (outage) talk.down = true; else talk.pause = new Promise(done => { release = done; });
+      await page.clock.fastForward(5100);
+      await note(page,1).waitFor({state:"detached"});
+      // The server still knows the session, so nothing says that it ended and no sign-in is offered.
+      assert.equal(await page.getByText(/Your session ended|Check your session/).count(),0);
+      assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).count(),0);
+      if (outage) {
+        await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+        talk.down = false;
+        await page.getByRole("button",{name:"Reopen comments"}).click();
+      } else release();
+      // The conversation comes back: the saved comment, and next to the words the warning that they may be saved.
+      await note(page,2).waitFor();
+      assert.equal(await text(note(page,2)).innerText(),"Too late");
+      assert.equal(await page.getByLabel("Comment",{exact:true}).inputValue(),"Too late");
+      assert.ok(await page.getByText("It may be saved. Check the list before trying again.",{exact:true}).isVisible(),"outage "+outage);
+      await page.context().close();
+    }
+  },
+  async "a like cut off by the member deadline asks to check the session and gives the field back"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    await freeze(page);
+    talk.remaining = 5000;
+    await refresh(page);
+    talk.remaining = 55000;
+    talk.hold = new Promise(() => {});
+    await press(note(page,1),"Like");
+    // The reader writes on while the like is on its way.
+    await page.getByLabel("Comment",{exact:true}).fill("Words");
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    await page.clock.fastForward(5100);
+    await page.getByText("Check your session before trying again.",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Reopen comments"}).count(),1);
+    assert.equal(await page.getByText(/Your session ended|It may be saved/).count(),0);
+    assert.equal(await page.getByRole("link",{name:"Sign in again",exact:true}).count(),0);
+    release();
+    await note(page,1).waitFor();
+    // The conversation closed twice, for the deadline and for the like. The field in use is still remembered.
+    assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.value),"textarea Words");
+    await page.context().close();
+  },
+  async "a comment found gone as the deadline passes is still called gone"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
+    await freeze(page);
+    talk.remaining = 5000;
+    await refresh(page);
+    talk.remaining = 55000;
+    // The comment leaves. The like learns it, and the list that follows misses the deadline.
+    talk.remove(uuid(2));
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    await press(note(page,2),"Like");
+    await arrived(page,talk,"PUT",true);
+    await page.clock.fastForward(5100);
+    await page.getByText("This comment is no longer available.",{exact:true}).waitFor();
+    assert.equal(await page.getByText(/Check your session|Your session ended|Saved/).count(),0);
+    release();
+    await note(page,1).waitFor();
+    assert.equal(await note(page,2).count(),0);
+    assert.equal(await page.getByText("This comment is no longer available.",{exact:true}).count(),1,"the list that came back does not take the answer away");
+    await page.context().close();
+  },
+  async "a saved comment whose list misses the deadline is called saved"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    await freeze(page);
+    talk.remaining = 5000;
+    await refresh(page);
+    talk.remaining = 55000;
+    // The comment is saved and answered. The list that follows does not arrive in time.
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    await page.getByLabel("Comment",{exact:true}).fill("Saved in time");
+    await page.getByRole("button",{name:"Post comment"}).click();
+    // The answer has arrived once the page asks for the list again.
+    await arrived(page,talk,"POST",true);
+    await page.clock.fastForward(5100);
+    await page.getByText("Saved. The list will refresh shortly.",{exact:true}).waitFor();
+    assert.equal(await page.getByText(/Check your session|It may be saved|Your session ended/).count(),0);
+    release();
+    await note(page,2).waitFor();
+    assert.equal(await page.getByText("Saved. The list will refresh shortly.").count(),0,"the list is here");
+    assert.equal(await page.getByLabel("Comment",{exact:true}).inputValue(),"","the words were sent, so the field is empty");
+    assert.equal(talk.list.filter(row => row.text === "Saved in time").length,1);
+    await page.context().close();
+  },
+  async "a comment saved as the session ends shows the end at once"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    await freeze(page);
+    await page.getByLabel("Comment",{exact:true}).fill("Last words");
+    // The server saves the comment and refuses the list that follows.
+    talk.out = true;
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await page.getByText("Your session ended.",{exact:true}).waitFor();
+    assert.equal(await page.locator("article[id^=comment-], form textarea").count(),0,"nothing of a member stays on screen");
+    assert.equal(await page.getByText(/Saved|It may be saved/).count(),0);
+  },
+  async "a lost answer followed by a refused read ends the session on the page"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    await freeze(page);
+    await page.getByLabel("Comment",{exact:true}).fill("Last words");
+    Object.assign(talk,{ lost:true, out:true });
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await page.getByText("Your session ended.",{exact:true}).waitFor();
+    assert.equal(await page.locator("article[id^=comment-], form textarea").count(),0,"nothing of a member stays on screen");
+    assert.equal(await page.getByText(/Saved|It may be saved/).count(),0);
+  },
+  async "the warning that a comment may be saved waits for the list"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
+    // The answer is lost. The page reads the list and warns. Then the member deadline passes.
+    talk.lost = true;
+    await page.getByLabel("Comment",{exact:true}).fill("Lost answer");
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await warning.waitFor();
+    await freeze(page);
+    talk.remaining = 5000;
+    await refresh(page);
+    talk.remaining = 55000;
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    await page.clock.fastForward(5100);
+    await note(page,1).waitFor({state:"detached"});
+    release();
+    await note(page,2).waitFor();
+    assert.ok(await warning.isVisible(),"the warning stands next to the list it asks for");
+    assert.equal(await page.getByLabel("Comment",{exact:true}).inputValue(),"Lost answer");
+  },
+  async "a long outage hides the conversation and gives every unsent word back"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
+    const top = page.getByLabel("Comment",{exact:true}), answer = note(page,1).getByLabel("Reply",{exact:true});
+    await press(note(page,1),"Reply");
+    await answer.fill("Slow answer");
+    await top.fill("Top words");
+    // Four missed reads pass the member deadline.
+    talk.down = true;
+    for (let i = 0; i < 4; i++) await refresh(page);
+    await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+    assert.equal(await page.locator("article[id^=comment-], form textarea").count(),0,"nothing of a member stays on screen");
+    talk.down = false;
+    await page.getByRole("button",{name:"Reopen comments"}).focus();
+    await page.keyboard.press("Enter");
+    await note(page,1).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),"h2 Comments","the button left, the heading took the keyboard");
+    assert.equal(await page.getByText("Comments unavailable. Reopen this discussion.").count(),0,"the outage is over, and so is its message");
+    assert.equal(await top.inputValue(),"Top words");
+    // The conversation starts over from its first page, so the reply waits under its comment.
+    assert.equal(await answer.count(),0);
+    await press(note(page,1),"Reply");
+    assert.equal(await answer.inputValue(),"Slow answer");
+  },
+  async "a member deadline that passes brings the words and the keyboard back"() {
+    // Where the keyboard is when the deadline passes, and where it must be when the conversation is back.
+    const cases = { page:"textarea Slow answer", card:"textarea Slow answer", top:"textarea Top words", pen:"input Ada B", named:"h2 Comments", send:"h2 Comments", away:"a Türkçe", left:"a Türkçe", idle:"body " };
+    for (const [where,back] of Object.entries(cases)) {
+      const talk = conversation([["Ada"],["Bo"]]), card = where === "card";
+      // A member who has not written before is asked for a display name.
+      if (where === "pen" || where === "named") talk.myName = null;
+      const { page } = await visit(card ? "/en/catalog" : "/en/products/one",{ talk, clock:true });
+      const place = card ? await openCard(page) : page;
+      await note(page,1).waitFor();
+      const top = place.getByLabel("Comment",{exact:true}), answer = note(page,1).getByLabel("Reply",{exact:true});
+      const held = () => page.evaluate(() => document.activeElement.localName+" "+(document.activeElement.value ?? document.activeElement.textContent));
+      const elsewhere = () => page.getByRole("link",{name:"Türkçe",exact:true}).focus();
+      await top.fill("Top words");
+      await press(note(page,1),"Reply");
+      await answer.fill("Slow answer");
+      // The reader writes on in the upper field or in its name field, rests on a button of the form, or goes on to another part of the page.
+      if (where === "top") await top.focus();
+      if (where === "pen" || where === "named") await place.getByLabel("Display name",{exact:true}).first().fill("Ada B");
+      if (where === "send") await note(page,1).getByRole("button",{name:"Post reply"}).focus();
+      if (where === "away") await elsewhere();
+      // Or the reader lets go of the keyboard and reads.
+      if (where === "idle") await page.evaluate(() => document.activeElement.blur());
+      // The next read leaves the member view five more seconds, and nothing confirms it in time.
+      await freeze(page);
+      talk.remaining = 5000;
+      await refresh(page);
+      talk.remaining = 55000;
+      let release;
+      talk.pause = new Promise(done => { release = done; });
+      await page.clock.fastForward(5100);
+      await note(page,1).waitFor({state:"detached"});
+      assert.equal(await page.locator("form textarea").count(),0,where);
+      // The field in use left the page. The keyboard waits at the heading of the comments, not at the top of the card.
+      assert.ok((await held()).startsWith(where === "away" ? "a Türkçe" : where === "idle" ? "body " : "h2 Comments"),where);
+      // A reader who leaves the heading meanwhile is at work elsewhere.
+      if (where === "left") await elsewhere();
+      // The name was saved from another page meanwhile, so the field that held the keyboard does not return.
+      if (where === "named") talk.myName = "Ada B";
+      release();
+      await note(page,1).waitFor();
+      assert.equal(await top.inputValue(),"Top words",where);
+      assert.equal(await answer.inputValue(),"Slow answer",where);
+      // The field that was in use takes the keyboard again from the heading, and from nowhere else.
+      assert.ok((await held()).startsWith(back),where+" "+(await held()).slice(0,40));
+      await page.context().close();
+    }
+  },
+  async "words left by a session that ended never come back"() {
+    const { page, talk } = await talkPage([["Ada"]],{ clock:true });
+    const top = page.getByLabel("Comment",{exact:true}), answer = page.getByLabel("Reply",{exact:true});
+    await top.fill("Private words");
+    await press(note(page,1),"Reply");
+    await answer.fill("A private answer");
+    // The session ends on the server. The page learns it when the member deadline makes it ask again.
+    talk.left = true;
+    talk.remaining = 5000;
+    await refresh(page);
+    await page.clock.fastForward(5100);
+    await page.getByRole("link",{name:"Sign in to comment",exact:true}).waitFor();
+    assert.equal(await top.count(),0);
+    // The same page meets a member again without any sign of another account. The words are gone all the same.
+    talk.down = true;
+    for (let i = 0; i < 4; i++) await refresh(page);
+    await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
+    Object.assign(talk,{ down:false, left:false, remaining:55000 });
+    await page.getByRole("button",{name:"Reopen comments"}).click();
+    await note(page,1).waitFor();
+    assert.equal(await top.inputValue(),"");
+    assert.equal(await answer.count(),0);
+    await press(note(page,1),"Reply");
+    assert.equal(await answer.inputValue(),"");
+  },
+  async "words of one session are not shown to the next"() {
+    const { page, talk } = await talkPage([["Ada"]],{ clock:true });
+    const top = page.getByLabel("Comment",{exact:true}), answer = page.getByLabel("Reply",{exact:true});
+    await top.fill("Private words");
+    await press(note(page,1),"Reply");
+    await answer.fill("A private answer");
+    talk.refuse = 503;
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await page.getByText("It may be saved. Check the list before trying again.").waitFor();
+    talk.refuse = undefined;
+    // The cookie changes hands and no page says so. The member deadline makes this page ask who reads.
+    await freeze(page);
+    talk.remaining = 5000;
+    await refresh(page);
+    Object.assign(talk,{ remaining:55000, other:true });
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    await page.clock.fastForward(5100);
+    await note(page,1).waitFor({state:"detached"});
+    release();
+    await note(page,1).waitFor();
+    assert.equal(await top.inputValue(),"");
+    assert.equal(await page.getByText("It may be saved. Check the list before trying again.").count(),0);
+    // Nothing shows which comment the reader before was answering, and the words are not under it either.
+    assert.equal(await answer.count(),0);
+    await press(note(page,1),"Reply");
+    assert.equal(await answer.inputValue(),"");
+  },
+  async "hiding the tab takes the unsent words along"() {
+    const { page } = await talkPage([["Ada"]]);
+    const top = page.getByLabel("Comment",{exact:true});
+    await top.fill("Private words");
+    const turn = hidden => page.evaluate(value => {
+      Object.defineProperty(document,"hidden",{ value, configurable:true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    },hidden);
+    await turn(true);
+    assert.equal(await top.count(),0);
+    await turn(false);
+    await note(page,1).waitFor();
+    assert.equal(await top.inputValue(),"");
+  },
+  async "a reply sent while the reader moved on still hears that its comment left"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+    await press(note(page,1),"Reply");
+    await note(page,1).getByLabel("Reply",{exact:true}).fill("Too late");
+    let free;
+    talk.hold = new Promise(done => { free = done; });
+    await note(page,1).getByRole("button",{name:"Post reply"}).click();
+    // The reader gives the reply up while it is on its way, and the comment leaves.
+    await note(page,1).getByRole("button",{name:"Cancel"}).click();
+    talk.remove(uuid(1));
+    free();
+    await note(page,1).waitFor({state:"detached"});
+    await page.getByText("This comment is no longer available.").waitFor();
+    assert.deepEqual(await page.locator("section[aria-label='Product comments'] > [role=status]").allInnerTexts(),["This comment is no longer available."]);
+  },
+  async "a saved comment whose list is late leaves the keyboard at the heading or with a reader who went on"() {
+    for (const where of ["page","card","away"]) {
+      const rows = [["Ada"]], card = where === "card";
+      const { page, talk } = card ? await visit("/en/catalog",{ talk:conversation(rows) }) : await talkPage(rows);
+      const place = card ? await openCard(page) : page;
+      await place.getByLabel("Comment",{exact:true}).fill("Saved words");
+      talk.down = true;
+      let free;
+      talk.late = new Promise(done => { free = done; });
+      await place.getByRole("button",{name:"Post comment"}).focus();
+      await page.keyboard.press("Enter");
+      // A reader who goes on while the answer is on its way is at work elsewhere.
+      if (where === "away") await page.getByRole("link",{name:"Türkçe",exact:true}).focus();
+      free();
+      await place.getByText("Saved. The list will refresh shortly.").waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),where === "away" ? "a Türkçe" : "h2 Comments",where);
+      assert.equal(talk.list.filter(row => row.text === "Saved words").length,1);
+      await page.context().close();
+    }
+  },
+  async "a comment whose answer was lost is told so once, in its field or next to its comment"() {
+    for (const way of ["open","cancel","other","typed","top"]) {
+      const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+      const top = way === "top", rewritten = top || way === "typed";
+      const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
+      const form = top ? page.locator("section[aria-label='Product comments'] > form") : note(page,1).locator(":scope > form");
+      const field = form.locator("textarea");
+      if (!top) await press(note(page,1),"Reply");
+      await field.fill("An answer");
+      let free;
+      Object.assign(talk,{ lost:true, hold:new Promise(done => { free = done; }) });
+      await form.getByRole("button",{name:top ? "Post comment" : "Post reply"}).click();
+      await arrived(page,talk,"POST");
+      // While the comment is on its way the reader keeps the field, gives it up, opens another one, or writes other words.
+      if (way === "cancel") await form.getByRole("button",{name:"Cancel"}).click();
+      if (way === "other") await press(note(page,2),"Reply");
+      if (rewritten) await field.fill("Other words");
+      free();
+      await warning.waitFor();
+      await settle(page);
+      // In the field while it holds the words that were sent, next to the comment when it does not. Never both.
+      assert.equal(await warning.count(),1,way);
+      assert.equal(await form.getByText("It may be saved. Check the list before trying again.").count(),way === "open" ? 1 : 0,way);
+      if (way === "cancel" || way === "other") await press(note(page,1),"Reply");
+      if (rewritten) await field.fill("Other words and more");
+      await field.waitFor();
+      assert.equal(await warning.count(),1,way);
+      assert.equal(await field.inputValue(),rewritten ? "Other words and more" : "An answer",way);
+      await page.context().close();
+    }
+  },
+  async "a reply cut off by the member deadline is told so once, whether its field stays or not"() {
+    for (const way of ["open","cancel","other"]) {
+      const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
+      const warning = page.getByText("It may be saved. Check the list before trying again.",{exact:true});
+      const form = note(page,1).locator(":scope > form");
+      await press(note(page,1),"Reply");
+      await form.locator("textarea").fill("An answer");
+      await freeze(page);
+      talk.remaining = 5000;
+      await refresh(page);
+      talk.remaining = 55000;
+      // The server saves the reply. Its answer does not arrive in time.
+      talk.late = new Promise(() => {});
+      await form.getByRole("button",{name:"Post reply"}).click();
+      await arrived(page,talk,"POST");
+      if (way === "cancel") await form.getByRole("button",{name:"Cancel"}).click();
+      if (way === "other") await press(note(page,2),"Reply");
+      let release;
+      talk.pause = new Promise(done => { release = done; });
+      await page.clock.fastForward(5100);
+      await note(page,1).waitFor({state:"detached"});
+      release();
+      await note(page,1).waitFor();
+      await warning.waitFor();
+      assert.equal(await warning.count(),1,way);
+      assert.equal(await form.getByText("It may be saved. Check the list before trying again.").count(),way === "open" ? 1 : 0,way);
+      await page.context().close();
+    }
+  },
+  async "a saved comment keeps its note until a list shows it"() {
+    const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
+    await freeze(page);
+    // A slow read is on its way when the comment is saved, and the read that follows the comment fails.
+    let release;
+    talk.pause = new Promise(done => { release = done; });
+    const reads = talk.calls.length;
+    await page.clock.fastForward(15100);
+    for (let i = 0; i < 100 && talk.calls.length === reads; i++) await page.waitForTimeout(50);
+    assert.ok(talk.calls.length > reads,"the slow read has started");
+    Object.assign(talk,{ pause:undefined, down:true });
+    await page.getByLabel("Comment",{exact:true}).fill("Saved words");
+    await page.getByRole("button",{name:"Post comment"}).click();
+    const saved = page.getByText("Saved. The list will refresh shortly.",{exact:true});
+    await saved.waitFor();
+    // The slow read ends. It is older than the comment, so it is not shown and settles nothing.
+    talk.down = false;
+    const answered = page.waitForResponse(response => response.url().includes("member-comments") && response.request().method() === "GET");
+    release();
+    await answered;
+    await settle(page);
+    assert.equal(await note(page,2).count(),0);
+    assert.equal(await saved.count(),1,"no list shows the comment yet");
+    await refresh(page);
+    await note(page,2).waitFor();
+    assert.equal(await saved.count(),0);
+  },
+  async "a reply whose comment left leaves a reader at work elsewhere alone"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]],{ clock:true });
+    await press(note(page,1),"Reply");
+    await page.getByLabel("Reply",{exact:true}).fill("A long answer");
+    await page.getByRole("link",{name:"Türkçe",exact:true}).focus();
+    talk.remove(uuid(1));
+    await refresh(page);
+    await page.getByText("This comment is gone. Your reply is still here.").waitFor();
+    assert.equal(await page.getByLabel("Reply",{exact:true}).inputValue(),"A long answer");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent),"Türkçe");
+  },
+  async "a comment leaves only after its writer confirms, and a short word takes a whole press"() {
+    const { page, talk } = await talkPage([["Ada"],["Reader Me"]]);
+    const asked = [];
+    let accept = false;
+    page.on("dialog",dialog => { asked.push(dialog.message()); return accept ? dialog.accept() : dialog.dismiss(); });
+    const remove = note(page,2).getByRole("button",{name:"Delete comment"}), like = note(page,2).getByRole("button",{name:"Like",exact:true});
+    await remove.scrollIntoViewIfNeeded();
+    // The word that deletes ends its row, so it is as wide as a finger itself.
+    const whole = await remove.boundingBox();
+    assert.ok(whole.width >= 44 && whole.height >= 44,JSON.stringify(whole));
+    // A short word inside the row keeps its width. Its press area is wider, and stops short of the word after it.
+    const reach = await like.evaluate(el => {
+      const { left, right, top, height } = el.getBoundingClientRect(), y = top+height/2, spare = (44-(right-left))/2, after = el.nextElementSibling;
+      const hit = x => document.elementFromPoint(x,y) === el;
+      return { width:right-left, height, inside:[hit(left-spare+1),hit(right+spare-1)], outside:[hit(left-spare-1),hit(right+spare+1)],
+        after:document.elementFromPoint(after.getBoundingClientRect().left+1,y) === after };
+    });
+    assert.ok(reach.width < 44 && reach.height >= 44 && reach.inside.every(Boolean) && !reach.outside.some(Boolean) && reach.after,JSON.stringify(reach));
+    // While another action is on its way, the question is not even asked.
+    let free;
+    talk.hold = new Promise(done => { free = done; });
+    await like.click();
+    await remove.click({force:true});
+    await settle(page);
+    assert.deepEqual(asked,[]);
+    free();
+    talk.hold = undefined;
+    await note(page,2).getByText("Likes 1").waitFor();
+    // A no from the keyboard leaves the comment, sends nothing and keeps the keyboard on the button.
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await settle(page);
+    assert.deepEqual(asked,["Delete this comment? This cannot be undone."]);
+    assert.ok(await note(page,2).isVisible() && await remove.evaluate(el => el === document.activeElement));
+    assert.equal(talk.calls.filter(call => call.method === "DELETE").length,0,"nothing is sent before the answer");
+    accept = true;
+    await remove.click();
+    await note(page,2).waitFor({state:"detached"});
+    assert.equal(asked.length,2);
+    assert.ok(await note(page,1).isVisible());
+  },
+  async "in a narrow Turkish card the word that deletes takes a whole press"() {
+    const { page } = await visit("/tr/catalog",{ talk:conversation([["Ada"],["Reader Me"]]), viewport:{width:320,height:568} });
+    await more(page,"Devamı Studio Reference 01").click();
+    const remove = opened(page).getByRole("button",{name:"Yorumu sil"});
+    await remove.scrollIntoViewIfNeeded();
+    // "Sil" is three letters wide. The card cuts nothing off its press area.
+    const reach = await remove.evaluate(el => {
+      const { left, right, top, height } = el.getBoundingClientRect(), y = top+height/2;
+      return { text:el.innerText, width:right-left, height, edges:[left+1,right-1].map(x => document.elementFromPoint(x,y) === el) };
+    });
+    assert.ok(reach.text === "Sil" && reach.width >= 44 && reach.height >= 44 && reach.edges.every(Boolean),JSON.stringify(reach));
+  },
+  async "a reply whose comment left while it was sent is told so once"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+    await press(note(page,1),"Reply");
+    await note(page,1).getByLabel("Reply",{exact:true}).fill("Too late");
+    talk.remove(uuid(1));
+    await note(page,1).getByRole("button",{name:"Post reply"}).click();
+    await page.getByText("This comment is gone. Your reply is still here.").waitFor();
+    await page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-disabled=true]"));
+    assert.equal(await page.getByRole("status").filter({hasText:/gone|no longer/}).count(),1);
+    assert.equal(await page.getByLabel("Reply",{exact:true}).inputValue(),"Too late");
+  },
+  async "a card and a quick view give their links a whole press and their words an even rhythm"() {
+    const parts = ["A closed studio model.","Some find it sharp.","Light on the head.","Studio work.","Maker data."];
+    const [, listed] = /x-parts: \{ en: \[([^\]]+)\]/.exec(await readFile(new URL("../../../contracts/public-api.yaml",import.meta.url),"utf8"));
+    const height = link => link.evaluate(el => el.getBoundingClientRect().height);
+    for (const role of ["free","guest"]) {
+      const talk = conversation(chain.slice(0,1));
+      talk.words = listed.split(", ").map((name,i) => name+": "+parts[i]).join(" ");
+      const { page } = await visit("/en/catalog",{ role, talk, viewport:{width:390,height:844} });
+      await more(page).click();
+      const inside = opened(page);
+      await inside.locator("section[aria-label='Product comments'] article").first().waitFor();
+      const video = inside.getByRole("link",{name:"Watch on the product page"});
+      assert.ok(await height(video) >= 44,role+" card video");
+      // The line above the link ends with its time. No lone full stop follows it onto a line of its own.
+      assert.doesNotMatch(await inside.getByText("Video approval expires").innerText(),/\.$/);
+      if (role === "guest") assert.ok(await height(inside.getByRole("link",{name:"Sign in to comment"})) >= 44,"card sign-in");
+      else {
+        // A refused comment: the reason keeps clear of the button above it.
+        talk.refuse = 429;
+        await inside.getByLabel("Comment",{exact:true}).fill("Words");
+        const send = inside.getByRole("button",{name:"Post comment"});
+        await send.click();
+        const told = inside.getByText("Wait a minute, then try again.");
+        await told.waitFor();
+        const apart = (await told.boundingBox()).y-await send.evaluate(el => el.getBoundingClientRect().bottom);
+        assert.ok(apart >= 8,"card message "+apart);
+        // The session ends at the next try. In so narrow a column the two ways back stand one under the other, apart.
+        talk.refuse = 401;
+        await send.click();
+        await inside.getByText("Your session ended.",{exact:true}).waitFor();
+        const [link,reopen] = [await inside.getByRole("link",{name:"Sign in again",exact:true}).boundingBox(),await inside.getByRole("button",{name:"Reopen comments"}).boundingBox()];
+        assert.ok(link.height >= 44 && Math.abs(reopen.x-link.x) <= 1 && reopen.y-(link.y+link.height) >= 8,"card ways "+JSON.stringify([link,reopen]));
+      }
+      await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.locator("section[aria-label='Product comments'] article").first().waitFor();
+      assert.ok(await height(dialog.getByRole("link",{name:"Watch on the product page"})) >= 44,role+" quick view video");
+      if (role === "guest") assert.ok(await height(dialog.getByRole("link",{name:"Sign in to comment"})) >= 44,"quick view sign-in");
+      // The five parts of the description follow each other at the gap of the column, and the comments are named like the sections beside them.
+      const rhythm = await dialog.getByRole("region",{name:"Product information"}).evaluate(el => {
+        const blocks = [...el.querySelectorAll(":scope > p:has(> strong:first-child)")].map(p => p.getBoundingClientRect());
+        const size = name => getComputedStyle([...el.querySelectorAll("h2,h3")].find(h => h.textContent === name)).fontSize;
+        return { count:blocks.length, gaps:blocks.slice(1).map((box,i) => Math.round(box.top-blocks[i].bottom)), column:getComputedStyle(el).rowGap,
+          sizes:[size("Comments"),size("Video review"),size("Listener opinions")], model:size("Reference 01") };
+      });
+      assert.equal(rhythm.count,5,JSON.stringify(rhythm));
+      assert.deepEqual(rhythm.gaps,Array(4).fill(parseFloat(rhythm.column)),JSON.stringify(rhythm));
+      assert.deepEqual(new Set(rhythm.sizes).size,1,JSON.stringify(rhythm));
+      assert.ok(parseFloat(rhythm.model) > parseFloat(rhythm.sizes[0])+8,JSON.stringify(rhythm));
+      await page.context().close();
+    }
   },
   async "a product that left the catalog is not called an outage"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });

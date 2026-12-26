@@ -18,11 +18,12 @@ const empty = () => new Response(null, { status: 204, headers: cache });
 const scope = "A".repeat(64);
 
 async function session(...replies) {
-  const history = [], calls = [];
+  const history = [], calls = [], server = { closed: false };
   const controller = createAccount(async (path, init) => {
     const headers = new Headers(init.headers);
     if (path === "/api/v1/me" && init.method === "GET")
-      return json({ plan: "premium", csrfToken: "bound" }, 200, { "X-Session-Scope": scope });
+      return server.closed ? new Response(null, { status: 401, headers: cache }) :
+        json({ plan: "premium", csrfToken: "bound" }, 200, { "X-Session-Scope": scope });
     assert.equal(headers.get("X-Session-Scope"), scope);
     const seed = {
       membership: { plan: "premium", state: "active", paidUntil: null, cadence: null },
@@ -40,7 +41,7 @@ async function session(...replies) {
     return typeof reply === "function" ? reply(item) : reply;
   }, state => history.push(state), false, accountMemory());
   assert.equal(await controller.refresh(), true);
-  return { api:actions(controller.session()), calls, controller, history };
+  return { api:actions(controller.session()), calls, controller, history, server };
 }
 
 test("a failed transport retains one immutable submission for manual retry", async () => {
@@ -157,11 +158,32 @@ test("private history listing keeps the download cursor separate", async () => {
   await api.history(false);
   assert.deepEqual(calls.map(c => JSON.parse(c.body).after),[undefined,undefined,id]);
 });
-test("a stale session cannot delete history and gets no more private events", async () => {
-  const {api,history} = await session(json({},403));
-  await assert.rejects(api.eraseHistory(id),{status:403});
-  assert.deepEqual(history.at(-1),{kind:"signed-out",ended:true});
-  await assert.rejects(api.notifications(),{name:"AbortError"});
+// Sign-out, account removal, a history row and the two-step steps are not Premium paths.
+for (const [name,act,parting] of [["history deletion",api => api.eraseHistory(id)],["sign-out",api => api.leave("current"),true],
+    ["sign-out everywhere",api => api.leave("all"),true],["account removal",api => api.leave("erase"),true],
+    ["two-step setup",api => api.setup()],["two-step state",api => api.twoStep()]])
+  for (const closed of [false,true])
+    test("a refused " + name + (closed ? " from a closed session signs the page out" : " keeps an open session"), async () => {
+      const {api,history,server,calls} = await session(() => { server.closed = closed; return json({},403); });
+      await assert.rejects(act(api),{status:403});
+      assert.equal(calls.length,1);
+      // A reader on the way out is not told that the session ended.
+      if (closed) assert.deepEqual(history.at(-1),parting ? {kind:"signed-out"} : {kind:"signed-out",ended:true});
+      else {
+        // The page is a member page again, and nothing told the reader that the session ended.
+        assert.equal(history.at(-1).kind,"member");
+        assert.equal(history.filter(view => view.kind === "signed-out").length,0);
+      }
+      // The refused closure sends nothing more.
+      await assert.rejects(api.notifications(),{name:"AbortError"});
+    });
+test("the two-step state is one boolean and nothing else", async () => {
+  const {api,calls} = await session(json({enabled:true}),json({enabled:false}),json({enabled:"yes"}),
+    json({enabled:true,secret:"A"}),json({}));
+  assert.equal(await api.twoStep(),true);
+  assert.equal(await api.twoStep(),false);
+  assert.deepEqual(calls.map(call => [call.method,call.path]),Array(2).fill(["GET","/api/v1/authenticator"]));
+  for (let i = 0; i < 3; i++) await assert.rejects(api.twoStep(),{status:502});
 });
 test("only one correctly scoped authenticator can release eight distinct codes", async () => {
   const setup = {uri:"otpauth://totp/local?secret="+"A".repeat(32)+"&algorithm=SHA1&digits=6&period=30",enrollment:"local"};

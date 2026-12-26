@@ -153,6 +153,8 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   function errors(key: RegistrationField) {
     return invalid === key ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
   }
+  // The message stands with the field it is about.
+  const told = (key: RegistrationField) => invalid === key && <p id="access-error" role="alert">{messages[key]}</p>;
   const title = {
     login: tr ? "Giriş yap" : "Sign in", register:tr ? "Hesap oluştur" : "Create account",
     email: tr ? "E-postanı doğrula" : "Verify your email",
@@ -205,8 +207,10 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
           <input name="username" autoComplete="username" required {...errors("username")} aria-details="name-guide"/></label>
         <small id="name-guide">{tr ? "İngilizce harf, rakam, nokta, alt çizgi veya kısa çizgi kullan." :
           "Use English letters, numbers, dots, _ or -."}</small>
+        {told("username")}
         <label>{tr ? "E-posta" : "Email"}
           <input name="email" type="email" autoComplete="email" required {...errors("email")}/></label>
+        {told("email")}
       </>}
       {step === "login" && <label>{tr ? "E-posta veya kullanıcı adı" : "Email or username"}
         <input name="identifier" autoComplete="username" required/></label>}
@@ -216,8 +220,10 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
             autoComplete={registration ? "new-password" : "current-password"}/></label>
         {registration ? <>
           <small>{tr ? "15-256 karakter kullan." : "Use 15-256 characters."}</small>
+          {told("password")}
           <label>{tr ? "Parolayı doğrula" : "Confirm password"}
             <input type="password" name="confirmation" autoComplete="new-password" required {...errors("confirmation")}/></label>
+          {told("confirmation")}
         </> : <label className={c.remember}><input type="checkbox" name="remember" checked={remember} onChange={event => {
             setRemember(event.currentTarget.checked);
             if (check === "google-check") rememberGoogle(event.currentTarget.checked ? "save" : "clear");
@@ -226,7 +232,6 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       </> : <label>{step === "email" ? tr ? "E-posta kodu" : "Email code" :
         tr ? "Doğrulama veya kurtarma kodu" : "Authenticator or recovery code"}
         <input ref={code} name="code" maxLength={step === "email" ? 8 : 32} autoComplete="one-time-code" required/></label>}
-      {invalid && <p id="access-error" role="alert">{messages[invalid]}</p>}
       {challenge && <HumanCheck tr={tr} request={challenge} accept={setCaptcha}/>}
       <button disabled={busy || loading || (challenge?.action === step && !captcha)} className={ready ? c.submit + " " + m.entryAction : c.submit} type="submit">
         {tr ? "Devam et" : "Continue"} <Icon name="arrow"/>

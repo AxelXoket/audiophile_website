@@ -28,6 +28,15 @@ internal static class AccountEndpoints
         member.MapGet("/preferences/chat-history", ChatHistory);
         member.MapPut("/preferences/chat-history", ChatHistory);
         member.MapGet("/sessions", Sessions);
+        // Only whether two-step sign-in is on. Nothing else about the factor leaves.
+        member.MapGet("/authenticator", async (HttpContext http, AccountSession session, CancellationToken cancel) =>
+        {
+            if (http.Request.QueryString.HasValue) return Results.Problem(statusCode: 422);
+            await using var cmd = new NpgsqlCommand("SELECT accounts.factor_enabled($1)", session.Connection);
+            cmd.Parameters.AddWithValue(session.TokenHash);
+            return await cmd.ExecuteScalarAsync(cancel) is bool enabled
+                ? Results.Ok(new { enabled }) : Results.Problem(statusCode: 503);
+        });
         member.MapGet("/me", (HttpContext http, AccountSession session, IAntiforgery csrf) => Results.Ok(new
         {
             plan = session.Premium ? "premium" : "free",

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.26.0
+  version: 1.27.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -139,7 +139,7 @@ paths:
         '403': { $ref: '#/components/responses/Challenge' }
         '413': { description: The request body exceeds 16384 bytes. }
         '422': { description: Invalid registration fields. }
-        '429': { $ref: '#/components/responses/Limited' }
+        '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/verify-email:
     post:
@@ -182,7 +182,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Challenge' }
         '422': { description: Missing or oversized credentials. }
-        '429': { $ref: '#/components/responses/Limited' }
+        '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/factor:
     post:
@@ -202,6 +202,23 @@ paths:
         '204': { description: Session issued after consuming a TOTP step or a single recovery code. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/authenticator:
+    get:
+      operationId: readAuthenticator
+      responses:
+        '200':
+          description: Whether two-step sign-in is on for this account. Nothing else about the factor is returned. The response is private and cannot be cached.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { description: The address takes no query. }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /api/v1/authenticator/setup:
     post:
       operationId: startAuthenticatorSetup
@@ -250,9 +267,11 @@ paths:
                     items: { type: string, pattern: '^[0-9A-F]{32}$' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '400': { description: The body is not valid JSON. }
         '409': { description: Already configured or fresh login required. }
-        '422': { description: Invalid enrollment. }
-        '429': { $ref: '#/components/responses/Limited' }
+        '415': { description: Send JSON. }
+        '422': { description: Wrong code, or a setup value that expired or belongs to another session. The session stays open. Try the code again. If it is refused again, start setup again. }
+        '429': { description: Five tries were used in this session. A new setup value does not start a new count. Sign out and sign in again. No wait is named. }
   /auth/google:
     post:
       operationId: startGoogleWithOptions
@@ -290,7 +309,7 @@ paths:
         '302': { description: Continue to Google or return to the matching web form for human verification. }
         '422': { description: Invalid registration language or missing web gateway. }
         '403': { $ref: '#/components/responses/Challenge' }
-        '429': { $ref: '#/components/responses/Limited' }
+        '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
     get:
       operationId: signInWithGoogle
@@ -298,7 +317,7 @@ paths:
       responses:
         '302': { description: Continue with Google using the authorization code flow with PKCE. }
         '403': { $ref: '#/components/responses/Challenge' }
-        '429': { $ref: '#/components/responses/Limited' }
+        '429': { $ref: '#/components/responses/Waited' }
         '503':
           description: Google sign-in is disabled or temporarily unavailable.
           content:
@@ -412,7 +431,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AccountExport' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { description: Sign in again and use the new CSRF token. }
+        '403': { description: The session is older than five minutes or the CSRF token is stale. The session stays open. Sign out, sign in again and use the new CSRF token. }
         '409': { description: The cursor is no longer available. Restart this section. }
         '415': { description: Use application/json. }
         '422': { description: Check the section and cursor. }
@@ -819,6 +838,10 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/JobReceipt' }
     Limited: { description: Too many requests. Wait before retrying. }
+    Waited:
+      description: A sign-in limit was reached, or the server is busy. The wait is 600 seconds for either limit and for any identifier, and 1 second when busy. It says nothing about an account.
+      headers:
+        Retry-After: { required: true, schema: { type: integer, enum: [1, 600] } }
     Challenge:
       description: Invalid CSRF or a required managed CAPTCHA. Use the siteKey and action when code is captcha_required.
     SecondFactor:

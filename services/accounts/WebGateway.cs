@@ -1,4 +1,5 @@
 using Catalog.Http;
+using Microsoft.Net.Http.Headers;
 using System.Net;
 using System.Security.Cryptography;
 
@@ -16,6 +17,31 @@ internal static class WebGateway
     }
 
     internal const string CountryHeader = "X-Client-Country";
+    private static readonly string[] Areas = ["account", "login", "register", "collection", "premium", "research",
+        "assistant", "watches", "notifications", "history", "privacy", "security"];
+
+    /// <summary>Missing pages that may render at once. The next one gets the plain answer.</summary>
+    internal const int LostRenders = 8;
+
+    // The page router keeps an empty part of an address and the routes here drop it, so such an address
+    // stays with the plain answer.
+    private static bool Document(HttpRequest request) => HttpMethods.IsGet(request.Method) &&
+        !request.Path.Value!.Contains("//", StringComparison.Ordinal) &&
+        !new[] { "/api", "/auth", "/assets", "/media" }.Any(area => request.Path.StartsWithSegments(area)) &&
+        MediaTypeHeaderValue.TryParseList(request.Headers.Accept, out var wanted) &&
+        wanted.Any(type => type.Quality != 0 && type.MediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase));
+
+    // The page script matches the typed address again in the browser, so the fixed address must fail in the
+    // same route: a known language has its own page, a page-shaped address under any other first word fails
+    // the language check, and the rest is an address no route knows.
+    private static string LostAddress(PathString typed)
+    {
+        var parts = typed.Value!.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 0 && parts[0] is "en" or "tr") return "/" + parts[0] + "/lost";
+        bool Named(string word) => parts[1].Equals(word, StringComparison.OrdinalIgnoreCase);
+        return parts.Length == 1 || parts.Length == 2 && (Named("catalog") || Named("compare") || Areas.Any(Named)) ||
+            parts.Length == 3 && Named("products") ? "/lost" : "/en/lost";
+    }
 
     private static string InitialLanguage(HttpContext http, IPAddress? edge)
     {
@@ -40,12 +66,6 @@ internal static class WebGateway
         var products = Local(catalog);
         if (pages == products) throw new InvalidOperationException("Use separate upstream ports.");
 
-        app.Use((context, next) =>
-        {
-            context.Items[typeof(WebGateway)] = true;
-            return next(context);
-        });
-
         var client = new HttpClient(new SocketsHttpHandler
         {
             UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
@@ -53,13 +73,20 @@ internal static class WebGateway
             MaxConnectionsPerServer = 64, ActivityHeadersPropagator = null
         });
         app.Lifetime.ApplicationStopped.Register(client.Dispose);
+        // A missing address costs a render, so few run at once and none waits long. Real pages keep the renderer.
+        var rendering = new SemaphoreSlim(LostRenders);
+        app.Use((context, next) =>
+        {
+            context.Items[typeof(WebGateway)] = true;
+            // No route knows this address. A known one asked with another method keeps its own answer.
+            return context.GetEndpoint() == null && Document(context.Request) ? Lost(context) : next(context);
+        });
 
         foreach (var path in new[] { "/", "/en", "/tr", "/en/catalog", "/tr/catalog", "/account" })
             app.MapGet(path, (HttpContext http) => Forward(http, pages, path, "html"));
         foreach (var language in new[] { "en", "tr" })
         {
-            foreach (var area in new[] { "account", "login", "register", "collection", "premium", "research", "assistant",
-                                         "watches", "notifications", "history", "privacy", "security" })
+            foreach (var area in Areas)
             {
                 var destination = "/" + language + "/" + area;
                 app.MapGet(destination, (HttpContext http) => Forward(http, pages, destination, "html", accountPage: true));
@@ -93,7 +120,27 @@ internal static class WebGateway
         static bool Safe(string segment) => segment.Length is > 0 and <= 200 &&
             segment[0] != '.' && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
-        async Task Forward(HttpContext http, Uri target, string path, string kind = "json", bool accountPage = false)
+        // The page for a missing address answers with 404 and with nothing the visitor typed: no path, no query.
+        // Any other answer from the renderer, or none, leaves the plain 404.
+        async Task Lost(HttpContext http)
+        {
+            if (!rendering.Wait(0))
+            {
+                await Missing(http);
+                return;
+            }
+            try { await Forward(http, pages, LostAddress(http.Request.Path), "html", lost: true); }
+            catch (Exception error) when (!http.Response.HasStarted && error is HttpRequestException or OperationCanceledException)
+            {
+                // The length of the page that never arrived.
+                http.Response.ContentLength = null;
+                await Missing(http);
+            }
+            finally { rendering.Release(); }
+        }
+
+        async Task Forward(HttpContext http, Uri target, string path, string kind = "json", bool accountPage = false,
+            bool lost = false)
         {
             var request = http.Request;
             var response = http.Response;
@@ -107,7 +154,7 @@ internal static class WebGateway
                 compare && key == "id" || detail && key == "sourceCurrency" ||
                 path == "/account" && key is "verify" or "factor" ||
                 path is "/en/register" or "/tr/register" && key == "verify" && request.Query[key] == "google";
-            if (kind == "jpeg" ? !PhotoRequest.Valid(request.QueryString) : !request.Query.Keys.All(Read))
+            if (!lost && (kind == "jpeg" ? !PhotoRequest.Valid(request.QueryString) : !request.Query.Keys.All(Read)))
             {
                 // A shared or campaign link adds words no page reads. The page then opens at its own address, the API still refuses.
                 if (kind == "html") response.Redirect(path + QueryString.Create(request.Query.Where(pair => Read(pair.Key))));
@@ -134,10 +181,15 @@ internal static class WebGateway
             if (nonce != null) message.Headers.Add("X-Document-Nonce", nonce);
             if (path == "/") message.Headers.Add("X-Document-Language", InitialLanguage(http, edge));
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            timeout.CancelAfter(TimeSpan.FromSeconds(lost ? 3 : 15));
             using var result = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             var media = result.Content.Headers.ContentType;
             var status = (int)result.StatusCode;
+            if (lost && (media?.MediaType != "text/html" || status != 404))
+            {
+                await Missing(http);
+                return;
+            }
             if (status >= 400 && kind != "html")
             {
                 if (result.Headers.RetryAfter != null) response.Headers.RetryAfter = result.Headers.RetryAfter.ToString();

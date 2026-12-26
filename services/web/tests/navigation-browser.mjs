@@ -29,8 +29,10 @@ for (const lang of ["tr","en"]) check("one current item on every page, "+lang,as
     await page.goto(address("/"+lang+(path === "/" ? "" : path)));
     await settled(page);
     assert.deepEqual(await current(page),[item],lang+path);
-    // The tab carries the name of this page.
-    assert.equal(await page.title(),pageTitle("/"+lang+(path === "/" ? "" : path)),lang+path);
+    // The tab carries the name of this page. A product page names its model once the page script has run.
+    const general = pageTitle("/"+lang+(path === "/" ? "" : path));
+    await page.waitForFunction(title => document.title === title,
+      path === "/products/one" ? modelName("one")+" \u00b7 "+pageTitle("/") : general);
     assert.deepEqual(await page.locator("header nav a").allInnerTexts(),names[lang],lang+path);
     // The visible mark sits inside its own item and nowhere else.
     const [mark,link] = [await markBox(page),await page.locator("header [aria-current]").boundingBox()];
@@ -97,6 +99,19 @@ check("an old catalog page restarts without an error screen",async () => {
   }
 });
 
+check("a product that leaves the catalog gives the tab its general name back",async () => {
+  const left = { now:false };
+  const {ctx,page} = await open("guest",{},"/en",(request,url) =>
+    left.now && url.pathname === "/api/v1/products/one" ? {status:404,contentType:"application/problem+json",body:"{}"} : undefined);
+  await page.clock.install();
+  await page.goto(address("/en/products/one")); await settled(page);
+  await page.waitForFunction(title => document.title === title,modelName("one")+" \u00b7 "+pageTitle("/"));
+  left.now = true;
+  await page.clock.fastForward(60_000);
+  await page.waitForFunction(title => document.title === title,pageTitle("/en/products/one"));
+  await ctx.close();
+});
+
 check("an open catalog page that expires restarts without an error",async () => {
   for (const lang of ["tr","en"]) {
     const first = address("/"+lang+"/catalog"), alerts = [];
@@ -140,6 +155,25 @@ check("hover, press, focus and current look different in both themes",async () =
     assert.equal(new Set([rest,hover,press].map(look => JSON.parse(look)[0])).size,3,theme+" colors");
     await ctx.close();
   }
+});
+
+check("a page shown again returns the mark, also within the task of the press",async () => {
+  const {ctx,page} = await open("guest",{viewport:{width:1280,height:730}},"/tr/catalog");
+  const from = await markBox(page);
+  // The page is shown again before the press has finished its own task, so no timer of the press has run.
+  await page.evaluate(() => addEventListener("click",event => {
+    event.preventDefault();
+    window.moved = document.querySelector("header [aria-current] > i").hasAttribute("style");
+    dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+  }));
+  await page.locator("header a[data-place=premium]").click();
+  assert.equal(await page.evaluate(() => window.moved),true,"the press moved the mark");
+  // A mark that has only begun to move is still near its start. Its place counts once it is at rest.
+  await page.waitForFunction(left => {
+    const mark = document.querySelector("header [aria-current] > i");
+    return !mark.hasAttribute("style") && !mark.getAnimations().length && Math.abs(mark.getBoundingClientRect().left-left) < 1;
+  },from.left,{timeout:3000});
+  await ctx.close();
 });
 
 check("a press carries the mark to the chosen item",async () => {
@@ -506,6 +540,24 @@ check("a member leaves /account for the account page",async () => {
   await ctx.close();
 });
 
+check("a member who opens a sign-in address is taken to the page behind it",async () => {
+  const {link} = watchPlace();
+  // The plain address leads to the account page. An address that names a section leads to that section.
+  for (const [entry,target] of [["/tr/login","/tr/account"],["/en/register","/en/account"],["/tr/login#section=watches&"+link.split("#")[1],link]]) {
+    const documents = [];
+    const {ctx,page} = await open("premium",{},"/tr",(request,url) => { if (request.isNavigationRequest()) documents.push(url.pathname); });
+    await page.goto(address(entry),{waitUntil:"commit"});
+    await page.waitForURL(url => url.pathname === target.split("#")[0]);
+    if (target.includes("#")) assert.equal(page.url(),new URL(target,address("/tr")).href);
+    await settled(page);
+    assert.deepEqual(documents,["/tr",entry.split("#")[0],target.split("#")[0]],entry);
+    // The sign-in address has left the history, so Back leads to the page before it.
+    await page.goBack();
+    assert.equal(new URL(page.url()).pathname,"/tr",entry);
+    await ctx.close();
+  }
+});
+
 check("a Google return on /account follows the saved selection",async () => {
   const {link,saved} = watchPlace(), market = homeMarket("tr");
   // The callback returns to one fixed address. The saved public selection decides where it leads.
@@ -705,7 +757,8 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
     for (const lang of ["tr","en"]) {
     const phone = width <= 600, where = [width,lang,all[0]].join(" "), {ctx,page} = await open("guest",{viewport:{width,height}},"/"+lang);
     // A model of this catalog shows its name. A code that the catalog cannot read stays a code.
-    const shown = id => all === short ? modelName(id) : id;
+    // The long codes belong to models that the catalog does not name, so each stands with its reason.
+    const shown = id => all === short ? modelName(id) : id+(lang === "tr" ? " Okunamadı" : " Could not be read");
     if (all === short && width === 390) {
       // One model cannot be compared, and the button says what is missing.
       await page.evaluate(id => sessionStorage.setItem("catalog.compare",JSON.stringify([id])),all[0]);

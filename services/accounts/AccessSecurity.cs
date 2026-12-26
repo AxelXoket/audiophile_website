@@ -26,7 +26,7 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         Metrics.CreateCounter<long>("registration.delivery_failures");
     internal static void DeliveryFailed() => Failures.Add(1);
     internal bool MailEnabled => !string.IsNullOrWhiteSpace(options.MailKey) && !string.IsNullOrWhiteSpace(options.Sender);
-    private readonly SemaphoreSlim hashing = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 16));
+    internal readonly SemaphoreSlim Hashing = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 16));
     private readonly string dummy = Passwords.HashPassword(new object(), RandomToken());
     private readonly IDataProtector factors = protection.CreateProtector("accounts.totp.v1");
     internal readonly ITimeLimitedDataProtector Setup =
@@ -40,14 +40,23 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
 
     internal async Task<string?> Password(string password, bool create, string? stored, CancellationToken ct)
     {
-        if (!await hashing.WaitAsync(0, ct)) return null;
+        if (!await Hashing.WaitAsync(0, ct)) return null;
         try
         {
             if (create) return Passwords.HashPassword(this, password);
             var checkedPassword = Passwords.VerifyHashedPassword(this, stored ?? dummy, password);
             return checkedPassword == PasswordVerificationResult.Failed || stored == null ? "" : stored;
         }
-        finally { hashing.Release(); }
+        finally { Hashing.Release(); }
+    }
+
+    // A reached limit names the whole ten-minute window of accounts.hit. The wait is the same for the network
+    // and the identifier limit and for any identifier, so it tells nothing about an account. A busy server
+    // asks for a second.
+    internal static IResult Limited(HttpContext http, bool busy = false)
+    {
+        http.Response.Headers.RetryAfter = busy ? "1" : "600";
+        return Results.Problem(statusCode: 429);
     }
 
     private async Task<int> Hit(string kind, string value, CancellationToken ct)
@@ -73,9 +82,9 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
             ? Convert.ToHexString(peer.GetAddressBytes().AsSpan(0, 8)) : ip;
         int count = await Hit(action + "/net", network, ct);
         if (count == int.MaxValue) return Results.Problem(statusCode: 503);
-        if (count > (action == "register" ? 12 : 60)) return Results.Problem(statusCode: 429);
+        if (count > (action == "register" ? 12 : 60)) return Limited(http);
         int identity = login == null ? 0 : await Hit(action + "/login", login, ct);
-        if (identity > (action == "register" ? 4 : 20)) return Results.Problem(statusCode: 429);
+        if (identity > (action == "register" ? 4 : 20)) return Limited(http);
         bool suspect = edge ? headers["X-Network-Risk"].ToString() != "clear" :
             headers.ContainsKey("Forwarded") || headers.ContainsKey("Via") ||
             headers.ContainsKey("X-Forwarded-For") || headers.ContainsKey("X-Network-Risk") ||

@@ -1,12 +1,16 @@
 import { LocalTime } from "./Reading";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pending } from "./Pending";
 import c from "./studio.module.css";
 import { flushSync } from "react-dom";
 import { discussion, type Comment, type Thread, type Write } from "./discussion";
 
-type Draft = { text?: string; pen?: string };
+// `unsure` holds the words whose answer was lost: they may be saved already.
+type Draft = { text?: string; pen?: string; unsure?: string };
+const maybeSaved = (tr: boolean) => tr ? "Kaydedilmiş olabilir. Yeniden denemeden önce listeyi kontrol et." : "It may be saved. Check the list before trying again.";
 type Drafts = Map<string, Draft>;
+// The session that wrote the unsent words of a page. Null stands for a guest.
+const owners = new WeakMap<Drafts, string | null>();
 
 /** Call `leave` when the page hides or the account changes, and `enter` whenever the page may show private words. */
 function watchVisit(leave: () => void, enter = () => {}) {
@@ -65,21 +69,27 @@ async function readBranch(api: Api, key: string, extent: Extent): Promise<Branch
 }
 
 /** The caller owns the draft, so the words survive when their field leaves the page. */
-function Composer({ myName, draft, reply = false, working, tr, submit, cancel }: {
-  myName: string | null; draft: Draft; reply?: boolean; working: boolean; tr: boolean;
+function Composer({ at, claim, myName, draft, reply = false, working, tr, submit, cancel }: {
+  at: string; claim: (at: string) => string | undefined; myName: string | null; draft: Draft; reply?: boolean; working: boolean; tr: boolean;
   submit: (text: string, name: string) => void; cancel?: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const [, redraw] = useState(0);
   useEffect(() => {
     // Set as a value: default text would become part of the label.
-    if (draft.text) field.current!.value = draft.text;
-    if (reply) field.current!.focus();
+    const box = field.current!, active = document.activeElement, mine = claim(at);
+    if (draft.text) box.value = draft.text;
+    // The field that is due the keyboard takes it. A reply whose comment left stands outside every comment and takes it when nothing else holds it.
+    if (mine) (box.form!.elements.namedItem(mine) as HTMLElement | null)?.focus();
+    else if (reply && !box.closest("article") && (!active || active.contains(box))) box.focus();
   }, []);
-  return <form onKeyDown={event => { if (cancel && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}
+  return <form data-at={at} onKeyDown={event => { if (cancel && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}
     onInput={event => {
       const data = new FormData(event.currentTarget);
       draft.text = String(data.get("text"));
       if (!myName) draft.pen = String(data.get("pen"));
+      // The warning shows next to the words that were sent, and next to no others.
+      if (draft.unsure !== undefined) redraw(value => value + 1);
     }}
     onSubmit={event => {
       event.preventDefault();
@@ -90,6 +100,7 @@ function Composer({ myName, draft, reply = false, working, tr, submit, cancel }:
       <label>{tr ? "Görünen ad" : "Display name"} <input name="pen" defaultValue={draft.pen} required minLength={2} maxLength={32}/></label>}
     {!reply && <p>{tr ? "Yorumlarını herkes, görünen adını üyeler okuyabilir." : "Everyone can read your comments. Members see your display name."}</p>}
     <label>{reply ? tr ? "Yanıt" : "Reply" : tr ? "Yorum" : "Comment"} <textarea ref={field} name="text" required maxLength={2000}/></label>
+    {draft.unsure !== undefined && draft.unsure === draft.text && <p role="status">{maybeSaved(tr)}</p>}
     <button aria-disabled={working}>{reply ? tr ? "Yanıtı gönder" : "Post reply" : tr ? "Yorum gönder" : "Post comment"}</button>
     {cancel && <button type="button" onClick={cancel}>{tr ? "Vazgeç" : "Cancel"}</button>}
   </form>;
@@ -98,7 +109,7 @@ function Composer({ myName, draft, reply = false, working, tr, submit, cancel }:
 function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; tr: boolean }) {
   const [branches, display] = useState<Record<string, Branch>>({});
   const [client, setClient] = useState<Api>();
-  const [note, notice] = useState<{ at: string; text: string; signIn?: true }>();
+  const [note, notice] = useState<{ at: string; text: string; from?: string; signIn?: true }>();
   const [working, busy] = useState<string>();
   const [replying, reply] = useState<string>();
   const [sent, count] = useState(0);
@@ -106,25 +117,45 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   const heading = useRef<HTMLHeadingElement>(null);
   const open = useRef(new Map<string, Extent>([[root,{ pages:1 }]]));
   const revision = useRef(0);
+  // The field that is due the keyboard when it appears: its button was pressed, or it was in use when the conversation closed.
+  const due = useRef<{ at: string; field: string; back: boolean } | undefined>(undefined);
+  // The reply that is open now, for an answer that arrives later.
+  const answering = useRef(replying);
+  answering.current = replying;
 
+  const gone = tr ? "Bu yorum artık yok." : "This comment is no longer available.";
+  const saved = tr ? "Kaydedildi. Liste birazdan yenilenir." : "Saved. The list will refresh shortly.";
   const slot = (key: string) => product + "/" + key;
   function draftOf(key: string) {
     const draft = drafts.get(slot(key)) ?? {};
     drafts.set(slot(key),draft);
     return draft;
   }
-  /** Nothing private stays after the session ends. An outage only hides the conversation. */
-  function close(text?: string, ended = true, signIn?: true) {
-    if (ended) drafts.clear();
-    reply(undefined);
+  /** The names and words of others leave with the conversation. The reader's own unsent words stay until the server ends the session. */
+  function close(text?: string, signedOut = false) {
+    if (signedOut) drafts.clear();
+    const active = document.activeElement;
+    if (heading.current?.parentElement?.contains(active)) {
+      // The control in use leaves with the conversation. The heading stays and takes the keyboard, and a field in use is remembered.
+      const at = active?.closest<HTMLElement>("form")?.dataset.at, field = active?.getAttribute("name");
+      if (at !== undefined && field) due.current = { at, field, back:true };
+      heading.current.focus();
+    }
     display({});
     setClient(undefined);
-    if (text) notice({ at:root, text, signIn });
+    if (text) notice({ at:root, text, signIn:signedOut || undefined });
+  }
+  /** The name of the field that is due the keyboard in this form, once. A field that waits for it after a close gets it only while the keyboard still rests at the heading. */
+  function claim(at: string) {
+    const want = due.current;
+    if (want?.at !== at) return;
+    due.current = undefined;
+    if (!want.back || document.activeElement === heading.current) return want.field;
   }
   /** The control in use has just left the page. A reader who moved on keeps the focus. */
   const idle = () => document.activeElement?.contains(heading.current) ?? true;
 
-  // A read that started before a later change must not overwrite the newer totals.
+  // A read that started before a later change must not overwrite the newer totals. True means that the list on screen is this read.
   async function sync(api: Api, keys = [...open.current.keys()]) {
     const started = revision.current;
     const found = await Promise.all(keys.map(async key => [key, await readBranch(api, key, open.current.get(key) ?? { pages:1 })] as const));
@@ -136,15 +167,16 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       ...Object.entries(shown).filter(([key]) => open.current.has(key) && !keys.includes(key)),
       ...found.filter((row): row is readonly [string, Branch] => !!row[1])
     ])));
+    return true;
   }
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     function shut() {
-      const ended = api.closed, out = api.signedOut;
+      const out = api.signedOut;
       controller.abort();
-      if (out) close(tr ? "Oturumun sona erdi." : "Your session ended.", true, true);
-      else close(tr ? "Yorumlar alınamadı. Yeniden açmayı dene." : "Comments unavailable. Reopen this discussion.", ended);
+      close(out ? tr ? "Oturumun sona erdi." : "Your session ended." :
+        tr ? "Yorumlar alınamadı. Yeniden açmayı dene." : "Comments unavailable. Reopen this discussion.", out);
     }
     const api = discussion(product, fetch, controller.signal, () => {
       if (!active) return;
@@ -155,13 +187,20 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     async function load(initial: boolean) {
       const started = revision.current;
       try {
-        if (initial) await api.begin();
-        await sync(api);
+        if (initial) {
+          // A guest, a new session and another account do not find the words of the session before.
+          const session = await api.begin();
+          if (owners.get(drafts) !== session) { drafts.clear(); reply(undefined); }
+          owners.set(drafts,session);
+        }
+        const drawn = await sync(api);
         if (!active) return;
         missed = 0;
+        // The list that a saved comment was waiting for is here.
+        if (drawn) notice(now => now?.text === saved ? undefined : now);
         setClient(api);
       } catch {
-        // A short outage keeps the conversation and its drafts. Member content still ends at its own deadline.
+        // A short outage keeps the conversation. Member content still ends at its own deadline.
         if (active && (initial || api.closed || started === revision.current && ++missed > 3)) return shut();
       }
       if (active) timeout = window.setTimeout(() => void load(false), 15000);
@@ -181,23 +220,29 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     try {
       const text = await task(client);
       // The comment itself may be gone by now. Its answer then belongs to the whole discussion.
-      if (text) notice({ at:document.getElementById("comment-" + at) ? at : root, text });
+      if (text) notice({ at:document.getElementById("comment-" + at) ? at : root, text, from:at });
     } catch {
       if (client.closed) {
-        close(tr ? "Yeniden denemeden önce oturumunu kontrol et." : "Check your session before trying again.", true, client.signedOut || undefined);
+        // The same words as a refused read: the reader learns one reason for one state.
+        close(client.signedOut ? tr ? "Oturumun sona erdi." : "Your session ended." :
+          tr ? "Yeniden denemeden önce oturumunu kontrol et." : "Check your session before trying again.", client.signedOut);
       } else notice({ at, text:tr ? "İşlem tamamlanamadı. Yeniden dene." : "Not completed. Try again." });
     } finally { busy(undefined); }
   }
-  function change(at: string, input: Write, done?: () => void) {
+  function change(at: string, input: Write, done?: () => void, unsure?: () => boolean) {
     return act(at, async api => {
       let outcome;
       try { outcome = await api.write(input); } catch (error) {
-        if (api.closed || input.method !== "POST") throw error;
+        if (input.method !== "POST") throw error;
         // The answer was lost, perhaps not the comment. Show the current list before another attempt.
-        revision.current++;
-        await sync(api).catch(() => {});
-        if (api.closed) throw error;
-        return tr ? "Kaydedilmiş olabilir. Yeniden denemeden önce listeyi kontrol et." : "It may be saved. Check the list before trying again.";
+        // After a passed deadline the conversation is already reading it again.
+        if (!api.closed) {
+          revision.current++;
+          await sync(api).catch(() => {});
+        }
+        if (api.signedOut) throw error;
+        // The field that still holds these words carries the warning. Without one it stands next to the comment.
+        return unsure?.() ? undefined : maybeSaved(tr);
       }
       if (outcome === "name") return tr ? "Görünen adını kontrol et." : "Check your display name.";
       if (outcome === "wait") return tr ? "Bir dakika bekleyip yeniden dene." : "Wait a minute, then try again.";
@@ -205,15 +250,20 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       revision.current++;
       if (outcome === "done") done?.();
       try { await sync(api); } catch (error) {
-        if (api.closed) throw error;
-        if (outcome === "done") return tr ? "Kaydedildi. Liste birazdan yenilenir." : "Saved. The list will refresh shortly.";
+        // The answer to the action is known and is told, whatever became of the list. Only an ended session says more.
+        if (api.signedOut) throw error;
+        if (outcome === "done") {
+          // The form in use left with the saved words, and no list came to take the keyboard.
+          if (idle()) heading.current?.focus();
+          return saved;
+        }
       }
       if (idle()) {
         if (input.method === "POST" && outcome === "done") focusLatest(at);
         // A removed comment with replies keeps its place, and so does the keyboard.
         else if (outcome === "gone" || !("like" in input && input.like)) (document.getElementById("comment-" + at) ?? heading.current)?.focus();
       }
-      if (outcome === "gone") return at ? tr ? "Bu yorum artık yok." : "This comment is no longer available." :
+      if (outcome === "gone") return at ? gone :
         tr ? "Bu ürün artık yorum almıyor." : "This product no longer takes comments.";
     });
   }
@@ -225,6 +275,11 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       if (draft.text !== text) return;
       drafts.delete(slot(parent));
       if (parent) reply(now => now === parent ? undefined : now); else count(value => value + 1);
+    }, () => {
+      // The top field is always there, also after a closed conversation returns. A reply has a field while it is open.
+      if (draft.text !== text || parent && answering.current !== parent) return false;
+      draft.unsure = text;
+      return true;
     });
   }
   function focusLatest(parent: string) {
@@ -248,7 +303,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       }
       revision.current++;
       await sync(api);
-      return tr ? "Bu yorum artık yok." : "This comment is no longer available.";
+      return gone;
     });
   }
   function fold(key: string) {
@@ -263,13 +318,15 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   const member = branches[root]?.member;
   const locked = working !== undefined;
   const pending = (at: string) => working === at && <Pending tr={tr} compact/>;
-  const answer = (at: string) => note?.at === at && <p role="status">{note.text}</p>;
   const nameOf = (item: Comment) => item.text === null ? tr ? "Silinmiş yorum" : "Removed comment" :
     "name" in item ? item.name : tr ? "Anonim" : "Anonymous";
 
   // The comment under a reply can leave while the reply is being written. The words then move to the top.
   const adrift = member && replying && drafts.get(slot(replying))?.text &&
     !Object.values(branches).some(({ items }) => items.some(item => item.id === replying)) ? replying : undefined;
+  // The line above a reply that lost its comment already says so. The same news from sending that reply is dropped before it shows.
+  useLayoutEffect(() => { if (note?.text === gone && note.from === adrift) notice(undefined); }, [note, adrift]);
+  const answer = (at: string) => note?.at === at && <p role="status">{note.text}</p>;
 
   // Called as a function, so a refresh leaves every open field in place.
   function level(key: string, depth: number, above?: Comment): ReactNode {
@@ -286,17 +343,23 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
             {!removed && "liked" in item && <button type="button" aria-disabled={locked} aria-pressed={item.liked} onClick={() =>
               void change(id, { method:item.liked ? "DELETE" : "PUT", id, like:true })}>
               {item.liked ? tr ? "Beğeniyi geri al" : "Unlike" : tr ? "Beğen" : "Like"}</button>}
-            {!removed && member && <button type="button" aria-expanded={replying === id} onClick={() => reply(replying === id ? undefined : id)}>
+            {!removed && member && <button type="button" aria-expanded={replying === id} onClick={() => {
+              due.current = { at:id, field:"text", back:false };
+              reply(replying === id ? undefined : id);
+            }}>
               {tr ? "Yanıtla" : "Reply"}</button>}
             {(shown || item.replies > 0) && <button type="button" aria-disabled={locked} aria-expanded={shown}
               aria-controls={shown ? "replies-" + id : undefined} onClick={() => { if (!shown) expand(id,1); else if (!locked) fold(id); }}>
               {shown ? tr ? "Yanıtları gizle" : "Hide replies" : tr ? "Yanıtları göster" : "Show replies"} ({item.replies})</button>}
             {!removed && "mine" in item && (item.mine ? <button type="button" aria-disabled={locked} aria-label={tr ? "Yorumu sil" : "Delete comment"}
-              onClick={() => void change(id, { method:"DELETE", id, like:false })}>{tr ? "Sil" : "Delete"}</button> :
+              onClick={() => {
+                if (!locked && window.confirm(tr ? "Yorum silinsin mi? Geri alınamaz." : "Delete this comment? This cannot be undone."))
+                  void change(id, { method:"DELETE", id, like:false });
+              }}>{tr ? "Sil" : "Delete"}</button> :
               <button type="button" aria-disabled={locked} aria-label={tr ? "Yorumu bildir" : "Report comment"}
                 onClick={() => void change(id, { method:"PUT", id, like:false, report:true })}>{tr ? "Bildir" : "Report"}</button>)}
           </div>
-          {member && replying === id && <Composer reply myName={member.myName} draft={draftOf(id)} working={locked} tr={tr}
+          {member && replying === id && <Composer at={id} claim={claim} reply myName={member.myName} draft={draftOf(id)} working={locked} tr={tr}
             submit={(text,name) => post(id,text,name)} cancel={() => {
               reply(undefined);
               document.getElementById("comment-" + id)?.focus();
@@ -316,16 +379,20 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     {!branches[root] && !note && <Pending tr={tr} compact/>}
     {branches[root] && !branches[root].items.length && <p>{tr ? "Henüz yorum yok." : "No comments yet."}</p>}
     {branches[root] && !member && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yorum yapmak için giriş yap" : "Sign in to comment"}</a>}
-    {member && <Composer key={sent} myName={member.myName} draft={draftOf(root)} working={locked} tr={tr} submit={(text,name) => post(root,text,name)}/>}
+    {member && <Composer key={sent} at={root} claim={claim} myName={member.myName} draft={draftOf(root)} working={locked} tr={tr} submit={(text,name) => post(root,text,name)}/>}
     {pending(root)}{answer(root)}
     {adrift && <>
       <p role="status">{tr ? "Bu yorum artık yok. Yazdığın yanıt duruyor." : "This comment is gone. Your reply is still here."}</p>
-      <Composer key={adrift} reply myName={member!.myName} draft={draftOf(adrift)} working={locked} tr={tr}
+      <Composer key={adrift} at={adrift} claim={claim} reply myName={member!.myName} draft={draftOf(adrift)} working={locked} tr={tr}
         submit={(text,name) => post(adrift,text,name)} cancel={() => { drafts.delete(slot(adrift)); reply(undefined); heading.current?.focus(); }}/>
+      {pending(adrift)}
     </>}
-    {!branches[root] && note?.signIn && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yeniden giriş yap" : "Sign in again"}</a>}
-    {!branches[root] && note && <button type="button" onClick={() => { open.current = new Map([[root,{ pages:1 }]]); retry(value => value + 1); }}>
-      {tr ? "Yorumları yeniden aç" : "Reopen comments"}</button>}
+    {!branches[root] && note && <div className={c.ways}>
+      {note.signIn && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yeniden giriş yap" : "Sign in again"}</a>}
+      {/* Starts over from the first page. A reply in progress waits under its comment. */}
+      <button type="button" onClick={() => { open.current = new Map([[root,{ pages:1 }]]); reply(undefined); due.current = undefined; heading.current?.focus(); retry(value => value + 1); }}>
+        {tr ? "Yorumları yeniden aç" : "Reopen comments"}</button>
+    </div>}
     {level(root,0)}
   </section>;
 }

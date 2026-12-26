@@ -171,7 +171,7 @@ internal static class AccessEndpoints
         if (await access.Check(http, "register", input.Captcha, mail) is { } denied) return denied;
         if (!access.MailEnabled) return Results.Problem(statusCode: 503);
         var hash = await access.Password(password, true, null, ct);
-        if (hash == null) return Results.Problem(statusCode: 429);
+        if (hash == null) return AccessSecurity.Limited(http, busy: true);
         var receipt = delivery.Enqueue(name, mail, hash, http.Request.Cookies[Registration]);
         if (receipt == null) return Results.Problem(statusCode: 503);
         Pending(http, Registration, receipt, 10);
@@ -205,7 +205,7 @@ internal static class AccessEndpoints
             if (await rows.ReadAsync(ct)) (member, hash, started) = (rows.GetGuid(0), rows.GetString(1), rows.GetInt64(2));
         }
         var verified = await access.Password(password, false, hash, ct);
-        if (verified == null) return Results.Problem(statusCode: 429);
+        if (verified == null) return AccessSecurity.Limited(http, busy: true);
         if (verified.Length == 0) return Results.Problem(statusCode: 401);
         return await Begin(http, null, member, input.Remember, started);
     }
@@ -258,19 +258,23 @@ internal static class AccessEndpoints
     private static async Task<IResult> Enroll(Proof input, AccountSession session, AccessSecurity access,
         TimeProvider time, CancellationToken ct)
     {
+        // The session is open here, and 401 would tell the page that it ended. A wrong code, an expired setup
+        // value and one from another session are refused input.
         if (input.Enrollment is not { Length: > 0 and < 1024 }) return Results.Problem(statusCode: 422);
         string value;
         try { value = access.Setup.Unprotect(input.Enrollment); }
-        catch (CryptographicException) { return Results.Problem(statusCode: 401); }
+        catch (CryptographicException) { return Results.Problem(statusCode: 422); }
         if (value.Length != 104 || !value.StartsWith(Convert.ToHexString(session.TokenHash), StringComparison.Ordinal))
-            return Results.Problem(statusCode: 401);
+            return Results.Problem(statusCode: 422);
+        // Five tries per session. A wait does not help, because setup then wants a fresh sign-in, and a new
+        // sign-in starts a new count. So no wait is named.
         await using var limit = new NpgsqlCommand("SELECT accounts.hit($1)", session.Connection);
         limit.Parameters.AddWithValue(access.Index("enrollment", value[..64]));
         if (await limit.ExecuteScalarAsync(ct) is not int attempts || attempts > 5)
             return Results.Problem(statusCode: 429);
         var key = Convert.FromHexString(value[64..]);
         if (Authenticator.Match(key, input.Code, time.GetUtcNow()) is not long step)
-            return Results.Problem(statusCode: 401);
+            return Results.Problem(statusCode: 422);
         var codes = Enumerable.Range(0, 8).Select(_ => Convert.ToHexString(RandomNumberGenerator.GetBytes(16))).ToArray();
         await using var cmd = new NpgsqlCommand("SELECT accounts.enroll($1,$2,$3,$4)", session.Connection);
         cmd.Parameters.AddWithValue(session.TokenHash);

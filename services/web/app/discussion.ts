@@ -73,14 +73,16 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
     /** The server no longer knows the session. A passed deadline closes the conversation without this. */
     get signedOut() { return refused; },
     close() { scope.abort(); },
+    /** The tag of the session, which changes with its cookie. Null means a guest. */
     async begin() {
       const reply = await call("me");
-      if (reply.status === 401) { session = undefined; return; }
+      if (reply.status === 401) { session = undefined; return null; }
       const data = await read(reply);
       const tag = reply.headers.get("X-Session-Scope");
       check(tag && /^[A-F0-9]{64}$/.test(tag) && exact(data, ["csrfToken","plan"]) &&
         typeof data.csrfToken === "string" && data.csrfToken.length > 0);
       session = { csrf: data.csrfToken, tag };
+      return tag;
     },
     /** Null means that the parent or the cursor was deleted or hidden since the last read. */
     async list(parent: string | null, after: string | null) {

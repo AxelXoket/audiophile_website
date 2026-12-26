@@ -8,7 +8,7 @@ import { Icon } from "./Icons";
 import { Pending } from "./Pending";
 import { useDeparture } from "./Studio";
 import { selection } from "./selection";
-import { homeMarket, workspaceUrl } from "./journey";
+import { homeMarket, pageTitle, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Comments, useDrafts } from "./Comments";
@@ -112,6 +112,14 @@ function DetailPage({ params }: DetailProps) {
   useEffect(() => {
     if (hasPhoto) reserve(true);
   }, [hasPhoto]);
+  // The document arrives with the general title. The tab names the model once the page knows it.
+  const model = params.id && page?.rows.length === 1 ? page.rows[0].variant.brand + " " + page.rows[0].variant.model : "";
+  useEffect(() => {
+    if (!model) return;
+    const general = document.title;
+    document.title = model + " \u00b7 " + pageTitle("/");
+    return () => { document.title = general; };
+  }, [model]);
   const [leaving, leave] = useDeparture();
   const tr = params.lang === "tr";
   // A page that lost its product still leads back to the market it was opened for.

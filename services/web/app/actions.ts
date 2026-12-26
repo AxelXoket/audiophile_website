@@ -132,8 +132,9 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
     } catch (error) {
       if (error instanceof AccountError && error.status === 403) {
         if (key && memory?.saved?.attempt.key === key) memory.saved = undefined;
-        if (/^(research|assistant|watchlist|notifications)(\/|$|\?)/.test(path)) await session.recheck();
-        else session.end();
+        // A refusal leaves the session open: Premium ended, the write token is old, or the step wants a
+        // fresh sign-in. Only a session the server closed signs the page out.
+        await session.recheck();
       }
       throw error;
     }
@@ -237,6 +238,12 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
           date(i.expiresAt) && (i.issuedAt === null || date(i.issuedAt))) &&
           row.items.filter(i => i.current).length <= 1);
       return row;
+    },
+    /** Whether two-step sign-in is on. */
+    async twoStep() {
+      const result = await data<{ enabled: boolean }>(await request("authenticator"));
+      check(exact(result, ["enabled"]) && typeof result.enabled === "boolean");
+      return result.enabled;
     },
     async setup() {
       enrollment = undefined;
