@@ -192,7 +192,7 @@
   .cosmos .glass form{margin-block:7px}
   .cosmos .glass label:not(:has(>[type=checkbox])){gap:4px}
   .cosmos .glass form:has(input[name=password]){row-gap:7px}
-  .cosmos .glass form:has(input[name=confirmation]) > label:has(> input) + small{margin-top:0px}
+  .cosmos .glass form:has(input[name=confirmation]) > :has(input) + small{margin-top:0px}
   .cosmos .glass :is(input,button,a){scroll-margin-block:14px}
   /* Button, spacing and the separator line while sign-in options load. */
   .options{min-height:calc(var(--field) + 7px + 1lh)}

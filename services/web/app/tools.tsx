@@ -129,7 +129,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     if (api.signal.aborted) return;
     if (error instanceof AccountError) {
       if (error.status === 429 && error.retryAfter) return setNotice(retryIn(error.retryAfter, tr));
-      if (error.status === 409) return setNotice(tr ? "Devam etmek için bölümü yenile." : "Refresh this section before continuing.");
+      if (error.status === 409) return setNotice(tr ? "Devam etmek için sayfayı yenile." : "Reload the page to continue.");
       if (error.status === 404) return setNotice(tr ? "Bu kayda ulaşılamıyor." : "This record is unavailable.");
       if (error.status === 422) return setNotice(tr ? "Girilen değerleri kontrol et." : "Check the submitted values.");
     }
@@ -288,10 +288,19 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     firmware:tr ? "Donanım yazılımı" : "Firmware", "promotion-start":tr ? "İndirim başlangıcı" : "Promotion starts",
     "promotion-end":tr ? "İndirim sonu" : "Promotion ends"
   })[value];
+  // What a notification reports. An offer met the watch, or the maker and a seller announced something for a time.
+  const happened = (value:typeof watchTopics[number]) => ({
+    price:tr ? "Fiyat hedefine indi" : "The price reached your target", restock:tr ? "Yeniden stokta" : "Back in stock",
+    alternative:tr ? "Alternatif daha ucuz" : "The alternative costs less", launch:tr ? "Çıkış duyuruldu" : "Launch announced",
+    update:tr ? "Güncelleme duyuruldu" : "Update announced", issue:tr ? "Sorun duyuruldu" : "Issue announced",
+    firmware:tr ? "Donanım yazılımı duyuruldu" : "Firmware announced",
+    "promotion-start":tr ? "İndirim başlangıcı duyuruldu" : "Promotion start announced",
+    "promotion-end":tr ? "İndirim sonu duyuruldu" : "Promotion end announced"
+  })[value];
   return <>
     {(busy || checking || waiting) && <Pending tr={tr} compact/>}
     {area === "security" && <><div className={c.block} onClickCapture={() => setOrigin("sessions")}>
-    <h2>{tr ? "Cihazlar ve oturumlar" : "Devices and sessions"}</h2>
+    <h2>{tr ? "Oturumlar" : "Sessions"}</h2>
     {missing && <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>}
     {!sessions && !missing && <p className={c.hold}>{"\u00a0"}</p>}
     {sessions && <>
@@ -336,6 +345,8 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
             field.select();
             return setNotice(tr ? "Kodu yeniden dene. Olmazsa kurulumu yeniden başlat." : "Try the code again. If it fails, start the setup again.");
           }
+          // The service also refuses a setup after the sign-in grew older than five minutes. A reload would not help, so the page asks for a fresh sign-in.
+          if (status === 409) return refused(403);
           if (status !== 429) throw error;
           // The count belongs to this session, and a new setup does not clear it. The setup closes and the way out takes its place.
           setSecret("");
@@ -378,7 +389,8 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     {said("erase")}
     </div></>}
     {archive && <div className={c.block}>
-    <button disabled={busy} onClick={() => void run(() => requests(true))}>{tr ? "İstek geçmişi" : "Request history"}</button>
+    <p>{tr ? "Önceki isteklerini burada görür ve silersin." : "See and delete your earlier requests here."}</p>
+    <button disabled={busy} onClick={() => void run(() => requests(true))}>{tr ? "İstek geçmişi" : "Past requests"}</button>
     {!!history?.items.length && <ul>{history.items.map(item => <li key={item.id}>
       <span>{(item.operation === "research" ? ["Araştırma","Research"] : ["Asistan","Assistant"])[tr ? 0 : 1]} · <LocalTime value={item.createdAt} tr={tr}/></span>
       <button disabled={busy} onClick={() => void run(() => erase(item.id))}>{tr ? "İsteği sil" : "Delete request"}</button></li>)}</ul>}
@@ -386,7 +398,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     {history && !history.items.length && <p>{tr ? "Geçmiş boş." : "No requests."}</p>}
     </div>}
     {premium && <>
-      {!!ids.length && <div className={c.links+" "+s.row}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
+      {!!ids.length && !watch && <div className={c.links+" "+s.row}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
       {(watch || inbox) && <div className={c.block}>
       {missing && <button disabled={busy} onClick={() => void run(alerts)}>{
         watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</button>}
@@ -415,6 +427,8 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         });
       }}>
         <input type="hidden" name="variant" value={ids[0]} />
+        {/* The form says which model it is for. */}
+        <p>{tr ? "Takip edilecek model" : "Model to watch"} · <ProductLink id={ids[0]} page={market} resolve/></p>
         {/* An alternative needs a second model. This form has only the chosen one. */}
         <label>{tr ? "Takip konusu" : "Watch topic"} <select name="topic" value={topic} onChange={event => setTopic(event.target.value as typeof topic)}>
           {watchTopics.filter(t => t !== "alternative").map(t => <option key={t} value={t}>{topicName(t)}</option>)}</select></label>
@@ -426,7 +440,13 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       </form>}
       {watches && !watches.length && <p>{tr ? "Henüz takip yok." : "No watches yet."}</p>}
       {!!watches?.length && <ul>{watches.map(row => <li key={row.id}>
-        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"}</span>
+        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)}{row.maximum != null && <> · {tr ? "Hedef" : "Target"} {money(row.maximum, row.destination.currency, tr)}</>} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"}</span>
+        {/* Saving a paused watch again resumes it, with its own topic, price and destination. */}
+        {row.paused && <button disabled={busy} onClick={() => void run(async () => {
+          const { id, paused, ...watch } = row;
+          await api.saveWatch(watch);
+          await alerts();
+        })}>{tr ? "Devam ettir" : "Resume"}</button>}
         <button disabled={busy} onClick={() => void run(async () => {
           await api.removeWatch(row.id);
           await alerts();
@@ -435,7 +455,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       {inbox && <>
       {notes && !notes.length && <p>{tr ? "Yeni bildirim yok." : "No notifications."}</p>}
       {!!notes?.length && <ul>{notes.map(row => <li key={row.id}>
-        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)} · <LocalTime value={row.occurredAt} tr={tr}/>
+        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {happened(row.topic)} · <LocalTime value={row.occurredAt} tr={tr}/>
         <Sale {...row.details} tr={tr} currency={row.destination.currency} />
         {row.alternative && <>{" "}<ProductLink id={row.alternative} page={market} target={row.destination} resolve/>
           <Sale tr={tr} currency={row.destination.currency} source={row.details.alternativeSource}
@@ -451,7 +471,8 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       <h2>{tr ? "Araştırma raporları" : "Research reports"}</h2>
       {missing && <button disabled={busy} onClick={() => void run(() => loadLibrary())}>{tr ? "Araştırma kütüphanesi" : "Research library"}</button>}
       {library && !library.items.length && <p>{tr ? "Kütüphane boş." : "No reports yet."}</p>}
-      {library && !library.allowance && <p>{tr ? "Bütçe alınamadı." : "Budget unavailable."}</p>}
+      {/* The service sends no allowance while new jobs are closed. That is a state and no failed read, so nothing is offered to try again. */}
+      {library && !library.allowance && <p>{tr ? "Yeni araştırma şu an kapalı." : "New research is closed right now."}</p>}
       {library?.items.map(item => <p className={c.entry} key={item.id}>
         <LocalTime value={item.createdAt} tr={tr}/>
         {jobLabels[item.state][tr ? 0 : 1]}

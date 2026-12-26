@@ -66,7 +66,14 @@ Up to 600 px a page has its own sizes, gaps and places. They stand in the 600 px
 - Gaps between controls take 4, 8, 12, 16, 24 or 32 px. The content starts 16 px from the edge of the screen, except where a drawing runs to it.
 - A button is 48, 44 or 36 px high. The one that sends a form is 48 px and as wide as its fields. 36 px is for an icon or an action inside a card.
 - The main action of the home page, the catalog, the filters, the quick view, a product and the sign-in form shows without a scroll from 320 x 568 up. The longer registration and price watch forms do so from 360 px.
-- The filters keep their heading, their close button and Apply in place while the choices scroll.
+- The filters keep their heading, their close button and Apply in place while the choices scroll. A list of more than four rows ends in the middle of a row, so it shows that it goes on. The keyboard brings a hidden row into sight as a whole.
+- The buttons of one row stand side by side at its end. The words beside them wrap first.
+- While the collection is read, the rim of the bookmark is an arc that turns. With reduced motion it stands still.
+- A row of choices that does not fit takes a second line, so no choice leaves the screen. The stock choice opens the filters.
+- A button that deletes for good stands 16 px from the way out. A shut choice keeps ink of at least 4.5:1.
+- The menu of a section takes two lines at most and hides nothing.
+- Whatever follows a list keeps 16 px from its last line.
+- The action above a list takes the link color and a mark, so it never reads as a row.
 - No text is smaller than 12 px. A label inside a button never breaks into two lines.
 - The words of a button keep 6 px or more from its rim.
 - A pointer color never stays behind after a tap.
@@ -79,7 +86,7 @@ Signal a pending detail read with a crisp thin waveform. Keep the canvas at devi
 
 Let the next document fade in over the previous one while the header stays in place. Keep the header visible while the content below it loads. Reduced motion replaces the document at once. A browser without cross-document transitions opens the page normally.
 
-Until the session is known, show the loading signal under an unchanged header, not a member or guest layout. The home page and the header stay neutral until then. A member section gives a guest one invitation to sign in, so its header keeps the account label. Open a member section with its own list. Show a load button only when no read brought that list. When one part of the account answer is missing, name that part and offer another read. The request history keeps its button because the account service refuses an export from a sign-in older than five minutes. Report the session and offer sign-out on the account page only. On the home page, invite a visitor to create an account only after the service confirms that nobody is signed in. An old catalog page link restarts at the first page with a short notice, not an error.
+Until the session is known, show the loading signal under an unchanged header, not a member or guest layout. The home page and the header stay neutral until then. A member section gives a guest one invitation to sign in, and its header offers sign-in too. On the privacy, security and history pages the account item marks the place and keeps its label. Open a member section with its own list. Show a load button only when no read brought that list. When one part of the account answer is missing, name that part and offer another read. The request history keeps its Past requests button because the account service refuses an export from a sign-in older than five minutes. Report the session and offer sign-out on the account page only. On the home page, invite a visitor to create an account only after the service confirms that nobody is signed in. An old catalog page link restarts at the first page with a short notice, not an error.
 
 ### Interaction review
 

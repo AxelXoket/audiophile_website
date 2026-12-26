@@ -73,20 +73,23 @@ export function Story({ product: { editorial, reviews, opinions }, tr }: { produ
   </>;
 }
 
-const terms: Record<string, string> = {
-  listening:"dinleme", measurement:"ölçüm", comparison:"karşılaştırma",
-  independent:"bağımsız", sample:"deneme ürünü", affiliate:"satış ortaklığı", sponsored:"sponsorlu", unknown:"bilinmiyor"
+// Whether a video measures or listens, in the words of a reader. The language of the video and the end of its approval stay off the screen.
+const kinds: Record<string, [string, string]> = {
+  listening:["Dinleme izlenimi","Listening impressions"], measurement:["Ölçüme dayalı","Based on measurements"], comparison:["Karşılaştırma","Comparison"]
+};
+// How the maker of a video stands to the product, in the words of a reader. An independent review needs no line.
+const ties: Record<string, [string, string]> = {
+  sponsored:["Sponsorlu","Sponsored"], affiliate:["Satış ortaklığı var","Affiliate links"],
+  sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["İlişki bilinmiyor","Relationship unknown"]
 };
 
 /** Pass `watch` where the page cannot host the player. YouTube needs at least 200 by 200 pixels. */
 export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string }) {
   if (!clip) return <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>;
-  const term = (word: string) => tr ? terms[word] : word;
   return <section aria-label={tr ? "Video incelemesi" : "Video review"}>
     <h3>{tr ? "Video incelemesi" : "Video review"}</h3>
-    <p>{clip.channel} ({clip.lang}) <LocalTime value={clip.publishedAt} tr={tr}/></p>
-    <p>{tr ? "Yöntem" : "Review method"} {term(clip.method)} · {tr ? "İlişki" : "Disclosure"} {term(clip.disclosure)}</p>
-    <p>{tr ? "Video izninin bitişi" : "Video approval expires"} <LocalTime value={clip.expiresAt} tr={tr}/></p>
+    <p>{clip.channel} · <LocalTime day value={clip.publishedAt} tr={tr}/> · {kinds[clip.method][+!tr]}</p>
+    {ties[clip.disclosure] && <p>{ties[clip.disclosure][+!tr]}</p>}
     {watch ? <a className={c.toVideo} href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr}/>}
     <p>{tr ? "Kaynak" : "Source"} <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
       {clip.channel} · YouTube</a></p>

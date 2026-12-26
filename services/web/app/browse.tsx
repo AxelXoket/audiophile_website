@@ -1,23 +1,24 @@
-import { Pending } from "./Pending";
+import { Pending, retryName } from "./Pending";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { data, useLoaderData } from "react-router";
+import { data, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/browse";
-import type { Panel } from "./account";
-import { useAccount } from "./Studio";
 import { useCatalog } from "./useCatalog";
-import { entryUrl, homeMarket } from "./journey";
-import { capacity, distinguishTab, selection } from "./selection";
+import { homeMarket } from "./journey";
+import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
-import { CardInside, Connections, Lowest, Masthead, Modal, QuickView } from "./CatalogViews";
+import { CardInside, Compare, Connections, LibraryAlert, Lowest, Masthead, Modal, oneMore, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { SelectedModel } from "./Reading";
 import s from "./atelier.module.css";
 import m from "./motion.module.css";
+
+/** An address that the catalog refuses as written. Asking again would get the same answer. */
+const refused = (status: number) => status === 400 || status === 422;
 
 async function readBrowse(origin: string, url: URL, params: { lang?: string }, signal: AbortSignal) {
   const query = parsePage(params.lang ?? "", url.searchParams);
@@ -48,37 +49,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     const reset = code === 409 && url.searchParams.has("after");
     url.searchParams.delete("after");
     const restart = reset ? url.pathname + url.search : undefined;
-    return data({ ok: false as const, restart }, { status: [400, 422].includes(code) ? 400 : code === 409 ? 409 : 503 });
+    return data({ ok: false as const, restart, invalid: refused(code) }, { status: refused(code) ? 400 : code === 409 ? 409 : 503 });
   }
-}
-
-function useLibrary() {
-  const [panel, show] = useState<Panel>({ kind:"loading" });
-  const [busy, wait] = useState(false);
-  const [failed, fail] = useState(false);
-  const { controller, saved } = useAccount(show, () => { wait(false); fail(false); });
-  const collection = panel.kind === "member" ? panel.collection : null;
-  const ids = new Set(collection?.map(item => item.variantId));
-  const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
-  async function toggle(id: string, page: Page) {
-    const api = controller.current;
-    if (busy || !api || offline) return;
-    if (!collection) {
-      location.assign(entryUrl("login", { area:"account", page, ids:[] }));
-      return;
-    }
-    wait(true);
-    fail(false);
-    try {
-      const changed = await api.setCollected(id, !ids.has(id));
-      if (api !== controller.current) return;
-      if (changed) saved.current?.postMessage("refresh");
-      else fail(true);
-    } catch { if (api === controller.current) fail(true); }
-    finally { if (api === controller.current) wait(false); }
-  }
-  return { ids, toggle, busy: busy || panel.kind === "loading" || offline, reading: panel.kind === "loading", offline, failed, member: !!collection,
-    retry() { fail(false); void controller.current?.refresh(); } };
 }
 
 function Filters({ query, brands, forms, close }: {query: Page; brands: string[]; forms: string[]; close: () => void}) {
@@ -94,6 +66,7 @@ function Filters({ query, brands, forms, close }: {query: Page; brands: string[]
   return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} close={close}>
     <form className={s.panel} onSubmit={apply}>
       <h2>{tr ? "Filtreler" : "Filters"}</h2>
+      <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>
       {(["brand","form","driver","enclosure"] as const).map((key,i) => {
         const entries = key === "brand" ? brands : key === "form" ? forms : Object.keys(options[key]);
         const values = new Map([...(query[key] ?? []), ...entries].map(v => [v.toLowerCase(),v]));
@@ -106,16 +79,16 @@ function Filters({ query, brands, forms, close }: {query: Page; brands: string[]
       })}
       <label>{tr ? "En fazla ağırlık (g)" : "Maximum weight (g)"}<input name="maxWeight" type="number" step="any" min="0" defaultValue={query.maxWeight}/></label>
       <label>{tr ? "En yüksek toplam" : "Maximum total"} ({query.currency})<input name="maxTotal" type="number" step="any" min="0" defaultValue={query.maxTotal}/></label>
-      <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>
       <button className={s.primary}>{tr ? "Uygula" : "Apply filters"}<Icon name="arrow"/></button>
     </form>
   </Modal>;
 }
 
 export default function Browse({ params }: Route.ComponentProps) {
-  const { page, hidden, restart } = useCatalog(useLoaderData<typeof loader>(), params, readBrowse);
+  const loaded = useLoaderData<typeof loader>(), place = useLocation();
+  const { page, hidden, restart, error } = useCatalog(loaded, params, readBrowse);
   const tr = params.lang === "tr";
-  const [chosen, setChosen] = useState<string[]>([]);
+  const { ids: chosen, keep, toggle: flip } = useChosen();
   const [replacement, setReplacement] = useState("");
   const [tray, showTray] = useState(false);
   const [list, setList] = useState(false);
@@ -126,10 +99,11 @@ export default function Browse({ params }: Route.ComponentProps) {
   const grid = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const library = useLibrary();
+  // A page that the browser brings back whole may meet another choice. A replacement asked for before it left no longer fits.
+  useEffect(() => setReplacement(""), [chosen]);
   useEffect(() => {
     let channel: BroadcastChannel | undefined;
     try {
-      setChosen(selection(sessionStorage).read());
       setList(sessionStorage.getItem("catalog.layout") === "list");
       if (typeof BroadcastChannel !== "undefined") {
         channel = new BroadcastChannel("catalog-tabs");
@@ -173,24 +147,33 @@ export default function Browse({ params }: Route.ComponentProps) {
     if (held) card!.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll:true });
   }
   function choose(ids: string[]) {
-    try { selection(sessionStorage).save(ids); } catch { /* Storage disabled. */ }
-    setChosen(ids);
+    keep(ids);
     setReplacement("");
   }
+  // A sixth model finds no room. The tray then asks which model it replaces.
   function toggle(id: string) {
-    if (chosen.includes(id)) choose(chosen.filter(key => key !== id));
-    else if (chosen.length === capacity) { inspect(""); setReplacement(id); }
-    else choose([...chosen,id]);
+    if (flip(id)) setReplacement("");
+    else { inspect(""); setReplacement(id); }
   }
-  const member = library.member || (library.busy ? undefined : false);
-  // An old page link restarts at the first page. That is not a failure.
-  if (!page) return <div className={s.site}><Masthead tr={tr} place="catalog" member={member} other={browseUrl(homeMarket(tr ? "en" : "tr"),{})}/>
-    {hidden ? <Pending tr={tr}/> : <div className={s.empty}>
-      <h1>{tr ? "Katalog" : "Catalog"}</h1>
-      <p role={restart ? "status" : "alert"}>{restart ? tr ? "Liste yenilendi. İlk sayfa açılıyor." : "The list has changed. Opening the first page." :
-        tr ? "Katalog alınamadı." : "Catalog unavailable."}</p>
-      <a href={restart || "/" + params.lang}>{restart ? tr ? "İlk sayfayı aç" : "Open the first page" : tr ? "Yeniden başla" : "Start over"}</a>
-    </div>}</div>;
+  const member = library.signedIn;
+  if (!page) {
+    const here = place.pathname + place.search;
+    // The way out of a refused filter keeps the market, the delivery and the currency. Where nothing else stands in
+    // the address, one of those three is the refused part, and the catalog of this language opens.
+    const kept = new URLSearchParams([...new URLSearchParams(place.search)].filter(([name]) => ["market","shipTo","currency"].includes(name)));
+    const bare = place.pathname + "?" + kept, clear = [...kept].length === 3 && bare !== here ? bare : browseUrl(homeMarket(tr ? "tr" : "en"),{});
+    // An old page link restarts at the first page. That is not a failure. A refused filter is not an outage either.
+    const [said, href, name] = restart ? [tr ? "Liste yenilendi. İlk sayfa açılıyor." : "The list has changed. Opening the first page.", restart, tr ? "İlk sayfayı aç" : "Open the first page"] :
+      (loaded.ok ? error instanceof CatalogError && refused(error.status) : loaded.invalid) ?
+        [tr ? "Bu filtre geçersiz." : "This filter is not valid.", clear, tr ? "Filtreleri temizle" : "Clear filters"] :
+        [tr ? "Katalog alınamadı." : "Catalog unavailable.", here, retryName(tr)];
+    return <div className={s.site}><Masthead tr={tr} place="catalog" member={member} other={browseUrl(homeMarket(tr ? "en" : "tr"),{})}/>
+      {hidden ? <Pending tr={tr}/> : <div className={s.empty}>
+        <h1>{tr ? "Katalog" : "Catalog"}</h1>
+        <p role={restart ? "status" : "alert"}>{said}</p>
+        <a href={href}>{name}</a>
+      </div>}</div>;
+  }
   const { items, selection: query, destination } = page;
   const base = { ...destination, lang: query.lang };
   // A chosen model on this page has its name at hand. One from another page is read by its code.
@@ -213,17 +196,7 @@ export default function Browse({ params }: Route.ComponentProps) {
     if (key === "q" && emptyReset && singleReset) return false;
     return key !== "form" || !fits.some(fit => fit.href === first);
   });
-  function save(id: string, name: string) {
-    const saved = library.ids.has(id);
-    return <button type="button" className={s.save} disabled={library.busy}
-      aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" :
-        // Until the account answers, nobody is asked to sign in.
-        library.reading ? tr ? "Koleksiyon okunuyor" : "Reading the collection" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove bookmark" :
-        tr ? "Koleksiyona ekle" : "Save to collection" : tr ? "Kaydetmek için giriş yap" : "Sign in to save")}
-      aria-busy={library.reading || undefined} aria-pressed={saved} onClick={() => void library.toggle(id, query)}>
-      <Icon name="save" fill={saved}/>
-    </button>;
-  }
+  const save = (id: string, name: string) => <Save library={library} id={id} name={name} page={query} tr={tr}/>;
   return <div className={s.site}>
     <Masthead tr={tr} place="catalog" page={base} other={browseUrl(query,{lang:tr ? "en" : "tr"})} member={member}/>
     {hidden && <Pending tr={tr}/>}
@@ -284,10 +257,11 @@ export default function Browse({ params }: Route.ComponentProps) {
       </div>}
       {page.synthetic && <p className={s.notice}>{tr ? "Örnek katalog · Teklifler temsilidir." : "Demo catalog · Sample offers."}</p>}
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
-      {(library.offline || library.failed) && <p role="alert">{tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}{" "}
-        <button type="button" onClick={library.retry}>{tr ? "Yeniden dene" : "Retry"}</button></p>}
-      {!items.length && <div className={s.empty}><h2>{tr ? "Eşleşme bulunamadı" : "No results"}</h2>
-        {emptyReset && <a href={clean}>{tr ? "Tüm modeller" : "All models"}</a>}
+      <LibraryAlert library={library} tr={tr}/>
+      {/* Nothing matches a filter or a search, or the catalog itself holds no model. Each has its own way on. */}
+      {!items.length && <div className={s.empty}>
+        <h2>{emptyReset ? tr ? "Eşleşme bulunamadı" : "No results" : tr ? "Katalog şu an boş" : "The catalog is empty right now"}</h2>
+        <a href={emptyReset ? clean : "/" + query.lang}>{emptyReset ? tr ? "Tüm modeller" : "All models" : tr ? "Ana sayfaya dön" : "Back to home"}</a>
       </div>}
       <ul ref={grid} className={s.grid} data-list={list}>{items.map(item => {
         const {id,brand,model,form} = item.variant;
@@ -324,7 +298,7 @@ export default function Browse({ params }: Route.ComponentProps) {
                 {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
               aria-label={(tr ? "Karşılaştır " : "Compare ") + model}/>
-              <Icon name={picked ? "check" : "compare"} size={17}/><span>{picked ? tr ? "Seçildi" : "Selected" : tr ? "Karşılaştır" : "Compare"}</span>
+              <Icon name={picked ? "check" : "compare"} size={17}/><span>{pickName(picked,tr)}</span>
             </label>
           </div>
           {/* A list row ends with the bookmark, so the keyboard reaches it last as the eye does. */}
@@ -344,7 +318,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         <input type="hidden" name="id" value={id}/>
         {i > 0 && <button type="button" aria-labelledby={"tray-lead-" + i + " tray-pick-" + i}
           onClick={() => choose([id,...chosen.filter(v => v !== id)])}>
-          <span id={"tray-lead-" + i} hidden>{tr ? "Referans yap" : "Use as reference"}</span><Icon name="back" size={14}/></button>}
+          <span id={"tray-lead-" + i}>{tr ? "Referans yap" : "Use as reference"}</span></button>}
         <button type="button" aria-labelledby={replacement ? undefined : "tray-drop-" + i + " tray-pick-" + i}
           onClick={() => replacement ? choose(chosen.with(i,replacement)) : toggle(id)}>
           {replacement ? tr ? "Değiştir " : "Replace " : <span id={"tray-drop-" + i} hidden>{tr ? "Çıkar" : "Remove"}</span>}
@@ -355,16 +329,14 @@ export default function Browse({ params }: Route.ComponentProps) {
       {/* The same button turns into the submit button and keeps the focus, so the cancel click must end here. */}
       {replacement ? <button type="button" onClick={event => { event.preventDefault(); setReplacement(""); }}>{tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel"}</button> :
         <button className={s.primary} disabled={chosen.length < 2}>
-          {chosen.length < 2 ? tr ? "Bir model daha seç" : "Choose one more" : tr ? "Karşılaştır" : "Compare products"}</button>}
+          {chosen.length < 2 ? oneMore(tr) : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
     {filters && page.facets && <Filters query={query} {...page.facets} close={() => setFilters(false)}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => inspect("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>
           {save(current,items[index].variant.model)}
-          <button aria-pressed={chosen.includes(current)} onClick={() => toggle(current)}>
-            <Icon name={chosen.includes(current) ? "check" : "compare"}/>{tr ? "Karşılaştır" : "Compare"}
-          </button>
+          <Compare picked={chosen.includes(current)} toggle={() => toggle(current)} tr={tr}/>
         </QuickView>
         {items.length > 1 && <div className={s.pager}>
           <button aria-label={tr ? "Önceki model" : "Previous model"} onClick={() => change(-1)}><Icon name="back"/></button>

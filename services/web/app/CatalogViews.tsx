@@ -3,9 +3,11 @@ import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { browseUrl, describe, detailUrl, label, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
 import { entryUrl, homeMarket, workspaceUrl } from "./journey";
-import { useDeparture } from "./Studio";
+import { useAccount, useDeparture } from "./Studio";
+import type { Panel } from "./account";
+import { capacity, selection } from "./selection";
 import { Signal } from "./Signal";
-import { Pending } from "./Pending";
+import { Pending, retryName } from "./Pending";
 import { Comments, type useDrafts } from "./Comments";
 import { Story, VideoReview } from "./Story";
 import { LocalTime } from "./Reading";
@@ -175,14 +177,112 @@ export function Specs({ product, tr }: { product: Product; tr: boolean }) {
   </>;
 }
 
+/** One sentence for a model without a delivered price: on a card, in a comparison and on a product page. */
+export const noPrice = (tr: boolean) => tr ? "Teslimat dahil fiyat yok." : "No delivered price yet.";
+
 export function Lowest({ item, tr }: { item: Listing; tr: boolean }) {
   const quote = item.lowestOffer;
-  if (!quote || item.lowestTotal == null) return <p className={s.quote}>{tr ? "Teslimat dahil fiyat yok." : "No delivered price yet."}</p>;
+  if (!quote || item.lowestTotal == null) return <p className={s.quote}>{noPrice(tr)}</p>;
   return <div className={s.quote}>
     <strong>{money(item.lowestTotal,quote.currency,tr)}</strong>
     {" · "}{label("condition", quote.condition, tr)}
     <small>{quote.url ? <a href={quote.url} rel="noreferrer">{quote.source}</a> : quote.source} · <LocalTime day value={quote.observedAt} tr={tr}/></small>
   </div>;
+}
+
+/** The member's collection, read once for a page. A card, the quick view and a product page save through it. */
+export function useLibrary() {
+  const [panel, show] = useState<Panel>({ kind:"loading" });
+  const [busy, wait] = useState(false);
+  const [failed, fail] = useState(false);
+  const { controller, saved } = useAccount(show, () => { wait(false); fail(false); });
+  const collection = panel.kind === "member" ? panel.collection : null;
+  const ids = new Set(collection?.map(item => item.variantId));
+  const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
+  async function toggle(id: string, page: Page) {
+    const api = controller.current;
+    if (busy || !api || offline) return;
+    if (!collection) {
+      location.assign(entryUrl("login", { area:"account", page, ids:[] }));
+      return;
+    }
+    wait(true);
+    fail(false);
+    try {
+      const changed = await api.setCollected(id, !ids.has(id));
+      if (api !== controller.current) return;
+      if (changed) saved.current?.postMessage("refresh");
+      else fail(true);
+    } catch { if (api === controller.current) fail(true); }
+    finally { if (api === controller.current) wait(false); }
+  }
+  const waiting = busy || panel.kind === "loading" || offline;
+  // The top bar asks who is here. Nobody knows until the account answers.
+  return { ids, toggle, busy: waiting, reading: panel.kind === "loading", offline, failed, member: !!collection, signedIn: !!collection || (waiting ? undefined : false),
+    retry() { fail(false); void controller.current?.refresh(); } };
+}
+
+type Library = ReturnType<typeof useLibrary>;
+
+/** The bookmark of one model. */
+export function Save({ library, id, name, page, tr }: { library: Library; id: string; name: string; page: Page; tr: boolean }) {
+  const saved = library.ids.has(id);
+  return <button type="button" className={s.save} disabled={library.busy}
+    aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" :
+      // Until the account answers, nobody is asked to sign in.
+      library.reading ? tr ? "Koleksiyon okunuyor" : "Reading the collection" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove from collection" :
+      tr ? "Koleksiyona ekle" : "Save to collection" : tr ? "Kaydetmek için giriş yap" : "Sign in to save")}
+    aria-busy={library.reading || undefined} aria-pressed={saved} onClick={() => void library.toggle(id, page)}>
+    <Icon name="save" fill={saved}/>
+  </button>;
+}
+
+const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block:"nearest" });
+
+/** Says which of the two failed, the reading of the collection or a change to it, with the way to ask again.
+    Near the pressed button, a refused change scrolls into view. A failed reading waits where it is: nobody pressed anything. */
+export function LibraryAlert({ library, tr, near }: { library: Library; tr: boolean; near?: boolean }) {
+  return (library.offline || library.failed) && <p role="alert" ref={near && library.failed ? intoView : undefined}>
+    {library.offline ? tr ? "Koleksiyon alınamadı." : "Collection unavailable." : tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}{" "}
+    <button type="button" onClick={library.retry}>{retryName(tr)}</button></p>;
+}
+
+/** The models chosen for a comparison. The tab keeps them from page to page. */
+export function useChosen() {
+  const [ids, set] = useState<string[]>([]);
+  useEffect(() => {
+    const read = () => { try { set(selection(sessionStorage).read()); } catch { /* A restricted tab keeps its selection in memory. */ } };
+    // A page that the browser brings back whole has missed the choices made on the pages after it.
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) read(); };
+    read();
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+  function keep(next: string[]) {
+    try { selection(sessionStorage).save(next); } catch { /* Storage disabled. */ }
+    set(next);
+  }
+  const full = (id: string) => !ids.includes(id) && ids.length === capacity;
+  /** Puts a model in or takes it out. A model that finds no room stays out, and the answer is false. */
+  function toggle(id: string) {
+    if (full(id)) return false;
+    keep(ids.includes(id) ? ids.filter(key => key !== id) : [...ids,id]);
+    return true;
+  }
+  return { ids, keep, full, toggle };
+}
+
+/** What a single chosen model asks for, in the tray of the catalog and on a product page. */
+export const oneMore = (tr: boolean) => tr ? "Bir model daha seç" : "Choose one more";
+
+/** What the comparison choice of a model says on a card, in the quick view and on a product page: its action, or that the model is chosen. */
+export const pickName = (picked: boolean, tr: boolean) => picked ? tr ? "Seçildi" : "Selected" : tr ? "Karşılaştır" : "Compare";
+
+/** The comparison choice of one model in the quick view and on a product page. A card has its own tick box. */
+export function Compare({ picked, toggle, tr, full = false }: { picked: boolean; toggle: () => void; tr: boolean; full?: boolean }) {
+  return <button aria-pressed={picked} disabled={full} onClick={toggle}>
+    <Icon name={picked ? "check" : "compare"}/>{pickName(picked,tr)}
+  </button>;
 }
 
 export function Modal({ title, children, close, tr, move }: {
@@ -247,7 +347,7 @@ function useProduct(id: string, { lang, market, shipTo, currency }: Page, { righ
 /** Why a product has nothing to show here. One that left the catalog cannot be asked for again. */
 function Unavailable({ missing, retry, tr }: { missing: boolean; retry: () => void; tr: boolean }) {
   return missing ? <>{tr ? "Bu ürün katalogda yok." : "This product is not in the catalog."}</> :
-    <>{tr ? "Ürün bilgisi alınamadı." : "Product unavailable."} <button type="button" onClick={retry}>{tr ? "Yeniden dene" : "Retry"}</button></>;
+    <>{tr ? "Ürün bilgisi alınamadı." : "Product unavailable."} <button type="button" onClick={retry}>{retryName(tr)}</button></>;
 }
 
 // What moved the focus last, a key or a pointer. A field shows its focus ring for both, so the ring cannot tell them apart.

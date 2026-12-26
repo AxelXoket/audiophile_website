@@ -118,16 +118,10 @@ export function Preview({ target }: { target:Workspace }) {
         tr ? "Asistan henüz kullanılamıyor." : "The assistant is not available yet."}
     </p>
     {target.invalid && <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p>}
+    {/* The sentence above says once that the page is closed. The panel repeats it neither as a label nor in its field. */}
     <div className={c.preview} inert aria-disabled="true" data-preview={area}>
       <div className={c.toolbar}>
         <span><Crest/>{sections[area][tr ? 0 : 1]}</span>
-        <small className={c.readOnly}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <rect x="5" y="10" width="14" height="11" rx="2"/>
-            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" strokeLinecap="round"/>
-          </svg>
-          {tr ? "Önizleme" : "Preview"}
-        </small>
         <span>{page.market} <Icon name="arrow" size={14}/> {page.shipTo} · {page.currency}</span>
       </div>
       <div className={c.conversation}>
@@ -139,7 +133,7 @@ export function Preview({ target }: { target:Workspace }) {
         <legend>{tr ? "Seçilen modeller" : "Selected models"}</legend>
         <div>{ids.length ? ids.map(id => <SelectedModel key={id} id={id} page={page}/>) :
           <span><Icon name="plus" size={16}/>{tr ? "Model ekle" : "Add model"}</span>}</div>
-        <textarea disabled readOnly aria-label={tr ? "Sorun" : "Question"} placeholder={tr ? "Yazma kapalı" : "Messaging unavailable"}/>
+        <textarea disabled readOnly aria-label={tr ? "Sorun" : "Question"}/>
         <div><select disabled value={area} aria-label={tr ? "İstek türü" : "Request type"}>
           <option value={area}>{sections[area][tr ? 0 : 1]}</option>
         </select>

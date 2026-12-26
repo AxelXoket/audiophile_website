@@ -9,6 +9,9 @@ export function retryIn(seconds: number, tr: boolean) {
     tr ? minutes + " dakika sonra dene." : "Retry in " + minutes + " minutes.";
 }
 
+/** The one name of a button that tries the same thing again. */
+export const retryName = (tr: boolean) => tr ? "Yeniden dene" : "Retry";
+
 /** A form's field refusals in the page's language. The browser would word them in its own. */
 export function refusals(tr: boolean, hint: (name: string) => string | undefined = () => undefined) {
   return {

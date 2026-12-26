@@ -1,11 +1,11 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { HumanCheck, type Challenge } from "./challenge";
 import { authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
   type Checkpoint, type Operation, type RegistrationField } from "./access";
 import { arrival, carriedStep, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
 import { AccountError } from "./account";
 import { Icon } from "./Icons";
-import { Pending, refusals, retryIn } from "./Pending";
+import { Pending, refusals, retryIn, retryName } from "./Pending";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Starlight, type Playback } from "./Starlight";
@@ -35,6 +35,26 @@ function Again({ tr, open, shut, send }: { tr: boolean; open: number; shut: bool
     {tr ? "Yeni kod gönder" : "Send a new code"}
     <span aria-hidden="true">{waiting && Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")}</span>
   </button>;
+}
+
+/** A password field with a button that shows what was typed. Only the type of the field changes: its name, its
+ * autofill hint and its text stay. A pointer leaves the focus in the field. Every send hides the text again. */
+function Secret({ tr, label, ...field }: { tr: boolean; label: string } & Omit<ComponentProps<"input">, "type" | "ref" | "required">) {
+  const [shown, show] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const form = input.current!.form!, hide = () => show(false);
+    form.addEventListener("submit", hide);
+    return () => form.removeEventListener("submit", hide);
+  }, []);
+  return <div className={c.secret}>
+    {/* The button stands outside the label, so the field keeps its own name. A shown password is plain text to the
+      browser, so its spelling service and the corrections of a phone keyboard are turned off. */}
+    <label>{label}<input {...field} ref={input} type={shown ? "text" : "password"} required
+      spellCheck={false} autoCapitalize="none" autoCorrect="off"/></label>
+    <button type="button" aria-label={(tr ? "Göster: " : "Show: ") + label} aria-pressed={shown}
+      onMouseDown={event => event.preventDefault()} onClick={() => show(!shown)}><Icon name="eye" size={18}/></button>
+  </div>;
 }
 
 export function SignIn({ target, mode, legacy, playback, identity, reason = "", leave }: {
@@ -77,7 +97,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   const pending = useRef<AbortController | null>(null);
   const first = useRef<HTMLInputElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
-  // The address a reset code was asked for. It lives in this page only, so a new code needs it typed again after a reload.
+  // The address typed for a code, at registration or for a reset. It lives in this page only, so a new reset code needs it typed again after a reload.
   const address = useRef("");
   const moved = useRef(false);
   const messages = {
@@ -167,7 +187,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     rememberGoogle("clear");
     if (check !== "google-factor") googleSelection("clear",location);
     const proof = challenge?.action === step ? captcha : undefined;
-    if (step === "forgot") address.current = signup.email;
+    if (step === "forgot" || registration) address.current = signup.email;
     await request(step === "login" ? {
       path:"/auth/login", body:{ identifier:field("identifier"), password:field("password"),
         remember:fields.has("remember"), captcha:proof }
@@ -244,7 +264,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       // A limit on new passwords ends with the code itself, so waiting would not help.
       const spent = step === "reset" && !resent && wait && wait >= 600;
       setNotice(spent ? tr ? "Deneme hakkın doldu. Yeni kod iste." : "No tries left. Ask for a new code." :
-        status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip tekrar dene." : "Wait before trying again." :
+        status === 429 ? wait ? retryIn(wait, tr) : tr ? "Biraz bekleyip yeniden dene." : "Wait before trying again." :
         over ? gone :
         status === 401 ? credentials ? tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details." :
           mailed ? tr ? "Kod yanlış ya da süresi dolmuş. Yeni kod iste." : "The code is wrong or expired. Ask for a new code." :
@@ -252,7 +272,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         status === 422 ? step === "reset" ? tr ? "Bu parola olmaz. Adından ve e-postandan farklı, daha zor bir parola seç." :
             "Not this password. Choose a harder one, unlike your name and email." :
           tr ? "Bilgilerini ve parolanı kontrol et." : "Check your details and password." :
-        tr ? "İşlem tamamlanamadı. Tekrar dene." : "Request failed. Try again.");
+        tr ? "İşlem tamamlanamadı. Yeniden dene." : "Request failed. Try again.");
       live.current?.focus();
     } finally {
       pending.current = null;
@@ -282,13 +302,15 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   const form = <div className={ready ? c.auth + " " + m.readyEntry : c.auth}>
     <h1>{title}</h1>
     {lead && <p>{lead}</p>}
+    {/* The typed address, while this page still remembers it. The line is the same for every address. */}
+    {mailed && address.current && <p>{tr ? "Yazdığın adres" : "Address you entered"} · <span translate="no">{address.current}</span></p>}
     {step === "login" && history.state?.registered && <p role="status">{history.state.registered === "mail" ?
       tr ? "E-posta doğrulandı. Giriş yap." : "Email confirmed. Sign in." :
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
     {loading && (playback ? <div className={entry.options}><Pending tr={tr} compact/></div> : <Pending tr={tr} compact/>)}
     {credentials && failed && <div role="alert">
       <p>{tr ? "Giriş seçenekleri alınamadı." : "Sign-in options unavailable."}</p>
-      <button disabled={busy || loading} onClick={() => retry(n => n+1)}>{tr ? "Tekrar dene" : "Try again"}</button>
+      <button disabled={busy || loading} onClick={() => retry(n => n+1)}>{retryName(tr)}</button>
     </div>}
     {credentials && google && <>
       <form method="post" action="/auth/google" onSubmit={event => {
@@ -342,9 +364,8 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         {told("code")}
       </>}
       {(credentials || step === "reset") && <>
-        <label>{step === "reset" ? tr ? "Yeni parola" : "New password" : tr ? "Parola" : "Password"}
-          <input type="password" name="password" required {...errors("password")}
-            autoComplete={step === "login" ? "current-password" : "new-password"}/></label>
+        <Secret tr={tr} label={step === "reset" ? tr ? "Yeni parola" : "New password" : tr ? "Parola" : "Password"}
+          name="password" {...errors("password")} autoComplete={step === "login" ? "current-password" : "new-password"}/>
         {step === "login" ? <div className={c.help}>
           <label className={c.remember}><input type="checkbox" name="remember" checked={remember} onChange={event => {
             setRemember(event.currentTarget.checked);
@@ -355,8 +376,8 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         </div> : <>
           <small>{tr ? "15-256 karakter kullan." : "Use 15-256 characters."}</small>
           {told("password")}
-          <label>{step === "reset" ? tr ? "Yeni parolayı doğrula" : "Confirm new password" : tr ? "Parolayı doğrula" : "Confirm password"}
-            <input type="password" name="confirmation" autoComplete="new-password" required {...errors("confirmation")}/></label>
+          <Secret tr={tr} label={step === "reset" ? tr ? "Yeni parolayı doğrula" : "Confirm new password" : tr ? "Parolayı doğrula" : "Confirm password"}
+            name="confirmation" autoComplete="new-password" {...errors("confirmation")}/>
           {told("confirmation")}
         </>}
       </>}

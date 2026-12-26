@@ -3,6 +3,7 @@ import { data, isRouteErrorResponse, Outlet, useOutletContext, useRouteError, ty
 import { Masthead } from "./CatalogViews";
 import { browseUrl } from "./catalogDesign";
 import { homeMarket } from "./journey";
+import { retryName } from "./Pending";
 import { useMember } from "./Studio";
 import s from "./atelier.module.css";
 
@@ -19,7 +20,7 @@ export function Stray({ tr, broken = false }: { tr: boolean; broken?: boolean })
     <p role={broken ? "alert" : undefined}>{broken ? tr ? "Bir hata oluştu. Yeniden dene." : "Something went wrong. Try again." :
       tr ? "Bu adreste sayfa yok." : "There is no page at this address."}</p>
     <div className={s.ways}>
-      {broken && <button className={s.primary} onClick={() => location.reload()}>{tr ? "Yeniden dene" : "Try again"}</button>}
+      {broken && <button className={s.primary} onClick={() => location.reload()}>{retryName(tr)}</button>}
       <a className={broken ? undefined : s.primary} href={tr ? "/tr" : "/en"}>{tr ? "Ana sayfaya dön" : "Back to home"}</a>
       {!broken && <a href={browseUrl(homeMarket(tr ? "tr" : "en"),{})}>{tr ? "Kataloğa git" : "Open the catalog"}</a>}
     </div>

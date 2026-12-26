@@ -99,6 +99,29 @@ check("an old catalog page restarts without an error screen",async () => {
   }
 });
 
+check("a catalog that stops answering offers its own address again, and a refused filter its way out",async () => {
+  for (const [status,lang,said,name] of [[503,"tr","Katalog alınamadı.","Yeniden dene"],[422,"en","This filter is not valid.","Clear filters"]]) {
+    const down = { now:false };
+    const {ctx,page} = await open("guest",{},"/"+lang,(request,url) =>
+      down.now && /^\/api\/v1\/(products|search)\b/.test(url.pathname) ? {status,contentType:"application/problem+json",body:"{}"} : undefined);
+    await page.clock.install();
+    const clean = address("/"+lang+"/catalog"), here = clean+"&q=studio";
+    await page.goto(here); await settled(page);
+    await page.locator("article").first().waitFor();
+    down.now = true;
+    await page.clock.fastForward(60_000);
+    await page.getByText(said,{exact:true}).waitFor();
+    const way = page.getByRole("link",{name,exact:true}), next = status === 503 ? here : clean;
+    assert.equal(new URL(await way.getAttribute("href"),here).href,next);
+    // The address that the page offers answers.
+    down.now = false;
+    await way.click();
+    await page.locator("article").first().waitFor();
+    assert.equal(page.url(),next);
+    await ctx.close();
+  }
+});
+
 check("a product that leaves the catalog gives the tab its general name back",async () => {
   const left = { now:false };
   const {ctx,page} = await open("guest",{},"/en",(request,url) =>
@@ -496,9 +519,9 @@ check("a member leaves /account for the account page",async () => {
     let down = true;
     const {ctx,page} = await open("premium",{},"/tr",refused(503,() => down));
     await page.goto(address("/account"));
-    await page.getByText("Account unavailable",{exact:true}).waitFor();
+    await page.getByText("The account service is not answering right now.",{exact:true}).waitFor();
     down = false;
-    await page.getByRole("button",{name:"Refresh",exact:true}).click();
+    await page.getByRole("button",{name:"Retry",exact:true}).click();
     await page.waitForURL(address("/en/account"));
     await ctx.close();
   }
@@ -723,7 +746,7 @@ check("a page that fails to draw offers another try and the way home",async () =
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme,theme);
     assert.equal(new URL(await page.getByRole("link",{name:tr ? "Ana sayfaya dön" : "Back to home",exact:true}).getAttribute("href"),address("/")).pathname,"/"+lang);
     await page.evaluate(() => sessionStorage.setItem("mended","1"));
-    await page.getByRole("button",{name:tr ? "Yeniden dene" : "Try again",exact:true}).click();
+    await page.getByRole("button",{name:tr ? "Yeniden dene" : "Retry",exact:true}).click();
     await page.locator("header nav a").first().waitFor();
     await settled(page);
     assert.equal(await page.getByRole("alert").count(),0);
@@ -771,6 +794,21 @@ check("the fit row marks the chosen fit and removes it",async () => {
     assert.equal(await fit("Kulak üzerine oturan").getAttribute("aria-current"),null);
     await fit("Tümü").click();
     await page.waitForURL(url => url.pathname === "/tr/catalog" && !url.searchParams.has("form"));
+    await ctx.close();
+  }
+});
+
+// At the end of the form a phone hid the stock choice behind the button that stays in place.
+check("the stock choice opens the filter form",async () => {
+  for (const [lang,filters,words] of [["tr","Filtreler","Yalnız stoktakiler"],["en","Filters","In stock"]]) {
+    const {ctx,page} = await open("guest",{viewport:{width:390,height:844}},"/"+lang+"/catalog");
+    await page.getByRole("button",{name:filters,exact:true}).click();
+    const form = page.locator("dialog[open] form");
+    await form.waitFor();
+    assert.deepEqual(await form.evaluate(node => {
+      const first = node.querySelector("input,select,textarea,button");
+      return [first.name,first.type,first.closest("label")?.innerText.trim()];
+    }),["inStock","checkbox",words]);
     await ctx.close();
   }
 });
@@ -850,6 +888,9 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
     // Each control says what it does and to which model.
     assert.deepEqual(await tray.locator(":scope > div > div > button:last-child").evaluateAll(nodes => nodes.map(node => node.innerText.trim())),all.map(shown),where);
     await tray.getByRole("button",{name:(lang === "tr" ? "Çıkar " : "Remove ")+shown(all[0]),exact:true}).waitFor();
+    // Every model after the first has a button that makes it the reference, and the button says so in words that can be seen.
+    assert.deepEqual(await tray.locator(":scope > div > div > button:first-of-type:not(:last-child)").evaluateAll(nodes => nodes.map(node => node.innerText.trim())),
+      all.slice(1).map(() => lang === "tr" ? "Referans yap" : "Use as reference"),where);
     await tray.getByRole("button",{name:(lang === "tr" ? "Referans yap " : "Use as reference ")+shown(all[3]),exact:true}).click();
     const moved = [all[3],all[0],all[1],all[2],all[4]];
     await page.waitForFunction(ids => sessionStorage.getItem("catalog.compare") === ids,JSON.stringify(moved));

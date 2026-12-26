@@ -125,8 +125,8 @@ export function visitor(path) {
 /** Wait for the first line that a member page draws only after the session answer. */
 export function memberReady(page,tr) {
   return page.getByText(tr ?
-    /^(Oturum açık|Katalogdan ekle|Verilerini indir|Cihazlar ve oturumlar|İstek geçmişi|Önceki raporlar|Üyeliği incele|Kataloğa git|Takibi kaydet|Yeni bildirim yok\.|Okundu işaretle|Üyeliğim)$/ :
-    /^(Signed in|Add from catalog|Download your data|Devices and sessions|Request history|Previous reports|View membership|Open catalog|Save watch|No notifications\.|Mark read|Membership)$/
+    /^(Oturum açık|Katalogdan ekle|Verilerini indir|Oturumlar|İstek geçmişi|Önceki raporlar|Üyeliği incele|Kataloğa git|Takibi kaydet|Yeni bildirim yok\.|Okundu işaretle|Üyeliğim)$/ :
+    /^(Signed in|Add from catalog|Download your data|Sessions|Past requests|Previous reports|View membership|Open catalog|Save watch|No notifications\.|Mark read|Membership)$/
   ).first().waitFor();
 }
 

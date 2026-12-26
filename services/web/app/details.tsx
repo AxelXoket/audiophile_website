@@ -1,13 +1,12 @@
 import { LocalTime } from "./Reading";
 import { useEffect, useRef, useState } from "react";
-import { Gallery, Masthead, Specs, References } from "./CatalogViews";
+import { Compare, Gallery, LibraryAlert, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
 import { label, money, photos, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
 import { browseUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
-import { Pending } from "./Pending";
+import { Pending, retryName } from "./Pending";
 import { useDeparture } from "./Studio";
-import { selection } from "./selection";
 import { homeMarket, pageTitle, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
@@ -121,6 +120,8 @@ function DetailPage({ params }: DetailProps) {
     return () => { document.title = general; };
   }, [model]);
   const [leaving, leave] = useDeparture();
+  const library = useLibrary();
+  const choice = useChosen(), chosen = choice.ids;
   const tr = params.lang === "tr";
   // A page that lost its product still leads back to the market it was opened for.
   const market = useRef<string | undefined>(initial.ok ? undefined : initial.back);
@@ -139,13 +140,16 @@ function DetailPage({ params }: DetailProps) {
   // The last address that worked serves while the page is lost. A page that never loaded uses its own address.
   const speech = useRef<string | undefined>(initial.ok ? undefined : initial.other);
   if (page) speech.current = languageUrl;
-  // One block for a product and a comparison: two text links, which a 390 pixel phone shows side by side.
+  // One block for a product and a comparison. The shared word leaves two short names, which a 320 pixel phone shows side by side.
+  // A screen reader hears the full name of each link, built from the words on the screen, and skips the shared word.
+  const [word,ending,...names]=tr ? ["Önizleme"," önizlemesi","Derin araştırma","Asistan"] : ["Preview"," preview","Deep research","Assistant"];
   const previews=page && <div className={c.previews}>
-    <a className={m.inkLink} href={workspaceUrl("research",page.query,ids)!}>{tr ? "Derin araştırma önizlemesi" : "Deep research preview"}</a>
-    <a className={m.inkLink} href={workspaceUrl("assistant",page.query,ids)!}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>
+    <span aria-hidden="true">{word}</span>
+    {(["research","assistant"] as const).map((area,i) =>
+      <a key={area} className={m.inkLink} aria-label={names[i]+ending} href={workspaceUrl(area,page.query,ids)!}>{names[i]}</a>)}
   </div>;
   return <div className={s.site}>
-    <Masthead tr={tr} place="catalog" inside page={page?.query} other={speech.current}/>
+    <Masthead tr={tr} place="catalog" inside page={page?.query} other={speech.current} member={library.signedIn}/>
     {(hidden || leaving) && <Pending tr={tr}/>}
     {!page && !hidden && <div className={s.wrap + " " + c.failure}>
       <h1>{params.id ? tr ? "Ürün ayrıntıları" : "Product details" : tr ? "Karşılaştırma" : "Comparison"}</h1>
@@ -159,7 +163,7 @@ function DetailPage({ params }: DetailProps) {
         {why?.rest && <a href={why.rest.href}>{why.rest.names.length > 1 ? tr ? "Kalanları karşılaştır" : "Compare the rest" : tr ? "Kalan modeli aç" : "Open the remaining model"}</a>}
         <a href={back}>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
         {/* Asking again cannot bring a missing product back. */}
-        {!why?.missing && <button onClick={() => { leave(); location.reload(); }}>{tr ? "Tekrar dene" : "Try again"}</button>}</div>
+        {!why?.missing && <button onClick={() => { leave(); location.reload(); }}>{retryName(tr)}</button>}</div>
     </div>}
     {page && <div className={s.wrap + " " + c.detail + (hidden || leaving ? "" : " " + m.ready)} hidden={hidden}>
     <div className={c.utility}>
@@ -182,11 +186,26 @@ function DetailPage({ params }: DetailProps) {
           <div>{tr ? "Kaynak" : "Source"} {row.lowestOffer.url ? <a href={row.lowestOffer.url} rel="noreferrer">{row.lowestOffer.source}</a>
             : row.lowestOffer.source} <LocalTime value={row.lowestOffer.observedAt} tr={tr}/></div>
         </div>}
+        {/* A compared model without a price says so where the price of the others stands. */}
+        {!params.id && row.lowestTotal == null && <div className={c.total}>{noPrice(tr)}</div>}
         {params.id && <div className={c.offerSummary}>
-          {row.lowestTotal == null && <span>{tr ? "Teslimat dahil fiyat yok." : "No delivered total available."}</span>}
-          <a className={c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>{tr ? "Fiyatı takip et" : "Watch price"}</a>
+          {row.lowestTotal == null && <span>{noPrice(tr)}</span>}
+          {/* The watch page opens for Premium members only, and the link says so before the press. One span keeps the words in one piece of the link's row. */}
+          <a className={c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>
+            <span>{tr ? "Fiyatı takip et" : "Watch price"} · <span lang={tr ? "en" : undefined}>Premium</span></span></a>
           <a href="#offers">{tr ? "Tekliflere git" : "Go to offers"} <Icon name="arrow" size={15}/></a>
         </div>}
+        {/* The bookmark and the comparison choice of a card, under the offers: a small phone keeps the watch link in its first screen.
+            A choice leads on: to the comparison once two are chosen, to the catalog for a second model. */}
+        {params.id && <div className={s.controls}>
+          <Save library={library} id={params.id} name={row.variant.model} page={page.query} tr={tr}/>
+          <Compare picked={chosen.includes(params.id)} full={choice.full(params.id)} tr={tr} toggle={() => choice.toggle(params.id!)}/>
+          {chosen.includes(params.id) ? chosen.length > 1 ? <a href={comparison(chosen)}>{tr ? "Karşılaştırmayı aç" : "Open comparison"} ({chosen.length})</a> :
+            <a href={back}>{oneMore(tr)}</a> :
+            choice.full(params.id) && <a href={comparison(chosen)}>{tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison"}</a>}
+        </div>}
+        {/* A refused bookmark says so under the button that was pressed, and comes into view. */}
+        {params.id && <LibraryAlert library={library} tr={tr} near/>}
       </div>
       {!params.id && !hidden && <Gallery product={row} tr={tr}/>}
       {page.readings && <>
@@ -195,7 +214,7 @@ function DetailPage({ params }: DetailProps) {
           <button type="button" aria-label={(tr ? "Kaldır " : "Remove ") + row.variant.brand + " " + row.variant.model}
             onClick={() => {
               const remaining = ids.filter(id => id !== row.variant.id);
-              try { selection(sessionStorage).save(remaining); } catch { /* Keep the URL usable without storage. */ }
+              choice.keep(remaining);
               leave();
               location.assign(remaining.length > 1 ? comparison(remaining) : detailUrl(page.query,remaining[0]));
             }}>{tr ? "Kaldır" : "Remove"}<Icon name="close" size={15}/></button>
@@ -239,16 +258,18 @@ function DetailPage({ params }: DetailProps) {
             return <p className={c.offer} key={i}>
             <strong>{money(quote.price,quote.destination.currency,tr)}</strong> · {total === null ? tr ? "Teslimat bedeli belirsiz" : "Delivery total unknown" :
               (tr ? "Teslimat dahil " : "Delivered total ") + money(total,quote.destination.currency,tr)}
+            {/* The estimate has its own line under the price line, with the rate that made it. It converts the delivered total, or the price alone when no total is known. */}
+            {estimate && <><br/>{estimate.rate ? <>
+              {(estimate.total != null ? tr ? "Tahmini " : "Estimated " : tr ? "Tahmini fiyat " : "Estimated price ") +
+                money(estimate.total ?? estimate.price!,estimate.currency,tr) + (tr ? " · Kur " : " · Rate ")}
+              <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} <LocalTime value={estimate.rate.publishedAt} tr={tr}/></a>
+            </> : tr ? "Kur bilgisi yok" : "Conversion unavailable"}</>}
             <br/>{label("condition", quote.condition ?? "unknown", tr)} · {tr ? {local:"Yerel",import:"İthal",other:"Diğer"}[section] :
               {local:"Local",import:"Import",other:"Other"}[section]} · {quote.destination.market} / {quote.destination.shipTo} · <LocalTime value={quote.observedAt} tr={tr}/>
             <br/>{tr ? "Stok" : "Stock"} {quote.stock ?? unknown} · {tr ? "Kargo" : "Shipping"} {fee(quote.shipping)} · {tr ? "Vergi" : "Tax"} {fee(quote.tax)}
             <br/>{quote.deliveryConfirmed ? (tr ? "Teslimat doğrulandı" : "Delivery confirmed") : (tr ? "Teslimat teyitsiz" : "Delivery unconfirmed")}
             {" · "}{alertEligible ? (tr ? "Takibe uygun" : "Watch eligible") : (tr ? "Takibe uygun değil" : "Not watch eligible")}
             <br />{tr ? "Kaynak" : "Source"} {quote.url ? <a href={quote.url} rel="noreferrer">{source} {tr ? "ürün sayfası" : "product page"}</a> : source}
-            {estimate && (estimate.rate && estimate.total != null ? <>
-              {(tr ? " · Tahmini " : " · Estimated ") + money(estimate.total,estimate.currency,tr) + " "}
-              <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} <LocalTime value={estimate.rate.publishedAt} tr={tr}/></a>
-            </> : tr ? " · Kur bilgisi yok" : " · Conversion unavailable")}
             </p>;
           })}
       </section>
@@ -269,19 +290,27 @@ function Measurement({ field, tr }: { field: Field; tr: boolean }) {
   const samples = curve.points;
   const values = samples.map(p => p.value);
   const low = Math.min(...values), high = Math.max(...values);
-  const start = Math.log(samples[0].hz), end = Math.log(samples.at(-1)!.hz);
+  const first = samples[0].hz, last = samples.at(-1)!.hz;
+  const start = Math.log(first), end = Math.log(last);
+  // The curve fills its box: both axes end in the corners, where their values stand. Equal values run along the top, under their one value.
   const points = samples.map(p => {
-    const x = 20 + 560 * (Math.log(p.hz)-start) / (end-start);
-    const y = high === low ? 90 : 160 - 140 * (p.value-low) / (high-low);
+    const x = 1 + 598 * (Math.log(p.hz)-start) / (end-start);
+    const y = 179 - 178 * (high === low ? 1 : (p.value-low) / (high-low));
     return x.toFixed(2) + "," + y.toFixed(2);
   });
+  const ends = tr ? `${first} Hz ile ${last} Hz arası, en düşük ${low} ${unit}, en yüksek ${high} ${unit}` :
+    `${first} Hz to ${last} Hz, lowest ${low} ${unit}, highest ${high} ${unit}`;
   return <section className={s.curve}>
     <h3>{kind} · {curve.channel}</h3>
-    <svg viewBox="0 0 600 180" role="img" aria-label={kind + " · " + curve.rig}>
-      <path d="M20 20V160H580 M20 90H580" fill="none" stroke="var(--line)"/>
-      <polyline points={points.join(" ")} fill="none" stroke="var(--signal)" strokeWidth="2"/>
+    {/* The axes carry only the ends of the measured data: the highest value above the upright axis, the lowest under it, then the first and the last frequency.
+        The lines stack, so a narrow column of a comparison holds them. The name of the picture says the same four values, and a screen reader skips the labels. */}
+    <div aria-hidden="true">{high} {unit}</div>
+    <svg viewBox="0 0 600 180" role="img" aria-label={kind + " · " + curve.rig + " · " + ends}>
+      <path d="M1 1V179H599 M1 90H599" fill="none" stroke="var(--line)"/>
+      <polyline points={points.join(" ")} fill="none" stroke="var(--signal)" strokeWidth="2" strokeLinejoin="round"/>
     </svg>
-    <p>{samples[0].hz} - {samples.at(-1)!.hz} Hz · {low} - {high} {unit}</p>
+    {low !== high && <div aria-hidden="true">{low} {unit}</div>}
+    <div className={s.ends} aria-hidden="true"><span>{first} Hz</span> <span>{last} Hz</span></div>
     <p>{curve.method} {curve.methodVersion} · {curve.rig} · {curve.calibration} · {curve.software} · {curve.fit} · {curve.baseline}</p>
     <p>{tr ? "Belirsizlik" : "Uncertainty"} · {curve.uncertainty == null ? tr ? "Belirtilmedi" : "Unspecified" : "± " + curve.uncertainty + " " + unit}</p>
     {!!field.incompatibleWith.length && <p>{tr ? "Kıyaslanamaz" : "Incompatible"} · {field.incompatibleWith.map(item => item.variantId + " (" + item.reason + ")").join(", ")}</p>}

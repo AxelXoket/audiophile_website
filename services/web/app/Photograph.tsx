@@ -6,7 +6,8 @@ import { frame, frameSize, type ImageRecord } from "./frame";
 import { LocalTime } from "./Reading";
 
 export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
-  if (!sources?.length) return <small>{tr ? "Katalog kaydı · Harici kaynak yok" : "Catalog record. External source unavailable."}</small>;
+  // The line stands under the sourced measures of a card, so it names what it is about: the model itself.
+  if (!sources?.length) return <small>{tr ? "Model adı için dış kaynak yok" : "No external source for the model name"}</small>;
   return <small>{sources.map(item => <span key={item.source}>
     {item.manufacturer ? (tr ? "Üretici" : "Manufacturer") : (tr ? "Kaynak" : "Source")}{" "}
     {item.url ? <a href={item.url} rel="noreferrer">{item.source}</a> : item.source}

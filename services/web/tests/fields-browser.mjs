@@ -79,7 +79,7 @@ const contrast = (a,b) => { const [low,high] = [light(a),light(b)].sort((x,y) =>
 /** What one phone screen breaks. It reads the place of the main button, then the size, the words and the touch area of every control. */
 async function phone({name,main,view:[width,height]}) {
   const faults = [], say = (rule,list) => faults.push(...list.map(item => rule+": "+item)), dialog = document.querySelector("dialog[open]"), root = dialog ?? document.body;
-  const shown = el => !el.closest("[inert]") && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}), label = el => (el.getAttribute("aria-label") ?? (el.innerText || el.name)).trim().slice(0,24), box = el => el.getBoundingClientRect();
+  const shown = el => !el.closest("[inert]") && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}), label = el => (el.getAttribute("aria-label") ?? (el.innerText || el.name)).trim().slice(0,32), box = el => el.getBoundingClientRect();
   const hit = (el,x,y) => { const top = document.elementFromPoint(x,y); return !!top && (el.contains(top) || top.closest("label")?.contains(el)); };
   const cover = el => el.matches("[class*=_photo_]>button,[class*=_name_]"), controls = [...root.querySelectorAll("a[href],button,select,textarea,summary,input:not([type=hidden],[type=checkbox]),label:has(input[type=checkbox])")].filter(el => shown(el) && !cover(el));
   const buttons = controls.filter(el => el.matches("button,[class*=_tune_],[class*=_primary_],[class*=_pick_]"));
@@ -93,6 +93,15 @@ async function phone({name,main,view:[width,height]}) {
   say("tight",buttons.filter(el => el.innerText?.trim() && !el.matches("[class*=_name_],[class*=_photo_]>button") && Math.min(words(el).left-box(el).left,box(el).right-words(el).right) < 5.5).map(label));
   if (name === "security") { const dates = [...root.querySelectorAll("main time")].filter(shown); if (dates.length < 2) say("dates",[dates.length]);
     say("dates",dates.filter(el => { const word = document.createRange(); word.selectNode(el.parentElement.firstChild); return Math.abs(word.getClientRects()[0].top-el.getClientRects()[0].top) > 2 || width >= 390 && el.getClientRects().length > 1; }).map(el => el.parentElement.innerText)); }
+  // The menu of a section takes two lines at most, hides nothing, and its count stands beside its word.
+  const menu = root.querySelector("[class*=_side_]"), items = [...menu?.querySelectorAll("a") ?? []];
+  if (menu && (new Set(items.map(el => Math.round(box(el).top))).size > 2 || box(menu).height > 110)) say("menu",[Math.round(box(menu).height)]);
+  say("menu item",items.filter(el => lines(el) > 1 || box(el).height < 44 || box(el).right > width || (el.children[0] && box(el.children[0]).left-(range => (range.selectNode(el.firstChild),range.getBoundingClientRect().right))(document.createRange()) > 12)).map(label));
+  // What follows a list stands clear of its last line.
+  say("list end",[...root.querySelectorAll("main [class*=_block_] ul+*")].filter(shown).filter(el => box(el).top-box(el.previousElementSibling).bottom < 15.5).map(label));
+  // The way to the catalog is no row of the list under it.
+  if (name === "collection") { const [add,model] = ["main a[class*=_add_]","main li a"].map(find => { const el = root.querySelector(find), css = getComputedStyle(el); return {color:css.color,line:css.textDecorationLine,mark:getComputedStyle(el,"::before").content,high:box(el).height,edge:parseFloat(css.borderBottomWidth)}; });
+    if (add.color === model.color || add.line === model.line || !add.mark.includes("+") || add.high < 44 || !add.edge) say("add",[JSON.stringify([add,model])]); }
   // Every way out of the sign-in form looks like a link.
   if (name === "login") { const looks = [...root.querySelectorAll("[class*=_switchEntry_]")].filter(shown).map(el => { const css = getComputedStyle(el); return [css.color !== getComputedStyle(root.querySelector("main h1")).color,css.textDecorationLine].join(" "); }); if (looks.join() !== "true underline,true underline") say("links",[looks.join()]); }
   const type = new Set(), walk = document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
@@ -302,10 +311,11 @@ try {
   assert.ok(chosen.reduce((sum,n) => sum+n,0) >= 8,"chosen items: "+chosen);
   console.log("chosen items",chosen.join(" "));
   // A phone gets its own sizes, gaps and places from the same rules.
-  const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Fiyatı takip et",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
+  const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Fiyatı takip et · Premium",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
   const screens = await parallel(Object.entries({...rooms,register:pages.register.toSpliced(2,1)}).filter(([name]) => name !== "missing").flatMap(([name,room]) => [[320,568],[390,844]].map(view => ({name,room,view}))),6,async ({name,room:[role,path,open],view}) => {
     const ctx = await site.context(role,{theme:"light",...finger,viewport:{width:view[0],height:view[1]}},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+view[0];
-    await page.goto(address(path)); await settled(page); await open?.(page); if (!["filters","look"].includes(name)) await page.evaluate(() => scrollTo(0,0)); await frames(page);
+    // Every room is measured the way a visitor sees it, without the strip that names sample data.
+    await page.goto(address(path)); await settled(page); await page.addStyleTag({content:"[class*=_notice_],main [role=note]{display:none!important}"}); await open?.(page); if (!["filters","look"].includes(name)) await page.evaluate(() => scrollTo(0,0)); await frames(page);
     // The two longest forms need a taller phone than 320 x 568.
     const main = view[0] === 320 && ["register","watches"].includes(name) ? undefined : act[name], {faults,read,buttons,pressed} = await page.evaluate(phone,{name,main,view});
     assert.ok(read >= 12 && buttons >= 2 && pressed >= 8,at+" was read: "+[read,buttons,pressed]);
@@ -325,6 +335,9 @@ try {
     await ctx.close(); return faults.map(row => at+" "+row);
   });
   assert.equal(screens.length,34); assert.deepEqual(screens.flat(),[],"phone screens "+screens.flat().slice(0,5).join(", "));
+  // The English words of the longest menu have other lengths.
+  const english = await site.context("premium",{...finger,viewport:{width:320,height:568}}), plan = await english.newPage(); await plan.goto(address("/en/notifications")); await settled(plan);
+  assert.deepEqual((await plan.evaluate(phone,{name:"notifications",view:[320,568]})).faults.filter(row => row.startsWith("menu")),[],"the English menu"); assert.equal(await plan.locator("[class*=_side_] a").count(),5); await english.close();
   // A list that does not fit ends in the middle of a row, so it never looks complete. One that fits leaves no spare room. The keyboard brings every hidden row into sight.
   const brands = Array.from({length:24},(_,i) => (i%3 ? "Brand " : "A longer brand ")+(i+1)), widths = [320,390,768,1440], languages = ["tr","en"];
   const lists = await parallel(languages.flatMap(lang => widths.map(width => [lang,width])),4,async ([lang,width]) => {
@@ -339,11 +352,67 @@ try {
     await ctx.close(); return [lang,width,...ends,...hidden].join(" ");
   });
   assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" cut whole whole whole")),"lists of the filters");
+  // The button of a video review opens a player, so it is a whole button and not a small one inside a line. It and the facts above it stand apart.
+  const clip = {variantId:"one",revision:"r1",market:"TR",videoId:"abcdefghijk",channel:"Review desk",lang:"tr",publishedAt:"2026-12-01T12:00:00Z",checkedAt:"2026-12-20T11:00:00Z",expiresAt:"2026-12-22T12:00:00Z",method:"listening",disclosure:"sample"};
+  const film = await site.context("free",{...finger,viewport:{width:320,height:568}},(request,url) => { if (url.pathname !== "/api/v1/products/one") return; const reply = productReply(url,{id:"one",brand:"Studio",model:"Reference 01",form:"over-ear"}); reply.json.data.reviewVideo = clip; return reply; }), review = await film.newPage();
+  await review.goto(address("/tr/products/one")); await settled(review);
+  const shape = place => place.evaluate(el => { const css = getComputedStyle(el), words = document.createRange(); words.selectNodeContents(el); return [css.borderRadius,Math.round(words.getBoundingClientRect().left-el.getBoundingClientRect().left) >= 12]; });
+  assert.deepEqual(await shape(review.getByRole("button",{name:"Videoyu aç"})),[await review.evaluate(() => getComputedStyle(document.querySelector("[class*=_site_]")).getPropertyValue("--corner").trim()),true],"the video button");
+  const facts = await review.getByRole("region",{name:"Video incelemesi"}).evaluate(el => [...el.children].slice(1).map((part,i) => Math.round(part.getBoundingClientRect().top-el.children[i].getBoundingClientRect().bottom))); assert.ok(facts.length === 5 && facts.every(gap => gap >= 8),"the parts of a video review "+facts); await film.close();
+  // Small parts of eight screens. Each one hid a choice, a word or an edge, or stood too close to its neighbour.
+  const parts = await parallel(["light","dark"].flatMap(theme => [320,360,390,1440].map(width => [theme,width])),4,async ([theme,width]) => {
+    const hand = width < 600, ctx = await site.context("premium",{theme,...finger,isMobile:hand,viewport:{width,height:844}},(request,url) => request.method() === "GET" ? rich(url) : url.pathname === "/api/v1/authenticator/setup" ? setup : url.pathname.startsWith("/api/v1/collection") ? {status:503,headers,json:{}} : undefined), page = await ctx.newPage(), faults = [];
+    const open = async path => { await page.goto(address(path)); await settled(page); }, button = name => page.getByRole("button",{name,exact:true}), say = (part,ok,seen) => ok || faults.push(part+" "+JSON.stringify(seen));
+    const gap = async (a,b) => { const [left,right] = await Promise.all([a,b].map(place => place.boundingBox())); return Math.abs(left.y-right.y) < left.height ? right.x-left.x-left.width : right.y-left.y-left.height; };
+    await open("/tr/catalog");
+    const edge = await page.locator("[class*=_banner_]").evaluate(el => Math.round(el.getBoundingClientRect().bottom)), line = (await pixels(page,{x:0,y:edge-3,width:Math.round(width*.28),height:6})).flat(2);
+    if (theme === "dark") say("the edge of the banner",Math.max(...line) < 70,Math.max(...line));
+    const tabs = await page.locator("[class*=_bar_] [class*=_group_]").evaluateAll(list => list.flatMap(row => [...row.children].map(el => { const {left,right} = el.getBoundingClientRect(); return [el.innerText,left >= 0 && right <= innerWidth && row.scrollWidth <= row.clientWidth]; })));
+    say("a tab out of sight",tabs.length === 4 && tabs.every(row => row[1]),tabs);
+    await button("Filtreler").click(); const stock = page.getByLabel("Yalnız stoktakiler",{exact:true}); await stock.waitFor(); await frames(page);
+    say("the stock choice out of sight",await stock.evaluate(el => { const {left,top,height} = el.getBoundingClientRect(); return top >= 0 && document.elementFromPoint(left+8,top+height/2) === el; }),"covered");
+    await page.keyboard.press("Escape"); for (const index of [0,1]) await page.locator("article input[type=checkbox]").nth(index).check(); if (hand) await page.locator("[class*=_count_]").click();
+    const lead = button("Referans yap Studio Monitor 02"); await lead.waitFor(); say("the words of the reference",await lead.innerText() === "Referans yap",await lead.innerText());
+    await open("/tr/collection"); const add = page.getByRole("link",{name:"Katalogdan ekle",exact:true}); await add.waitFor();
+    const way = await add.evaluate(el => { const css = getComputedStyle(el); return [getComputedStyle(el,"::before").content.includes("+"),parseFloat(css.borderBottomWidth) > 0,Math.round(el.offsetWidth-el.nextElementSibling.offsetWidth),el.offsetHeight >= 44]; });
+    say("the way to the catalog",String(way) === "true,true,0,true",way);
+    await open("/tr/security"); await button("Doğrulayıcı kur").click(); await page.locator("[data-enrollment]").waitFor(); const near = await gap(page.locator("[data-enrollment]"),button("Anahtarı kopyala")); say("the key and its button",near >= 8,near);
+    await button("Hesabı sil").click(); await button("Kalıcı olarak sil").waitFor(); const last = await gap(button("Kalıcı olarak sil"),button("Vazgeç")); say("the final button and its way out",last >= 15.5,last);
+    await open("/tr/assistant"); const shut = await page.locator("[class*=_suggestions_] button").evaluateAll(list => list.map(el => { const css = getComputedStyle(el); return [css.color,css.backgroundColor,Number(css.opacity)]; }));
+    say("a shut choice",shut.length > 1 && shut.every(([ink,paper,opacity]) => opacity === 1 && contrast(ink,paper) >= 4.5),shut);
+    await open("/tr/products/one"); await page.locator("[class*=_controls_] button[class*=_save_]").click(); const alert = page.getByRole("alert").filter({hasText:"Koleksiyon"}); await alert.waitFor();
+    const words = [await gap(page.locator("[class*=_controls_]").first(),alert),await alert.evaluate(el => { const css = getComputedStyle(el); return parseFloat(css.borderInlineStartWidth) >= 3 && parseFloat(css.paddingInlineStart) >= 12; })]; say("a refused bookmark",words[0] >= 8 && words[1],words);
+    await ctx.close(); return faults.map(fault => theme+" "+width+" "+fault);
+  });
+  assert.deepEqual(parts.flat(),[],"small parts");
+  // Edge draws its own eye in a password field once something is typed. The field has one eye, so nothing is painted between the words and it.
+  const eyes = await site.context("guest",{theme:"light",viewport:{width:1440,height:900},reducedMotion:"reduce"}), door = await eyes.newPage(); await door.goto(address("/tr/login")); await settled(door);
+  const secret = door.locator("input[name=password]"); await secret.click(); await secret.pressSequentially("abc"); await frames(door);
+  const blank = async () => { const field = await secret.boundingBox(), own = await door.getByRole("button",{name:"Göster: Parola",exact:true}).boundingBox(); return spread((await pixels(door,{x:field.x+field.width/2,y:field.y+8,width:own.x-4-field.x-field.width/2,height:field.height-16})).flat()); };
+  assert.ok(await blank() <= 2,"a second eye in the password field "+await blank()); await eyes.close();
+  // A paused watch has two buttons. They stand side by side at the end of the row, and a row with one button keeps its place. On a phone the words have a line of their own.
+  const rows = [true,false].map((paused,i) => ({...answers.watchlist[0],id:id(i+1),paused})), desks = [320,390,640,768,1024,1440];
+  const ends = await parallel(desks,3,async width => {
+    const ctx = await site.context("premium",{...finger,isMobile:width < 600,viewport:{width,height:900}},(request,url) => request.method() === "GET" && url.pathname === "/api/v1/watchlist" ? {headers,json:rows} : undefined), page = await ctx.newPage();
+    await page.goto(address("/tr/watches")); await settled(page); await page.getByRole("button",{name:"Devam ettir"}).waitFor();
+    const seen = await page.locator("main li:has(button)").evaluateAll(list => list.map(row => { const {right:end,width} = row.getBoundingClientRect(), all = [...row.querySelectorAll("button")].map(el => el.getBoundingClientRect()); return [all.length,Math.round(end-all.at(-1).right),...all.slice(1).flatMap((el,i) => [Math.round(el.left-all[i].right),Math.round(el.top-all[i].top)]),all.length > 1 ? row.querySelector("span").offsetWidth >= width-1 ? "under the words" : "beside the words" : ""].join(" ").trim(); }));
+    await ctx.close(); return width+": "+seen.join(", ");
+  });
+  assert.deepEqual(ends,desks.map(width => width+": 2 0 12 0 "+(width < 600 ? "under" : "beside")+" the words, 1 0"),"the buttons of a paused watch");
+  // While the collection is read, the rim of the bookmark is an arc that turns. With reduced motion the arc stands still. The answer brings the ordinary rim back.
+  for (const [reducedMotion,turns] of [["no-preference",true],["reduce",false]]) {
+    let answer; const wait = new Promise(done => { answer = done; }), ctx = await site.context("free",{viewport:{width:1440,height:900},reducedMotion},async (request,url) => { if (url.pathname === "/api/v1/collection") await wait; }), page = await ctx.newPage();
+    await page.goto(address("/tr/catalog")); const mark = page.locator("article [class*=_save_]").first(), look = () => mark.evaluate(el => { const css = getComputedStyle(el); return [css.opacity,css.borderWidth,css.backgroundImage]; });
+    await page.locator("article [class*=_save_][aria-busy=true]").first().waitFor(); await frames(page); const early = await look(); await page.waitForTimeout(150); const later = await look();
+    assert.deepEqual([early[0],early[1],early[2] !== later[2]],["1","2px",turns],"the bookmark while the collection is read "+reducedMotion);
+    answer(); await page.locator("article [class*=_save_]:not([aria-busy])").first().waitFor(); await frames(page); const calm = await look(); await page.waitForTimeout(150);
+    assert.deepEqual([calm[1],calm[2] === (await look())[2],calm[2] === later[2]],["1px",true,false],"the bookmark after the answer "+reducedMotion); await ctx.close();
+  }
   // The loading line stands beside the heading of an account page, so an answer that comes late moves nothing above it.
   let answerNow; const late = new Promise(done => { answerNow = done; });
   const slow = await site.context("premium",{...finger,viewport:{width:320,height:568}},async (request,url) => { if (url.pathname.endsWith("/sessions")) await late; }), waiting = await slow.newPage();
   await waiting.goto(address("/tr/security"));
-  const first = waiting.getByRole("heading",{name:"Cihazlar ve oturumlar"}), line = waiting.locator("main").getByText("Yükleniyor",{exact:true}).filter({visible:true});
+  const first = waiting.getByRole("heading",{name:"Oturumlar",exact:true}), line = waiting.locator("main").getByText("Yükleniyor",{exact:true}).filter({visible:true});
   await first.waitFor(); await line.waitFor(); const early = await first.boundingBox();
   answerNow(); await waiting.getByText("Bu oturum").waitFor(); await line.waitFor({state:"detached"});
   assert.equal((await first.boundingBox()).y,early.y,"the loading line moves nothing"); await slow.close();

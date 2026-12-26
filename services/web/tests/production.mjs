@@ -288,7 +288,7 @@ try {
   stage = "private data";
   await text("Signed in");
   await text("Free");
-  await text("Sales closed");
+  await text("New membership sales are closed.");
   assert.equal(await page.evaluate(() => document.cookie.includes("__Host-session")), false);
   const denied = await page.evaluate(async () => {
     const res = await fetch("/api/v1/collection/he1000se", { method: "PUT" });
@@ -299,7 +299,7 @@ try {
   await page.goto(origin + "/en/catalog?market=DE&shipTo=FR&currency=EUR&q=he1000se");
   const bookmark = page.locator("article").filter({ has: page.locator("a[href*='/products/he1000se']") });
   await bookmark.getByRole("button", { name: /Save to collection/ }).click();
-  await bookmark.getByRole("button", { name: /Remove bookmark/ }).waitFor();
+  await bookmark.getByRole("button", { name: /Remove from collection/ }).waitFor();
   await openArea("collection");
   await page.locator("li").filter({ hasText: "he1000se" }).waitFor();
   passed("real cookie, no-store, CSRF rejection and authorized save");
@@ -548,7 +548,7 @@ try {
   assert.equal(await saveCard.getAttribute("aria-pressed"),"false");
   assert.equal(await saveTab.getByRole("alert").count(),0);
   await saveCard.click();
-  const removeCard = card.getByRole("button",{name:/Remove bookmark/});
+  const removeCard = card.getByRole("button",{name:/Remove from collection/});
   await removeCard.waitFor();
   assert.equal(await removeCard.getAttribute("aria-pressed"),"true");
   await removeCard.click();
@@ -1229,7 +1229,7 @@ try {
   assert.deepEqual(reservations,[]);
   passed("no paid operation available from the history page or saved report");
   stage = "privacy deletion";
-  await button("Request history").click();
+  await button("Past requests").click();
   const requestRow = page.locator("li").filter({hasText:"Research ·"}).filter({has:button("Delete request")});
   // The rows arrive after the press. One click target also proves there is one such row.
   await requestRow.getByRole("button").click();
@@ -1349,7 +1349,8 @@ try {
     if(req.method()==="POST" && /^\/api\/v1\/(research|assistant)/.test(new URL(req.url()).pathname)) googlePaid++;
   });
   await page.goto(origin+resumePath);
-  await page.getByRole("link",{name:"Sign in",exact:true}).click();
+  // The page invites with a plain link. The item of the top bar carries a label and leads to the account without the selection.
+  await page.locator("a[href*='/login']:not([aria-label])").click();
   const returnStage = async step => {
     const [stored,area,selection] = await page.evaluate(() => {
       const stored = sessionStorage.getItem("catalog.google.selection");
@@ -1829,7 +1830,8 @@ try {
     const chart=proofPage.getByRole("img",{name:"isolation · probe"});
     await proofPage.clock.fastForward(15_100);
     await chart.waitFor();
-    await productFits(proofPage,chart.locator(".."),"polyline,h3,p");
+    // The labels at the ends of the two axes are measured with the line they belong to.
+    await productFits(proofPage,chart.locator(".."),"polyline,h3,p,div[aria-hidden],span");
     await productScreen(proofPage,"en-measurements");
     passed("populated measurement chart and evidence at four widths");
     sample.value.revision = "other-hardware";
@@ -1862,6 +1864,12 @@ try {
   // way made the page drop its product. The page finishes reading here, and it reads again if it shows nothing.
   await productReads();
   if (!await single.waitFor({ timeout: 1000 }).then(() => true, () => false)) await nextRead(page, productRead, productReads);
+  // The credit stands under the photo only once the photo has loaded. Its links are counted after that,
+  // and a page without them says what it shows in place of the photo.
+  const credit = single.locator("figcaption a");
+  await credit.first().waitFor({ timeout: 5000 }).catch(() => {});
+  assert.equal(await credit.count(), 2, "before the withdrawal the photo is " +
+    await single.evaluate(article => article.querySelector("[data-artwork]")?.getAttribute("data-artwork") ?? "absent"));
   await single.evaluate(article=>{
     const credits=Array.from(article.querySelectorAll("figcaption a"),a=>a.href);
     const observer=new MutationObserver(()=>{

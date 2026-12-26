@@ -7,8 +7,8 @@ const quiet = {"Cache-Control":"private, no-store"};
 const checks = [];
 const check = (name,run) => checks.push({name,run});
 const words = {
-  tr:{ask:"Doğrulamayı tamamlayıp yeniden dene.",expired:"Doğrulamanın süresi doldu. Yeniden doğrula.",failed:"Doğrulama açılamadı.",again:"Tekrar dene"},
-  en:{ask:"Complete verification and submit again.",expired:"Verification expired. Verify again.",failed:"Verification unavailable.",again:"Try again"}
+  tr:{ask:"Doğrulamayı tamamlayıp yeniden dene.",expired:"Doğrulamanın süresi doldu. Yeniden doğrula.",failed:"Doğrulama açılamadı.",again:"Yeniden dene"},
+  en:{ask:"Complete verification and submit again.",expired:"Verification expired. Verify again.",failed:"Verification unavailable.",again:"Retry"}
 };
 // The stand-in keeps every widget it draws, so a check can let one expire or fail.
 const widget = "window.widgets=[];window.turnstile={render(node,options){widgets.push({options,removed:false});" +
@@ -109,7 +109,7 @@ const visit = async (path,answer) => {
 const fill = async (page,mode) => { for (const [name,value] of Object.entries(forms[mode])) await page.locator("input[name="+name+"]").fill(value); };
 const told = {
   tr:{mail:"E-posta doğrulandı. Giriş yap.",step:"Doğrulama adımının süresi doldu. Yeniden giriş yap.",code:"Kayıt süresi doldu. Formu yeniden gönder.",expired:"Kodun süresi doldu. Yeni kod gönder.",
-one:"1 saniye sonra dene.",soon:"89 saniye sonra dene.",next:"2 dakika sonra dene.",later:"11 dakika sonra dene.",wait:"Biraz bekleyip tekrar dene."},
+one:"1 saniye sonra dene.",soon:"89 saniye sonra dene.",next:"2 dakika sonra dene.",later:"11 dakika sonra dene.",wait:"Biraz bekleyip yeniden dene."},
   en:{mail:"Email confirmed. Sign in.",step:"The verification step expired. Sign in again.",code:"Registration expired. Submit the form again.",expired:"The code expired. Send a new code.",
 one:"Retry in 1 second.",soon:"Retry in 89 seconds.",next:"Retry in 2 minutes.",later:"Retry in 11 minutes.",wait:"Wait before trying again."}
 };
@@ -249,18 +249,23 @@ const said = {
   tr:{forgot:"Parolamı unuttum",address:"Parolanı sıfırla",fresh:"Yeni parola belirle",mailed:"E-posta kayıtlıysa kod gönderildi.",
     changed:"Parolan değişti. Giriş yap.",again:"Yeni kod gönder",resent:"Yeni kod gönderildi.",google:"Google ile kaydolduysan Google ile giriş yap.",
     wrong:"Kod yanlış ya da süresi dolmuş. Yeni kod iste.",refused:"Bu parola olmaz. Adından ve e-postandan farklı, daha zor bir parola seç.",
-    failed:"İşlem tamamlanamadı. Tekrar dene.",length:"Kod sekiz karakter olmalı.",short:"15-256 karakter ve en az iki farklı karakter kullan.",
+    failed:"İşlem tamamlanamadı. Yeniden dene.",length:"Kod sekiz karakter olmalı.",short:"15-256 karakter ve en az iki farklı karakter kullan.",
     differ:"Parolalar eşleşmiyor.",spent:"Deneme hakkın doldu. Yeni kod iste.",change:"Adresi değiştir",back:"Girişe dön",verify:"E-postanı doğrula",enter:"Giriş yap",old:"Formu yeniden gönder.",
-    mail:"Geçerli bir e-posta adresi gir.",ten:"10 dakika sonra dene.",soon:"45 saniye sonra dene."},
+    mail:"Geçerli bir e-posta adresi gir.",ten:"10 dakika sonra dene.",soon:"45 saniye sonra dene.",
+    show:"Göster: ",secret:"Parola",copy:"Parolayı doğrula",next:"Yeni parola",nextCopy:"Yeni parolayı doğrula",
+    denied:"Giriş bilgilerini kontrol et.",fill:"Bu alanı doldur.",typed:"Yazdığın adres"},
   en:{forgot:"Forgot password",address:"Reset your password",fresh:"Set a new password",mailed:"If the email is registered, a code was sent.",
     changed:"Password changed. Sign in.",again:"Send a new code",resent:"A new code was sent.",google:"If you signed up with Google, sign in with Google.",
     wrong:"The code is wrong or expired. Ask for a new code.",refused:"Not this password. Choose a harder one, unlike your name and email.",
     failed:"Request failed. Try again.",length:"The code has eight characters.",short:"Use 15-256 characters with at least two different characters.",
     differ:"Passwords do not match.",spent:"No tries left. Ask for a new code.",change:"Change address",back:"Back to sign in",verify:"Verify your email",enter:"Sign in",old:"Submit the form again.",
-    mail:"Enter a valid email address.",ten:"Retry in 10 minutes.",soon:"Retry in 45 seconds."}
+    mail:"Enter a valid email address.",ten:"Retry in 10 minutes.",soon:"Retry in 45 seconds.",
+    show:"Show: ",secret:"Password",copy:"Confirm password",next:"New password",nextCopy:"Confirm new password",
+    denied:"Check your sign-in details.",fill:"Fill in this field.",typed:"Address you entered"}
 };
 const heading = (page,name) => page.getByRole("heading",{name,exact:true,level:1}).waitFor();
-const focused = page => page.evaluate(() => document.activeElement?.getAttribute("name") ?? document.activeElement?.getAttribute("role") ?? document.activeElement?.textContent);
+const focused = page => page.evaluate(() => { const node = document.activeElement;
+  return node?.getAttribute("name") ?? node?.getAttribute("role") ?? node?.getAttribute("aria-label") ?? node?.textContent; });
 const toReset = async (page,w,email = secret.email) => {
   await page.getByRole("link",{name:w.forgot,exact:true}).click();
   await heading(page,w.address);
@@ -288,13 +293,97 @@ const listen = page => page.evaluate(() => {
 
 for (const lang of ["tr","en"]) {
   const w = said[lang], other = lang === "tr" ? "en" : "tr";
+  check("a password is shown and hidden again without losing the field, "+lang,async () => {
+    const {ctx,page,sent} = await flow(lang,"login",{"/auth/login":401});
+    const field = page.locator("input[name=password]"), eye = page.getByRole("button",{name:w.show+w.secret,exact:true});
+    const state = () => field.evaluate(node => ({type:node.type,name:node.name,hint:node.autocomplete,value:node.value,
+      caret:[node.selectionStart,node.selectionEnd],focus:document.activeElement === node}));
+    const pressed = () => eye.getAttribute("aria-pressed");
+    // One button, not pressed, and the field still answers to its own name alone.
+    assert.deepEqual([await eye.count(),await pressed()],[1,"false"]);
+    assert.equal(await page.getByLabel(w.secret,{exact:true}).getAttribute("name"),"password");
+    // An empty password is refused on the page. From here on every send would leave it, so a button that sent the form is counted.
+    await page.locator("input[name=identifier]").fill("listener");
+    await page.locator("button[type=submit]").click();
+    assert.deepEqual([await field.evaluate(node => node.validity.valueMissing && node.validationMessage),await focused(page),sent.length],[w.fill,"password",0]);
+    await field.fill("synthetic phrase");
+    await field.evaluate(node => node.setSelectionRange(4,9));
+    const before = await state();
+    assert.deepEqual(before,{type:"password",name:"password",hint:"current-password",value:"synthetic phrase",caret:[4,9],focus:true});
+    // A pointer: the text shows, and its caret and the focus stay in the field.
+    await eye.click();
+    assert.deepEqual([await state(),await pressed()],[{...before,type:"text"},"true"]);
+    // A shown password stays out of the browser's spelling service and of a phone keyboard's corrections.
+    assert.deepEqual(await field.evaluate(node => [node.spellcheck,node.getAttribute("autocapitalize"),node.getAttribute("autocorrect")]),[false,"none","off"]);
+    await eye.click();
+    assert.deepEqual([await state(),await pressed()],[before,"false"]);
+    // The keyboard: the button follows the field. Space and Enter press it, the focus stays on it and no form goes.
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(page),w.show+w.secret);
+    await page.keyboard.press("Space");
+    assert.deepEqual(await state(),{...before,type:"text",focus:false});
+    await page.keyboard.press("Enter");
+    assert.equal((await state()).type,"password");
+    await page.keyboard.press("Enter");
+    assert.deepEqual([(await state()).type,await focused(page),sent.length],["text",w.show+w.secret,0]);
+    // A send hides the text again and keeps it and its caret.
+    await page.locator("button[type=submit]").click();
+    await page.getByText(w.denied,{exact:true}).waitFor();
+    assert.deepEqual([await state(),await pressed(),sent.length],[{...before,focus:false},"false",1]);
+    // So does the next send, by Enter in the field.
+    await eye.click();
+    assert.equal((await state()).type,"text");
+    await Promise.all([page.waitForResponse(reply => new URL(reply.url()).pathname === "/auth/login"),field.press("Enter")]);
+    assert.deepEqual([(await state()).type,await pressed(),sent.length],["password","false",2]);
+    await ctx.close();
+  });
+  check("each password field of a registration and of a reset has its own button, "+lang,async () => {
+    const {ctx,page,sent} = await flow(lang,"register",{"/auth/register":202,"/auth/password/forgot":202});
+    const eyes = page.locator("form button[aria-pressed]");
+    const names = () => eyes.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
+    const fields = () => page.locator("input[name=password],input[name=confirmation]").evaluateAll(nodes =>
+      nodes.map(node => [node.name,node.type,node.autocomplete,node.value].join(" ")));
+    const pressed = () => eyes.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")).join(" "));
+    // Each button carries the name of its own field.
+    assert.deepEqual(await names(),[w.show+w.secret,w.show+w.copy]);
+    await fill(page,"register");
+    const typed = forms.register.password;
+    await eyes.nth(1).click();
+    assert.deepEqual([await fields(),await pressed()],[["password password new-password "+typed,"confirmation text new-password "+typed],"false true"]);
+    await eyes.nth(0).click();
+    assert.deepEqual([await fields(),await pressed()],[["password text new-password "+typed,"confirmation text new-password "+typed],"true true"]);
+    // A form that the page itself refuses was sent too: both fields hide, and nothing leaves.
+    await page.locator("input[name=confirmation]").fill("another synthetic 2");
+    await page.locator("button[type=submit]").click();
+    await page.getByText(w.differ,{exact:true}).waitFor();
+    assert.deepEqual([await fields(),await pressed(),sent.length],
+      [["password password new-password "+typed,"confirmation password new-password another synthetic 2"],"false false",0]);
+    // A step that opens in place starts with an empty field that hides its text.
+    await page.getByRole("link",{name:w.back,exact:true}).click();
+    await heading(page,w.enter);
+    assert.deepEqual(await names(),[w.show+w.secret]);
+    await page.locator("input[name=password]").fill(typed);
+    await eyes.click();
+    assert.deepEqual([await fields(),await pressed()],[["password text current-password "+typed],"true"]);
+    await page.getByRole("link",{name:w.forgot,exact:true}).click();
+    await heading(page,w.address);
+    assert.equal(await eyes.count(),0);
+    await page.getByRole("link",{name:w.back,exact:true}).click();
+    await heading(page,w.enter);
+    assert.deepEqual([await fields(),await pressed()],[["password password current-password "],"false"]);
+    // The new password and its copy have the same two buttons.
+    await toReset(page,w);
+    assert.deepEqual([await names(),await fields(),await pressed()],
+      [[w.show+w.next,w.show+w.nextCopy],["password password new-password ","confirmation password new-password "],"false false"]);
+    await ctx.close();
+  });
   check("a forgotten password is reset by keyboard and nobody is signed in, "+lang,async () => {
     const {ctx,page,sent} = await flow(lang,"login",{"/auth/password/forgot":202,"/auth/password/reset":204});
-    // The thirty days and then the link follow the password field, in the order of the eye.
+    // The button of the field, the thirty days and then the link follow the password field, in the order of the eye.
     await page.locator("input[name=password]").focus();
     const order = [];
-    for (let step = 0; step < 2; step++) { await page.keyboard.press("Tab"); order.push(await focused(page)); }
-    assert.deepEqual(order,["remember",w.forgot]);
+    for (let step = 0; step < 3; step++) { await page.keyboard.press("Tab"); order.push(await focused(page)); }
+    assert.deepEqual(order,[w.show+w.secret,"remember",w.forgot]);
     const [days,link] = await Promise.all([page.locator("label:has(input[name=remember])"),page.getByRole("link",{name:w.forgot,exact:true})].map(part => part.boundingBox()));
     assert.ok(days.x+days.width <= link.x && Math.abs(days.y+days.height/2-link.y-link.height/2) <= 1,JSON.stringify([days,link]));
     await page.keyboard.press("Enter");
@@ -305,6 +394,8 @@ for (const lang of ["tr","en"]) {
     await page.keyboard.press("Enter");
     await heading(page,w.fresh);
     await page.getByText(w.mailed,{exact:true}).waitFor();
+    // The step shows the address that was typed, under the line that is the same for every address.
+    assert.equal(await page.getByText(w.typed+" · "+secret.email,{exact:true}).count(),1);
     await page.getByText(w.google,{exact:true}).waitFor();
     assert.equal(await focused(page),"code");
     assert.deepEqual(JSON.parse(sent[0].body),{email:secret.email,language:lang});
@@ -317,6 +408,9 @@ for (const lang of ["tr","en"]) {
     await page.keyboard.type(secret.code);
     await page.keyboard.press("Tab");
     await page.keyboard.type(secret.password);
+    // The button of the new password stands between it and its copy.
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(page),w.show+w.next);
     await page.keyboard.press("Tab");
     await page.keyboard.type(secret.password);
     assert.equal(await page.locator("input[name=code]").inputValue(),secret.code);
@@ -385,6 +479,8 @@ for (const lang of ["tr","en"]) {
     await heading(page,w.verify);
     assert.equal(JSON.parse(sent[0].body).language,lang);
     assert.deepEqual(await traces(page,[forms.register.email,forms.register.password]),[]);
+    // The code step shows the typed address. It lives in the page only, so the traces above stay empty.
+    assert.equal(await page.getByText(w.typed+" · "+forms.register.email,{exact:true}).count(),1);
     const opens = await now(page)+60_000;
     // Its name is the same shut and open, so a screen reader hears no count.
     const again = page.getByRole("button",{name:w.again,exact:true}), resent = () => sent.filter(item => item.path === "/auth/register/resend");
@@ -432,6 +528,8 @@ for (const lang of ["tr","en"]) {
     await page.clock.fastForward(10_000);
     await page.reload(); await settled(page);
     await heading(page,w.verify);
+    // A reloaded page no longer knows the address and shows no line for it.
+    assert.equal(await page.getByText(w.typed,{exact:false}).count(),0);
     assert.ok(await again.isDisabled());
     near(await left(again),await until(page,shut));
     await page.clock.fastForward(36_000);
@@ -559,6 +657,13 @@ for (const lang of ["tr","en"]) {
     await page.getByRole("link",{name:w.change,exact:true}).click();
     await heading(page,w.address);
     assert.deepEqual([await focused(page),await page.locator("input[name=email]").inputValue()],["email",secret.email]);
+    // Another address replaces the first one, in the request and on the code step.
+    const second = "another.reader@example.invalid";
+    await page.locator("input[name=email]").fill(second);
+    await page.locator("button[type=submit]:enabled").click();
+    await heading(page,w.fresh);
+    assert.equal(JSON.parse(sent.at(-1).body).email,second);
+    assert.deepEqual([await page.getByText(w.typed+" · "+second,{exact:true}).count(),await page.getByText(secret.email).count()],[1,0]);
     await ctx.close();
   });
   check("a new code that answers while the reader leaves writes no step back, "+lang,async () => {
@@ -590,10 +695,10 @@ for (const lang of ["tr","en"]) {
     await ctx.close();
   });
   check("the screen after the address step is the same for every address, "+lang,async () => {
-    // What the card shows, without the seconds that run on the button.
+    // What the card shows, without the seconds that run on the button and without the address that the reader typed.
     const card = page => page.locator("main h1").evaluate(node => {
       const copy = node.parentElement.cloneNode(true);
-      for (const time of copy.querySelectorAll("button span[aria-hidden]")) time.textContent = "";
+      for (const part of copy.querySelectorAll("button span[aria-hidden],[translate=no]")) part.textContent = "";
       return copy.outerHTML;
     });
     const shown = [];
@@ -606,7 +711,7 @@ for (const lang of ["tr","en"]) {
       shown.push(await card(page));
       await ctx.close();
     }
-    assert.ok(shown[0].includes(w.mailed));
+    assert.ok(shown[0].includes(w.mailed) && shown[0].includes(w.typed));
     assert.equal(shown[1],shown[0]);
     assert.equal(shown[2],shown[0]);
     // The comparison sees a card that says something else.
@@ -643,6 +748,19 @@ const stand = () => {
     caption:box(figure.querySelector("figcaption")),name:words(figure.querySelector("figcaption strong"))};
 };
 const middle = box => (box.left+box.right)/2;
+check("a tap shows a password and leaves the keyboard on its field",async () => {
+  const w = said.tr, ctx = await site.context("guest",{viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  const page = await ctx.newPage();
+  await page.goto(address("/tr/login"));
+  await settled(page);
+  const field = page.locator("input[name=password]"), eye = page.getByRole("button",{name:w.show+w.secret,exact:true});
+  await field.tap();
+  await page.keyboard.type("synthetic phrase");
+  await eye.tap();
+  assert.deepEqual([...await field.evaluate(node => [node.type,node.value,document.activeElement === node]),await eye.getAttribute("aria-pressed")],
+    ["text","synthetic phrase",true,"true"]);
+  await ctx.close();
+});
 const standing = async (lang,mode,width,height,run) => {
   const ctx = await site.context("guest",{viewport:{width,height},hasTouch:true});
   try {

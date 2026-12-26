@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { features as collection } from "./illustrations";
+import { drawingNote, features as collection } from "./illustrations";
 import { Pending } from "./Pending";
 import { waveColors } from "./Signal";
 import f from "./starlight.module.css";
@@ -254,7 +254,7 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
           <span lang="en">{current.brand}</span>
           <strong>{current.model}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 13L13 3M4 3H13V12"/></svg></strong>
         </a>
-        <small>{state === "ready" ? (tr ? "Temsili görsel · Yapay zekâ" : "AI illustration")
+        <small>{state === "ready" ? drawingNote(tr)
           : tr ? "Üretici sayfası" : "Manufacturer page"}</small>
       </div>
       <div className={f.transport}>

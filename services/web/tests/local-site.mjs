@@ -24,7 +24,7 @@ export const productReply = (url,variant) => ({headers,json:{...catalogReply(url
 
 function catalogReply(url) {
   const route = url.pathname.split("/").slice(3);
-  const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency"].includes(key)));
+  const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency","sourceCurrency"].includes(key)));
   const data = route[0] === "filters" ? {brands:["Studio"],forms:["over-ear"]} :
     route.length === 3 ? [] : route[0] === "comparisons" ? products.slice(0,2) :
     route.length === 2 ? products.find(item => item.variant.id === route[1]) : products;

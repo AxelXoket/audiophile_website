@@ -286,12 +286,13 @@ function detailState(tr) {
     const {width,height,top,bottom,left,right}=el.getBoundingClientRect();
     return {width,height,top,bottom,left,right};
   };
-  const link=name=>[...document.links].find(a=>a.textContent.trim()===name);
+  // A link answers to its accessible name: its label where it has one, its words otherwise.
+  const link=name=>[...document.links].find(a=>(a.getAttribute("aria-label")??a.textContent.trim())===name);
   const measurement=[...document.querySelectorAll("h2")].find(h=>h.textContent===(tr?"Ölçümler":"Measurements"));
   const comments=document.querySelector('section[aria-label="'+(tr?"Ürün yorumları":"Product comments")+'"]');
   const artwork=document.querySelector("article [data-artwork]");
   const article=artwork.closest("article");
-  const watch=link(tr?"Fiyatı takip et":"Watch price");
+  const watch=link(tr?"Fiyatı takip et · Premium":"Watch price · Premium");
   const preview=link(tr?"Derin araştırma önizlemesi":"Deep research preview");
   const assistant=link(tr?"Asistan önizlemesi":"Assistant preview");
   const offers=article.querySelector('a[href="#offers"]');
@@ -310,8 +311,6 @@ function detailState(tr) {
 function previewState(tr) {
   const chat=document.querySelector("[data-preview]");
   const text=chat.querySelector("textarea");
-  const badge=[...chat.querySelectorAll("span,strong,small")].find(el=>
-    el.textContent.trim()===(tr?"Önizleme":"Preview") && el.offsetHeight && el.offsetWidth);
   const field=chat.querySelector("fieldset");
   const luminance=color=>{
     const [r,g,b]=color.match(/[\d.]+/g).slice(0,3).map(value=>Number(value)/255)
@@ -328,15 +327,10 @@ function previewState(tr) {
     const color=getComputedStyle(node).borderTopColor;
     return [ratio(color,node),ratio(color,node.parentElement)];
   }));
-  const textContrast=Math.min(...lines.slice(1).map(node=>ratio(getComputedStyle(node).color,node)),
-    ratio(getComputedStyle(text,"::placeholder").color,text),
-    ...(badge?[ratio(getComputedStyle(badge).color,badge)]:[]));
+  const textContrast=Math.min(...lines.slice(1).map(node=>ratio(getComputedStyle(node).color,node)));
   return {borderContrast,textContrast,area:chat.dataset.preview,inert:chat.inert,disabled:chat.getAttribute("aria-disabled"),
-    badge:!!badge && getComputedStyle(badge).visibility==="visible" &&
-      !!badge.querySelector("svg")?.getBoundingClientRect().width,
     status:[...document.querySelectorAll("[role=status]")].filter(e=>!chat.contains(e) &&
       e.textContent.includes(tr?"henüz kullanılamıyor":"not available yet")).length,
-    placeholder:text.placeholder===(tr?"Yazma kapalı":"Messaging unavailable"),
     divider:getComputedStyle(chat.querySelector("fieldset")).borderTopStyle,
     entry:text.disabled,controls:chat.querySelectorAll(":disabled").length};
 }
@@ -359,8 +353,7 @@ function issuesForDetail(state) {
 function issuesForPreview(state) {
   const problems=[];
   if(state.status!==1) problems.push("availability notice");
-  if(!state.badge) problems.push("preview label");
-  if(!state.placeholder || state.divider!=="dashed") problems.push("inactive field");
+  if(state.divider!=="dashed") problems.push("inactive field");
   if(!Number.isFinite(state.borderContrast) || state.borderContrast<3) problems.push("inactive boundary");
   if(!Number.isFinite(state.textContrast) || state.textContrast<4.5) problems.push("inactive copy");
   if(!state.inert || state.disabled!=="true" || !state.entry || state.controls<5) problems.push("interactive preview");
@@ -370,7 +363,7 @@ function issuesForPreview(state) {
 async function productAlternatives(stem,product,shot) {
   const css=product?
     'article:has(>h1){grid-template-columns:minmax(0,1fr)!important}article>div:has([data-artwork=empty]){grid-column:1!important;grid-row:2!important;width:100%!important}article>div:has([data-artwork=empty])>div{display:flex;align-items:center;width:100%}article [data-artwork=empty]{max-width:56px!important;border-radius:4px!important}article [data-artwork=empty]+span{padding:10px!important;text-align:left!important}article a[href*="/watches"]{background:var(--ground)!important;color:var(--signal)!important;border:1px solid currentColor}':
-    '[data-preview]>div:first-child{background:var(--soft)}[data-preview]>div:first-child small{background:var(--ground)!important;border:1px solid currentColor}[data-preview] fieldset{border-style:solid!important;background:var(--ground)!important}[data-preview] button:disabled{border-style:solid!important}';
+    '[data-preview]>div:first-child{background:var(--soft)}[data-preview] fieldset{border-style:solid!important;background:var(--ground)!important}[data-preview] button:disabled{border-style:solid!important}';
   await compareAlternative(stem,shot,css);
 }
 
@@ -401,16 +394,13 @@ async function previewPixels(stem) {
       return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
     }
     const card=document.querySelector("[data-preview]");
-    const nodes=[...card.querySelectorAll("fieldset,button,select,textarea,small")];
+    const nodes=[...card.querySelectorAll("fieldset,button,select")];
     return nodes.map(el=>{
       const {top,left,right,bottom}=el.getBoundingClientRect();
       const name=el.localName;
       const style=getComputedStyle(el);
-      const type=name==="textarea"?"::placeholder":null;
-      const font=getComputedStyle(el,type);
-      const ink=font.color.match(/[\d.]+/g).map(Number);
+      const ink=style.color.match(/[\d.]+/g).map(Number);
       let opacity=Number(ink[3]??1);
-      if(type) opacity*=Number(font.opacity);
       for(let p=el;p;p=p.parentElement) opacity*=Number(getComputedStyle(p).opacity);
       const surface=pixel(left+6,bottom-7);
       const text=name==="fieldset"?null:contrast(surface,ink.slice(0,3).map((v,i)=>v*opacity+surface[i]*(1-opacity)));
@@ -421,7 +411,6 @@ async function previewPixels(stem) {
           painted=Math.max(painted,contrast(surface,pixel(x,y)));
         }
       }
-      if(name==="textarea" || name==="small") return {name,opacity,surface,ink,text,painted};
       const start=Math.ceil(left+9),end=Math.floor(right-9);
       const scores=[];
       for(let x=start;x<=end;x++) {
@@ -460,8 +449,8 @@ async function checkInkAndSizes(product,stem,probes) {
     if(!clean) problems.push({stem,reason:"uncontained empty frame"});
     return;
   }
-  const expectedParts=2+await page.locator('[data-preview] :is(button,textarea,select):disabled').count();
-  assert.ok(expectedParts>=6);
+  const expectedParts=1+await page.locator('[data-preview] :is(button,select):disabled').count();
+  assert.ok(expectedParts>=5);
   const baseline=await previewPixels(stem);
   const problemsFor=result=>{
     const faults=[];
@@ -476,7 +465,7 @@ async function checkInkAndSizes(product,stem,probes) {
   if(!probes || actual.length) return;
   for(const [key,css,expected] of [
     ["clear","fieldset{border-color:transparent!important}","visible boundary"],
-    ["opacity","small{opacity:.35!important}","opaque text"]
+    ["opacity","select{color:rgb(128 128 128 / .2)!important}","opaque text"]
   ]) {
     const style=await page.addStyleTag({content:"[data-preview] "+css});
     try {
@@ -529,7 +518,6 @@ async function inspectProduct() {
         ["offset","article:has(>h1)>div:last-child","margin-left:1px!important","metadata alignment"],
         ["spacing","section[aria-label] > a[href$='/login']","margin-left:auto!important","comment proximity"],
         ["action","article a[href*='/watches']","background:transparent!important","watch hierarchy"]);
-      else input.push(["badge","[data-preview] small:has(svg)","display:none!important","preview label"]);
     }
     for(const [label,selector,css,expected] of input) {
       const node=page.locator(selector);
@@ -2113,10 +2101,10 @@ async function matrix() {
           assert.equal(order[0],path.startsWith("/tr/")?"Üyeliğim":"Membership");
         }
         if (path.endsWith("/compare")) {
-          // The two previews stand side by side down to a 390 pixel phone. At 320 pixels their words are wider than the page and wrap.
+          // The two previews stand side by side at every width. A shared word before them leaves two short names.
           const previews=await Promise.all((path.startsWith("/tr/")?["Derin araştırma önizlemesi","Asistan önizlemesi"]:["Deep research preview","Assistant preview"]).map(name=>
             page.getByRole("link",{name,exact:true}).evaluate(link=>Math.round(link.getBoundingClientRect().top))));
-          if (width>=390) assert.equal(previews[0],previews[1],stage);
+          assert.equal(previews[0],previews[1],stage);
           const fit=await page.locator("article dl dt:first-child").evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
           assert.equal(fit.length,2);
           const empty=await page.locator("article [data-artwork=empty]").evaluateAll(items=>items.map(item=>item.getBoundingClientRect().height));
@@ -2234,8 +2222,8 @@ async function behavior() {
   stage="invalid session";
   role="bad";
   await page.goto(address("/en/account"));
-  await page.getByText("Account unavailable",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"Refresh",exact:true}).waitFor();
+  await page.getByText("The account service is not answering right now.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Retry",exact:true}).waitFor();
   assert.equal(await page.getByText("Signed in",{exact:true}).count(),0);
   await snapshot("invalid-scope");
   for (const plan of ["guest","free","premium"]) for (const route of ["research","assistant"]) {

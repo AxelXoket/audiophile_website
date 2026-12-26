@@ -898,8 +898,8 @@ async function inspectFilterAccess({page,open,settle,evidence},plan,previous) {
       assert.equal(info.close,lang==="tr"?"Kapat":"Close");
       assert.equal(info.apply,lang==="tr"?"Uygula":"Apply filters");
       assert.deepEqual(info.groups,row.expected.groups);
-      assert.deepEqual(info.steps,["close",...info.groups.flatMap(g=>g.items.map(()=>g.name)),
-        "maxWeight","maxTotal","inStock","apply"]);
+      assert.deepEqual(info.steps,["close","inStock",...info.groups.flatMap(g=>g.items.map(()=>g.name)),
+        "maxWeight","maxTotal","apply"]);
       assert.ok(info.enabled && info.normal && info.end.every(n=>n>0));
       const initial=await watch.evaluate(w=>w.observe("header"));
       const issues=filterFindings(initial,info.root,mode==="keyboard");

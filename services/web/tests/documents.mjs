@@ -245,7 +245,7 @@ test("A product or a compared model that left the catalog is not called an outag
     const result = await render(new Request(origin+path,{ headers:{"X-Document-Nonce":"B".repeat(32)} }));
     const html = (await result.text()).split("</main>")[0].replaceAll("<!-- -->","");
     const links = Object.fromEntries([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([,href,text]) => [text,href.replaceAll("&amp;","&")]));
-    return { status:result.status, html, links, again:/<button\b[^>]*>Try again<\/button>/.test(html) };
+    return { status:result.status, html, links, again:/<button\b[^>]*>Retry<\/button>/.test(html) };
   };
   try {
     // The comparison itself always answers 404. Each model answers for itself.
@@ -259,7 +259,7 @@ test("A product or a compared model that left the catalog is not called an outag
       const page = await read("/"+lang+"/products/unit"+context);
       assert.equal(page.status,404);
       assert.ok(page.html.includes(copy));
-      assert.ok(!page.html.includes(lang === "tr" ? "Tekrar dene" : "Try again"));
+      assert.ok(!page.html.includes(lang === "tr" ? "Yeniden dene" : "Retry"));
       // The way back keeps the market of the address.
       const back = new URL(page.links[lang === "tr" ? "Kataloğa dön" : "Back to catalog"],origin);
       assert.deepEqual([back.pathname,back.searchParams.get("market"),back.searchParams.get("shipTo"),back.searchParams.get("currency")],["/"+lang+"/catalog","DE","FR","EUR"]);
@@ -325,6 +325,63 @@ test("Separate invalid comparison selection from a service outage", async () => 
       assert.equal(result.status,status);
       const body = await result.text();
       assert.ok(body.includes(copy));
+    }
+  } finally {
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.BFF_ORIGIN;
+    else process.env.BFF_ORIGIN = previous;
+  }
+});
+
+test("A catalog that fails, refuses a filter or holds nothing says which and offers the next step", async () => {
+  const original = globalThis.fetch;
+  const previous = process.env.BFF_ORIGIN;
+  process.env.BFF_ORIGIN = origin;
+  const render = createRequestHandler(build,"production");
+  const market = "market=DE&shipTo=FR&currency=EUR";
+  let down = false;
+  const read = async path => {
+    const result = await render(new Request(origin+path,{ headers:{"X-Document-Nonce":"B".repeat(32)} }));
+    const html = (await result.text()).replaceAll("<!-- -->","");
+    const said = pattern => [...html.matchAll(pattern)].map(match => match[1]);
+    return { status:result.status, alerts:said(/<p role="alert">([^<]*)<\/p>/g), headings:said(/<h2>([^<]*)<\/h2>/g),
+      links:Object.fromEntries([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([,href,name]) => [name,href.replaceAll("&amp;","&")])) };
+  };
+  const filters = href => [...new URL(href,origin).searchParams.keys()].sort().join();
+  try {
+    globalThis.fetch = async request => {
+      const asked = new URL(request.url);
+      if (down || asked.pathname.endsWith("/filters")) return Response.json({}, {status:503});
+      if (asked.searchParams.get("q") === "refused") return Response.json({}, {status:422});
+      return Response.json({ ...envelope, context:{ ...envelope.context, lang:asked.searchParams.get("lang") }, data:[] });
+    };
+    for (const [lang,w] of Object.entries({
+      en:{ down:"Catalog unavailable.", again:"Retry", invalid:"This filter is not valid.", clear:"Clear filters",
+        none:"No results", all:"All models", empty:"The catalog is empty right now", home:"Back to home" },
+      tr:{ down:"Katalog alınamadı.", again:"Yeniden dene", invalid:"Bu filtre geçersiz.", clear:"Filtreleri temizle",
+        none:"Eşleşme bulunamadı", all:"Tüm modeller", empty:"Katalog şu an boş", home:"Ana sayfaya dön" } })) {
+      const catalog = "/"+lang+"/catalog?"+market, states = page => page.headings.filter(text => [w.none,w.empty].includes(text));
+      // An outage offers the same address again, with its filters.
+      down = true;
+      let page = await read(catalog+"&q=studio");
+      assert.deepEqual([page.status,page.alerts,page.links[w.again],w.clear in page.links],[503,[w.down],catalog+"&q=studio",false]);
+      down = false;
+      // A filter that the address or the catalog refuses is not an outage. Its way out keeps the market, the delivery and the currency.
+      for (const filter of ["&q=one&q=two","&q=refused"]) {
+        page = await read(catalog+filter);
+        assert.deepEqual([page.status,page.alerts,page.links[w.clear],w.again in page.links],[400,[w.invalid],catalog,false],filter);
+      }
+      // Where one of those three is the refused part, the way out is the catalog of the language.
+      page = await read("/"+lang+"/catalog?market=DE&shipTo=FR&currency=EURO");
+      const out = new URL(page.links[w.clear],origin);
+      assert.deepEqual([page.status,page.alerts,out.pathname,filters(out),/^[A-Z]{3}$/.test(out.searchParams.get("currency"))],
+        [400,[w.invalid],"/"+lang+"/catalog","currency,market,shipTo",true]);
+      // Nothing matches a search: every model is one link away.
+      page = await read(catalog+"&q=none");
+      assert.deepEqual([page.status,states(page),filters(page.links[w.all]),w.home in page.links],[200,[w.none],"currency,market,shipTo",false]);
+      // The catalog itself holds no model: the page says so, and the home page is the way on.
+      page = await read(catalog);
+      assert.deepEqual([page.status,states(page),page.links[w.home],w.all in page.links],[200,[w.empty],"/"+lang,false]);
     }
   } finally {
     globalThis.fetch = original;

@@ -103,3 +103,6 @@ export const features = [
 export function isInEar(key:string) {
   return key === "ie900" || key === "fa7" || key === "wfc710n";
 }
+
+/** The words under a generated drawing. Every surface that shows one takes them from here, so all of them say the same. */
+export const drawingNote = (tr: boolean) => tr ? "Temsili görsel · Yapay zekâ" : "AI illustration";

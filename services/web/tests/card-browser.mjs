@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { address, openSite, parallel } from "./local-site.mjs";
+import { address, openSite, parallel, settled } from "./local-site.mjs";
+import { money } from "../app/catalogDesign.ts";
 
 // The opened catalog card scrolls inside its own size. Replies stay under the comment they answer.
 const capture = process.env.WEB_CAPTURE;
@@ -86,7 +87,7 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
   const context = await site.context(role,{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },async (request,url) => {
     // A white picture is the hardest background for an outline.
     if (url.pathname.startsWith("/media/products/one/")) return { contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>' };
-    const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency"].includes(key)));
+    const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency","sourceCurrency"].includes(key)));
     const send = data => ({ headers, json:{ context, synthetic:true, asOf:"2026-12-20T12:00:00Z", displayUntil:"2026-12-20T12:01:00Z",
       rightsVersion:1, publicationVersion:talk.version, data } });
     if (url.pathname === "/api/v1/me") {
@@ -98,9 +99,26 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
     if (url.pathname === "/api/v1/products/one") {
       await talk.wait;
       const answer = send(item("one","Reference 01",{ ...story(context,talk.words), photo:talk.picture }));
+      if (talk.clip) Object.assign(answer.json.data.reviewVideo,talk.clip);
       if (talk.early) delete answer.json.data.opinions;
       answer.json.publicationVersion += talk.ahead;
       return talk.missing ? { status:404, headers, body:"" } : talk.gone ? { status:503, headers, body:"" } : answer;
+    }
+    // A scenario may bring the offers and the measured curves of the model.
+    const part = /^\/api\/v1\/products\/\w+\/(offers|measurements)$/.exec(url.pathname)?.[1];
+    if (part && talk[part]) return send(talk[part](context));
+    // A scenario may bring the compared models, and keep a collection that the member's writes change.
+    if (talk.rows && url.pathname === "/api/v1/comparisons") return send(talk.rows(context));
+    const kept = talk.kept && /^\/api\/v1\/collection(?:\/(\w+))?$/.exec(url.pathname);
+    if (kept && !kept[1]) {
+      talk.reads = (talk.reads ?? 0)+1;
+      return talk.unread ? { status:503, headers, body:"" } : { headers, json:talk.kept.map(variantId => ({ variantId, available:true })) };
+    }
+    if (kept) {
+      talk.writes = (talk.writes ?? 0)+1;
+      if (talk.refuseSave) return { status:503, headers, body:"" };
+      talk.kept = request.method() === "PUT" ? [...talk.kept,kept[1]] : talk.kept.filter(id => id !== kept[1]);
+      return { status:204, headers, body:"" };
     }
     if (talk.unlisted && url.pathname === "/api/v1/products") return { status:503, headers, body:"" };
     // A later publication replaces the list, the filters and the product together.
@@ -112,6 +130,34 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
   if (clock) await page.clock.install();
   await page.goto(address(path));
   return { page, talk };
+}
+/** How far the page can be pushed sideways: nothing when it fits its screen. The root's own widths differ by the room kept for the scroll bar, so the page is pushed instead. */
+const sideways = page => page.evaluate(() => { scrollTo({ left:1e6, behavior:"instant" }); const far = scrollX; scrollTo({ left:0, behavior:"instant" }); return far; });
+/** The contrast between a text and the ground behind it, by the WCAG formula. A canvas reads the channels of any colour notation. */
+const legible = place => place.evaluate(node => {
+  const dot = new OffscreenCanvas(1,1).getContext("2d",{ willReadFrequently:true });
+  const channels = colour => { dot.clearRect(0,0,1,1); dot.fillStyle = colour; dot.fillRect(0,0,1,1); return [...dot.getImageData(0,0,1,1).data]; };
+  const light = colour => colour.slice(0,3).map(value => (value /= 255) <= 0.04045 ? value/12.92 : ((value+0.055)/1.055)**2.4)
+    .reduce((sum,value,i) => sum+value*[0.2126,0.7152,0.0722][i],0);
+  let ground = node;
+  while (ground.parentElement && channels(getComputedStyle(ground).backgroundColor)[3] < 255) ground = ground.parentElement;
+  const paint = channels(getComputedStyle(node).color), back = channels(getComputedStyle(ground).backgroundColor);
+  // A text that lets its ground through counts as the mix that the eye sees.
+  const [high,low] = [light(paint.map((value,i) => (value*paint[3]+back[i]*(255-paint[3]))/255)),light(back)].sort((a,b) => b-a);
+  return (high+0.05)/(low+0.05);
+});
+/** One page of a model in both languages and both themes, on the narrowest phone and on a wide desk. No screen may scroll sideways. */
+async function screens(path,talk,look) {
+  for (const lang of ["tr","en"]) for (const width of [320,1440]) for (const theme of ["light","dark"]) {
+    const fail = part => [path,lang,width,theme,part].join(" | ");
+    const { page } = await visit("/"+lang+path,{ viewport:{width,height:800}, theme, talk });
+    await settled(page);
+    // The page has its data and wears the theme that the visit asked for.
+    assert.deepEqual([await page.getByRole("alert").filter({ visible:true }).count(),await page.evaluate(() => document.documentElement.dataset.theme)],[0,theme],fail("page"));
+    await look(page,fail,lang === "tr");
+    assert.equal(await sideways(page),0,fail("sideways scroll"));
+    await page.context().close();
+  }
 }
 const note = (page,n) => page.locator("#comment-" + uuid(n));
 const press = (place,name) => place.locator(":scope > div > button").filter({hasText:name}).click();
@@ -1825,8 +1871,8 @@ const scenarios = {
       await inside.locator("section[aria-label='Product comments'] article").first().waitFor();
       const video = inside.getByRole("link",{name:"Watch on the product page"});
       assert.ok(await height(video) >= 44,role+" card video");
-      // The line above the link ends with its time. No lone full stop follows it onto a line of its own.
-      assert.doesNotMatch(await inside.getByText("Video approval expires").innerText(),/\.$/);
+      // The line above the link ends with a word. No lone full stop follows it onto a line of its own.
+      assert.match(await video.locator("xpath=preceding-sibling::p[1]").innerText(),/^Review desk · .+ · Listening impressions$/);
       if (role === "guest") assert.ok(await height(inside.getByRole("link",{name:"Sign in to comment"})) >= 44,"card sign-in");
       else {
         // A refused comment: the reason keeps clear of the button above it.
@@ -1866,7 +1912,7 @@ const scenarios = {
   },
   async "a product that left the catalog is not called an outage"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
-    const again = page.getByRole("button",{name:"Try again",exact:true}), back = page.getByRole("link",{name:"Back to catalog",exact:true});
+    const again = page.getByRole("button",{name:"Retry",exact:true}), back = page.getByRole("link",{name:"Back to catalog",exact:true});
     // An outage may pass, so the page offers another try.
     talk.gone = true;
     await refresh(page);
@@ -1893,6 +1939,446 @@ const scenarios = {
     await refresh(page);
     await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
     assert.equal(await page.locator("article[id^=comment-]").count(),0);
+  },
+  async "a product and a comparison keep their two previews on one row of a 320 pixel phone"() {
+    // Turkish goes first: its full names are the ones that leave the row.
+    for (const path of ["/tr/products/one","/tr/compare","/en/products/one","/en/compare"]) for (const theme of ["light","dark"]) {
+      const { page } = await visit(path,{ viewport:{width:320,height:568}, theme });
+      await settled(page);
+      const fail = part => path+" | "+theme+" | "+part;
+      const [word,ending,...short] = path.startsWith("/tr/") ? ["Önizleme"," önizlemesi","Derin araştırma","Asistan"] : ["Preview"," preview","Deep research","Assistant"];
+      // A link is found by the full name that a screen reader says.
+      const links = short.map(name => page.getByRole("link",{name:name+ending,exact:true}));
+      assert.deepEqual(await Promise.all(links.map(link => link.count())),[1,1],fail("full name"));
+      // The widths are those of the page's own face. A fallback face differs by more than the room that is left.
+      const faces = await links[0].evaluate(node => {
+        const family = getComputedStyle(node).fontFamily.split(",")[0].replaceAll('"',"").trim();
+        return [...document.fonts].filter(face => face.family.replaceAll('"',"") === family).map(face => face.status);
+      });
+      assert.ok(faces.includes("loaded") && !faces.includes("error"),fail("face "+faces));
+      const block = links[0].locator("xpath=..");
+      const [first,second,row] = await Promise.all([...links,block].map(place => place.boundingBox()));
+      // One row: the block is as tall as one link and both links start at the same height.
+      assert.deepEqual([Math.round(row.height),Math.round(second.y)],[Math.round(first.height),Math.round(first.y)],fail("one row"));
+      // The screen shows the short words that the full name starts with.
+      assert.deepEqual(await Promise.all(links.map(link => link.innerText())),short,fail("short words"));
+      // The shared word is for the eye alone: the names already say it. It stands in front of both links.
+      const shared = block.locator(":scope > [aria-hidden=true]");
+      assert.deepEqual(await shared.allInnerTexts(),[word],fail("shared word"));
+      const label = await shared.boundingBox();
+      assert.ok(label?.width > 0 && Math.abs(label.y+label.height/2-first.y-first.height/2) <= 1,fail("word on the screen "+JSON.stringify(label)));
+      assert.ok(await legible(shared) >= 4.5,fail("legible"));
+      const edges = [row.x,label.x,label.x+label.width,first.x,first.x+first.width,second.x,second.x+second.width,row.x+row.width];
+      assert.deepEqual(edges,edges.toSorted((a,b) => a-b),fail("order "+edges));
+      // Each link opens its own area with the market and the models of the page.
+      const targets = await Promise.all(links.map(async link => new URL(await link.getAttribute("href"),page.url())));
+      const carried = new URL(page.url()).search.slice(1)+(path.endsWith("/compare") ? "" : "&id=one");
+      assert.deepEqual(targets.map(target => [target.pathname,target.hash.slice(1)]),["research","assistant"].map(area => [path.slice(0,4)+area,carried]),fail("target"));
+      for (const box of [first,second]) assert.ok(box.height >= 44 && box.width >= 44,fail("press area "+JSON.stringify(box)));
+      assert.deepEqual([row.x >= 0 && row.x+row.width <= 320,await sideways(page)],[true,0],fail("inside the screen"));
+      await page.context().close();
+    }
+  },
+  async "a currency estimate stands on its own line under the price with its rate and date"() {
+    const rate = { fromCurrency:"USD", toCurrency:"TRY", source:"Central bank", url:"https://rates.example/daily", digest:"c".repeat(64), grantVersion:1,
+      digits:2, multiplier:35, publishedAt:"2026-12-20T09:30:00Z", validUntil:later, expiresAt:later };
+    const talk = conversation();
+    // In another currency: an offer with a rate, one without, and one with a rate but no known delivery total. In the page's own currency nothing is converted.
+    talk.offers = ({ market, shipTo, currency, sourceCurrency }) => {
+      const offer = (estimate,open = false) => ({ source:"Store", section:"import", grantVersion:1, expiresAt:later, total:open ? null : 120.5, alertEligible:false, estimate,
+        quote:{ variantId:"one", destination:{ market, shipTo, currency:sourceCurrency ?? currency }, price:100, shipping:15, tax:5.5, stock:2,
+          deliveryConfirmed:!open, observedAt:seen, condition:"new", url:"https://store.example/one" } });
+      return !sourceCurrency ? [offer()] :
+        [offer({ currency, price:3500, total:4217.5, rate }),offer({ currency, price:null, total:null, rate:null }),offer({ currency, price:3500, total:null, rate },true)];
+    };
+    const lines = async offer => (await offer.innerText()).split("\n").map(line => line.replace(/\s+/g," ").trim());
+    await screens("/products/one",talk,async (page,fail,tr) => {
+      const offers = page.locator("#offers").locator("xpath=..").locator("p:has(strong)");
+      await offers.first().waitFor();
+      assert.deepEqual(await Promise.all((await offers.all()).map(async offer => (await lines(offer)).length)),[5],fail("own currency"));
+      await page.getByLabel(tr ? "Teklif para birimi" : "Offer currency").fill("USD");
+      await page.getByRole("button",{ name:tr ? "Teklifleri getir" : "View offers" }).click();
+      await page.waitForURL(url => url.searchParams.get("sourceCurrency") === "USD");
+      await settled(page);
+      // The page of the other currency has its data too.
+      assert.equal(await page.getByRole("alert").filter({ visible:true }).count(),0,fail("converted page"));
+      await offers.nth(2).waitFor();
+      const [converted,bare,open] = await Promise.all([0,1,2].map(i => lines(offers.nth(i))));
+      const link = offers.nth(0).locator("a",{ hasText:rate.source }), source = (await link.innerText()).replace(/\s+/g," ");
+      const said = (words,amount) => words[+!tr]+money(amount,"TRY",tr)+(tr ? " · Kur " : " · Rate ");
+      // The link shows the day on which the rate was published.
+      assert.deepEqual([await link.locator("time").getAttribute("datetime"),/^Central bank \S/.test(source)],[rate.publishedAt,true],fail("rate date "+source));
+      // The estimate is the second line and stands alone: the amount, the source of the rate and its date. The line of the store no longer holds it.
+      assert.deepEqual([converted[1],converted.at(-1),converted.length],[said(["Tahmini ","Estimated "],4217.5)+source,tr ? "Kaynak Store ürün sayfası" : "Source Store product page",6],
+        fail("own line "+JSON.stringify(converted)));
+      assert.deepEqual([await link.getAttribute("href"),await link.getAttribute("rel")],[rate.url,"noreferrer"],fail("rate link"));
+      // An offer without a rate says so in the same place. An offer without a delivery total still converts its price.
+      assert.deepEqual([bare[1],bare.length],[tr ? "Kur bilgisi yok" : "Conversion unavailable",6],fail("no rate "+JSON.stringify(bare)));
+      assert.deepEqual([open[1],open.length],[said(["Tahmini fiyat ","Estimated price "],3500)+source,6],fail("price alone "+JSON.stringify(open)));
+      // A screen reader gets the same words, amount and link.
+      const heard = (await offers.nth(0).ariaSnapshot()).replace(/\s+/g," ");
+      assert.ok(heard.includes(said(["Tahmini ","Estimated "],4217.5).trim()) && heard.includes('link "'+source+'"'),fail("heard "+heard));
+      assert.ok(await legible(offers.nth(0)) >= 4.5 && await legible(link) >= 4.5,fail("legible"));
+      // The line breaks inside the offer on a narrow phone.
+      assert.deepEqual(await offers.evaluateAll(nodes => nodes.map(node => node.scrollWidth-node.clientWidth)),[0,0,0],fail("inside the offer"));
+    });
+  },
+  async "a measured curve carries the ends of its data on its axes and in its name"() {
+    const reading = (...pairs) => () => [{ proofs:[{ ...proof("curve"), digest:"b".repeat(64), grantVersion:1 }], incompatibleWith:[],
+      value:{ kind:"frequency-response", unit:"dB", revision:"r1", number:null, label:null, curve:{ method:"Sweep", methodVersion:"2", rig:"Coupler A", channel:"mean",
+        calibration:"Flat", software:"Trace 4", fit:"Sealed", baseline:"None", uncertainty:0.5, points:pairs.map(([hz,value]) => ({ hz, value })) } } }];
+    // The highest and the lowest value are inside the curve, not at its ends.
+    const talk = Object.assign(conversation(),{ measurements:reading([20,-1],[100,-3.5],[1000,5.25],[20000,0.5]) }), values = ["5.25 dB","-3.5 dB","20 Hz","20000 Hz"];
+    const name = tr => "frequency-response · Coupler A · "+(tr ? "20 Hz ile 20000 Hz arası, en düşük -3.5 dB, en yüksek 5.25 dB" : "20 Hz to 20000 Hz, lowest -3.5 dB, highest 5.25 dB");
+    const near = (a,b) => Math.abs(a-b) <= 4, right = box => box.x+box.width, bottom = box => box.y+box.height;
+    /** One picture of a curve with its four labels, wherever the page draws it. */
+    async function stands(picture,fail,tr) {
+      const section = picture.locator("xpath=.."), row = picture.locator("xpath=following-sibling::div[2]");
+      const labels = [picture.locator("xpath=preceding-sibling::div[1]"),picture.locator("xpath=following-sibling::div[1]"),row.locator("span").nth(0),row.locator("span").nth(1)];
+      assert.deepEqual(await Promise.all(labels.map(label => label.innerText())),values,fail("labels"));
+      // The values are said once: by the name of the picture. No label reaches a screen reader and no line under the picture repeats the range.
+      const heard = await section.ariaSnapshot(), rest = heard.replace(name(tr),"");
+      assert.deepEqual([rest.length < heard.length,values.filter(value => rest.includes(value)),(await section.innerText()).includes("20 - 20000 Hz")],[true,[],false],fail("said once "+heard));
+      const [image,axes,line,frame,high,low,first,last] = await Promise.all([picture,picture.locator("path"),picture.locator("polyline"),section,...labels].map(place => place.boundingBox()));
+      const fills = box => near(box.x,image.x) && near(box.y,image.y) && near(right(box),right(image)) && near(bottom(box),bottom(image));
+      // Both axes end in the corners of the picture, and the curve reaches all four edges: its lowest point is on the lower axis.
+      assert.ok(fills(axes),fail("axes "+JSON.stringify([image,axes])));
+      assert.ok(fills(line),fail("curve box "+JSON.stringify([image,line])));
+      // Frequency runs on a logarithmic axis and the value rises upward: 100 Hz and 0.5 dB stand where their share of the range puts them.
+      const dots = (await picture.locator("polyline").getAttribute("points")).split(" ").map(pair => pair.split(",").map(Number));
+      const across = (dots[1][0]-dots[0][0])/(dots[3][0]-dots[0][0]), down = (dots[3][1]-dots[2][1])/(dots[1][1]-dots[2][1]);
+      assert.ok(Math.abs(across-Math.log(100/20)/Math.log(20000/20)) < 0.005 && Math.abs(down-(5.25-0.5)/(5.25+3.5)) < 0.005 && dots[2][1] < dots[1][1],fail("curve line "+JSON.stringify(dots)));
+      // The picture and its labels stay inside their own column, and no label covers another.
+      assert.ok([image,high,low,first,last].every(box => frame.x <= box.x && right(box) <= right(frame)+1) && right(first) <= last.x,fail("inside the section "+JSON.stringify([frame,image,first,last])));
+      // The highest value stands above the upper end of the upright axis and the lowest under its lower end, both close to the picture.
+      assert.ok(near(high.x,image.x) && bottom(high) <= image.y && image.y-bottom(high) <= 16 && near(low.x,image.x) && low.y >= bottom(image) && low.y-bottom(image) <= 16,
+        fail("value axis "+JSON.stringify([image,high,low])));
+      // The first and the last frequency stand under the two lower corners, on one line below the lowest value.
+      assert.ok(near(first.x,image.x) && near(right(last),right(image)) && near(first.y,last.y) && first.y >= bottom(low) && first.y-bottom(low) <= 16,
+        fail("frequency axis "+JSON.stringify([image,low,first,last])));
+      assert.ok((await Promise.all(labels.map(legible))).every(ratio => ratio >= 4.5),fail("legible"));
+    }
+    await screens("/products/one",talk,async (page,fail,tr) => {
+      await page.getByRole("heading",{ name:"frequency-response · mean" }).waitFor();
+      // The name of the picture says the four ends to a screen reader.
+      const picture = page.getByRole("img",{ name:name(tr), exact:true });
+      assert.equal(await picture.count(),1,fail("name"));
+      await stands(picture,fail,tr);
+    });
+    // Two curves side by side: each keeps its labels in its own column, also in the narrow columns of a phone.
+    await screens("/compare",talk,async (page,fail,tr) => {
+      const pair = page.getByRole("img",{ name:name(tr), exact:true });
+      await pair.nth(1).waitFor();
+      for (const i of [0,1]) await stands(pair.nth(i),part => fail("curve "+i+" | "+part),tr);
+    });
+    // Equal values: one value stands above the picture and the line runs along its top.
+    const flat = await visit("/en/products/one",{ talk:Object.assign(conversation(),{ measurements:reading([20,3],[1000,3],[20000,3]) }) });
+    await settled(flat.page);
+    const level = flat.page.getByRole("img",{ name:/lowest 3 dB, highest 3 dB$/ });
+    await level.waitFor();
+    assert.deepEqual([await level.locator("xpath=../div[@aria-hidden]").allTextContents(),
+      await level.locator("polyline").evaluate(node => { const line = node.getBoundingClientRect(), box = node.ownerSVGElement.getBoundingClientRect(); return line.top-box.top <= 4 && line.height <= 2; })],
+      [["3 dB","20 Hz 20000 Hz"],true],"flat | one value");
+    await flat.page.context().close();
+  },
+  async "a video review names its maker, its day and its kind and keeps the other fields of its record off the screen"() {
+    const kinds = { listening:["Dinleme izlenimi","Listening impressions"], measurement:["Ölçüme dayalı","Based on measurements"], comparison:["Karşılaştırma","Comparison"] };
+    for (const [method,words] of Object.entries(kinds)) for (const tr of [true,false]) for (const place of ["product","card"]) {
+      const fail = part => [method,tr ? "tr" : "en",place,part].join(" | ");
+      // The product page hosts the player. A card links to it. The video speaks the other language and its maker stands apart from the product.
+      const { page } = await visit((tr ? "/tr" : "/en")+(place === "product" ? "/products/one" : "/catalog"),
+        { talk:Object.assign(conversation(),{ clip:{ method, disclosure:"independent", lang:tr ? "en" : "tr" } }), viewport:{width:390,height:844} });
+      if (place === "card") await more(page,(tr ? "Devamı" : "More")+" Studio Reference 01").click().catch(() => {});
+      const video = page.getByRole("region",{ name:tr ? "Video incelemesi" : "Video review", exact:true });
+      await video.waitFor().catch(() => {});
+      assert.equal(await video.count(),1,fail("video block"));
+      await settle(page);
+      // One reading, so a clock that turns local in between cannot split the line from its day.
+      const read = await video.evaluate(node => ({ lines:node.innerText.split("\n").map(line => line.trim()).filter(Boolean),
+        days:[...node.querySelectorAll("time")].map(day => [day.dateTime,day.innerText]) }));
+      assert.deepEqual(read.days.map(day => day[0]),["2026-12-01T12:00:00Z"],fail("one date, the day it came out"));
+      const day = read.days[0][1], maker = "Review desk · "+day+" · "+words[+!tr], source = (tr ? "Kaynak" : "Source")+" Review desk · YouTube";
+      assert.ok(/2026/.test(day) && !/\d:\d\d/.test(day),fail("day without the hour "+day));
+      assert.equal(read.lines[1],maker,fail("maker, day and kind"));
+      // Every line of the block is one that a reader needs. A field of the record that came back would be a line more.
+      assert.deepEqual(read.lines,[tr ? "Video incelemesi" : "Video review",maker,...(place === "card" ? [tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"] :
+        tr ? ["Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
+      assert.deepEqual(await video.getByRole("link",{ name:"Review desk · YouTube", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel])),
+        [["https://www.youtube.com/watch?v=abcdefghijk","noreferrer"]],fail("source"));
+      await page.context().close();
+    }
+  },
+  async "a video review says how its maker stands to the product and adds no line for an independent one"() {
+    const ties = { sponsored:["Sponsorlu","Sponsored"], affiliate:["Satış ortaklığı var","Affiliate links"],
+      sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["İlişki bilinmiyor","Relationship unknown"], independent:[] };
+    // A card shows the same block with a link in the place of the player. One relationship is read there too.
+    for (const [disclosure,words] of Object.entries(ties)) for (const tr of [true,false]) for (const place of disclosure === "sponsored" ? ["product","card"] : ["product"]) {
+      const fail = part => [tr ? "tr" : "en",part].join(" | ");
+      const { page } = await visit((tr ? "/tr" : "/en")+(place === "product" ? "/products/one" : "/catalog"),{ talk:Object.assign(conversation(),{ clip:{ disclosure } }), viewport:{width:320,height:800} });
+      if (place === "card") await more(page,(tr ? "Devamı" : "More")+" Studio Reference 01").click().catch(() => {});
+      const video = page.getByRole("region",{ name:tr ? "Video incelemesi" : "Video review", exact:true });
+      await video.waitFor().catch(() => {});
+      await settle(page);
+      const lines = await video.evaluateAll(nodes => nodes.flatMap(node => node.innerText.split("\n").map(line => line.trim()).filter(Boolean)));
+      // The words stand right under the maker, the day and the kind. An independent review has the player there, and one line fewer.
+      const player = tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
+      if (place === "card") assert.deepEqual([lines.length,lines[2]],[5,words[+!tr]],fail("a card says sponsored"));
+      else assert.deepEqual([lines.length,lines[2]],words.length ? [6,words[+!tr]] : [5,player],fail(words.length ? "says "+disclosure : "silent when independent"));
+      await page.context().close();
+    }
+  },
+  async "a card without an outside source for its model says so in words about the model"() {
+    for (const tr of [true,false]) for (const width of [320,1280]) for (const theme of ["light","dark"]) {
+      const fail = part => [tr ? "tr" : "en",width,theme,part].join(" | ");
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, theme });
+      await settled(page);
+      const notes = first(page).locator("small");
+      assert.deepEqual(await notes.allInnerTexts(),[tr ? "Model adı için dış kaynak yok" : "No external source for the model name"],fail("names the model"));
+      assert.ok(await legible(notes) >= 4.5,fail("legible"));
+      assert.equal(await sideways(page),0,fail("sideways scroll"));
+      await page.context().close();
+    }
+    // A model with a source shows the source in the place of the sentence.
+    const { page } = await visit("/en/catalog",{ talk:Object.assign(conversation(),{ version:2, sources }) });
+    const notes = first(page).locator("small");
+    // The later publication brings the source. The wait ends either way and the comparison names what stands there.
+    await notes.filter({ hasText:"Manufacturer" }).waitFor().catch(() => {});
+    assert.deepEqual([await notes.allInnerTexts(),await notes.getByRole("link",{ name:"Reference", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel]))],
+      [["Manufacturer Reference 20 Dec 2026"],[["https://identity.example/0","noreferrer"]]],"en | only without a source");
+    await page.context().close();
+  },
+  async "a compared model without a price says so where the price of the others stands"() {
+    const rows = context => [{ ...item("one","Reference 01"), lowestTotal:515,
+      lowestOffer:{ currency:context.currency, condition:"new", source:"Proof shop", observedAt:seen } },item("two","Monitor 02")];
+    const none = tr => tr ? "Teslimat dahil fiyat yok." : "No delivered price yet.";
+    await screens("/compare",Object.assign(conversation(),{ rows }),async (page,fail,tr) => {
+      const total = tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total", price = page.getByText(total);
+      await price.waitFor().catch(() => {});
+      const columns = page.getByRole("region",{ name:tr ? "Ürün karşılaştırması" : "Product comparison" }).locator(":scope > article");
+      assert.deepEqual(await columns.evaluateAll((nodes,[none,total]) => nodes.map(node => [node.innerText.split(none).length-1,node.innerText.includes(total)]),[none(tr),total]),
+        [[0,true],[1,false]],fail("only the model without a price"));
+      // The sentence takes the slot of the price: the same child of the same block in the column of its own model.
+      const line = columns.nth(1).getByText(none(tr),{ exact:true });
+      const slot = place => place.evaluate(node => [[...node.parentElement.children].indexOf(node),node.parentElement.className,node.className,node.getBoundingClientRect().height > 0]);
+      assert.deepEqual(await slot(line),[...(await slot(price)).slice(0,3),true],fail("in the place of the price"));
+      assert.ok(await legible(line) >= 4.5,fail("legible"));
+    });
+    // A product keeps the sentence once, next to its offer links. A card says the same sentence.
+    for (const tr of [true,false]) {
+      const { page } = await visit((tr ? "/tr" : "/en")+"/products/one");
+      await settled(page);
+      const line = page.getByText(none(tr),{ exact:true });
+      assert.deepEqual([await line.count(),await line.locator("xpath=..").getByRole("link").count()],[1,2],(tr ? "tr" : "en")+" | product | once, by the offer links");
+      await page.goto(address((tr ? "/tr" : "/en")+"/catalog"));
+      await settled(page);
+      assert.equal(await first(page).getByText(none(tr),{ exact:true }).count(),1,(tr ? "tr" : "en")+" | card | the same sentence");
+      await page.context().close();
+    }
+  },
+  async "the watch link of a product says before the press that watching the price is a Premium feature"() {
+    await screens("/products/one",conversation(),async (page,fail,tr) => {
+      const link = page.getByRole("link",{ name:(tr ? "Fiyatı takip et" : "Watch price")+" · Premium", exact:true });
+      assert.equal(await link.count(),1,fail("says Premium"));
+      // The words stand in one piece: no gap of the link's row and no line break splits them.
+      assert.equal(await link.evaluate(node => node.innerText),(tr ? "Fiyatı takip et" : "Watch price")+" · Premium",fail("one piece"));
+      // The word is English on both pages. A Turkish page tells a screen reader so.
+      assert.deepEqual(await link.locator("span span").evaluateAll(nodes => nodes.map(node => [node.innerText,node.lang])),[["Premium",tr ? "en" : ""]],fail("spoken in English"));
+      const target = new URL(await link.getAttribute("href"),page.url());
+      assert.deepEqual([target.pathname,target.hash.slice(1)],[(tr ? "/tr" : "/en")+"/watches",new URL(page.url()).search.slice(1)+"&id=one"],fail("target"));
+      const [box,ground] = await Promise.all([link,link.locator("xpath=..")].map(place => place.boundingBox()));
+      assert.ok(box.height >= 44 && box.x >= ground.x && box.x+box.width <= ground.x+ground.width+0.5,fail("press area inside its box "+JSON.stringify([box,ground])));
+      assert.ok(await legible(link) >= 4.5,fail("legible"));
+    });
+  },
+  async "a product page saves and compares its model with the pieces of a catalog card"() {
+    const keys = ["save","drop","guest","reading","none","compare","picked","open","five","failed","unread","retry","account","signIn","quick"];
+    const words = tr => Object.fromEntries(keys.map((key,i) => [key,(tr ?
+      ["Koleksiyona ekle","Koleksiyondan çıkar","Kaydetmek için giriş yap","Koleksiyon okunuyor","Koleksiyon alınamadı","Karşılaştır","Seçildi","Karşılaştırmayı aç","Beş model seçili · Karşılaştırmayı aç",
+        "Koleksiyon güncellenemedi.","Koleksiyon alınamadı.","Yeniden dene","Hesabım","Giriş yap","Hızlı incele"] :
+      ["Save to collection","Remove from collection","Sign in to save","Reading the collection","Collection unavailable","Compare","Selected","Open comparison","Five selected · Open comparison",
+        "Unable to update collection.","Collection unavailable.","Retry","Account","Sign in","Quick view"])[i]]));
+    const chosen = page => page.evaluate(() => JSON.parse(sessionStorage.getItem("catalog.compare") ?? "[]"));
+    const choose = (page,ids) => page.evaluate(ids => sessionStorage.setItem("catalog.compare",JSON.stringify(ids)),ids);
+    // A wait that ends either way. The comparison after it names what is missing.
+    const shown = place => place.first().waitFor().catch(() => {});
+    const sorted = text => text.split("&").filter(Boolean).sort().join("&");
+    for (const tr of [true,false]) {
+      const say = words(tr), lang = tr ? "/tr" : "/en", fail = part => lang+" | "+part;
+      const talk = Object.assign(conversation(),{ kept:[] });
+      const { page } = await visit(lang+"/products/one",{ talk, viewport:{width:320,height:800} });
+      await settled(page);
+      const market = sorted(new URL(page.url()).search.slice(1));
+      const mark = (state,where = page) => where.getByRole("button",{ name:"Reference 01 · "+state, exact:true });
+      // The choice of a model is one button. It names its action, and once pressed it says that the model is chosen.
+      const pick = where => where.getByRole("button",{ name:new RegExp("^("+say.compare+"|"+say.picked+")$") }), said = place => place.evaluateAll(nodes => nodes.map(node => node.innerText.trim()));
+      const compare = pick(page), row = compare.locator("xpath=..");
+      // Each link that follows a choice: its words, its page, its market and its models.
+      const links = () => row.getByRole("link").evaluateAll(nodes => nodes.map(node => {
+        const to = new URL(node.href), ids = to.searchParams.getAll("id");
+        to.searchParams.delete("id");
+        return [node.innerText,to.pathname,to.search.slice(1).split("&").filter(Boolean).sort().join("&"),ids];
+      }));
+      const reach = async state => {
+        const boxes = await Promise.all([page.getByRole("button",{ name:/^Reference 01 · / }),compare,row.getByRole("link")].map(place => place.boundingBox()));
+        assert.ok(boxes.every(box => box?.height >= 44 && box.width >= 44),fail("press area "+state+" "+JSON.stringify(boxes)));
+      };
+      await shown(mark(say.save));
+      assert.deepEqual([await mark(say.save).count(),await compare.count(),await page.locator("header a[aria-label='"+say.account+"']").count()],[1,1,1],fail("both pieces"));
+      assert.equal(await row.evaluate((node,name) => [...node.children].findIndex(child => child.getAttribute("aria-label")?.endsWith(name)),say.save),0,fail("one row"));
+      // The row stands under the offers, so it never pushes the watch link down the first screen of a phone.
+      assert.deepEqual(await page.locator("article a[href*='/watches']").evaluateAll((nodes,under) => nodes.map(node => under.getBoundingClientRect().top >= node.getBoundingClientRect().bottom),
+        await row.elementHandle()),[true],fail("under the watch link"));
+      // A member saves the model and takes it back.
+      await mark(say.save).click();
+      await shown(mark(say.drop));
+      assert.deepEqual([talk.kept,await mark(say.drop).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")))],[["one"],["true"]],fail("saved"));
+      await mark(say.drop).click();
+      await shown(mark(say.save));
+      assert.deepEqual([talk.kept,await mark(say.save).count()],[[],1],fail("taken back"));
+      // A refused write says so right under the pressed button and scrolls into view. Asking again reads the collection and clears the words.
+      talk.refuseSave = true;
+      await mark(say.save).click();
+      const alert = page.getByRole("alert").filter({ hasText:say.failed });
+      await shown(alert);
+      assert.deepEqual(await alert.evaluateAll((nodes,under) => nodes.map(node => {
+        const box = node.getBoundingClientRect(), gap = box.top-under.getBoundingClientRect().bottom;
+        return [box.height > 0 && box.top >= 0 && box.bottom <= innerHeight,gap >= 0 && gap <= 24];
+      }),await row.elementHandle()),[[true,true]],fail("failure by the button"));
+      talk.refuseSave = false;
+      const reads = talk.reads;
+      await alert.getByRole("button",{ name:say.retry, exact:true }).click();
+      await alert.waitFor({ state:"detached" }).catch(() => {});
+      await shown(mark(say.save));
+      assert.deepEqual([await alert.count(),talk.reads > reads,await mark(say.save).count()],[0,true,1],fail("retry"));
+      // The choice is pressed, kept for the tab and leads on to a second model.
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await links()],["false",[say.compare],[]],fail("not chosen yet"));
+      await compare.click();
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await chosen(page),await links()],["true",[say.picked],["one"],[[tr ? "Bir model daha seç" : "Choose one more",lang+"/catalog",market,[]]]],fail("chosen"));
+      await reach("one more");
+      assert.equal(await sideways(page),0,fail("sideways scroll"));
+      // The catalog reads the same choice: the card of the model is ticked.
+      await page.goto(address(lang+"/catalog"));
+      await settled(page);
+      const ticks = () => Promise.all(["one","two"].map(id => page.locator("li[id=card-"+id+"]").getByRole("checkbox").isChecked()));
+      assert.deepEqual(await ticks(),[true,false],fail("the catalog knows the choice"));
+      // A card says a choice in the words of the button.
+      assert.deepEqual(await Promise.all(["one","two"].map(id => page.locator("li[id=card-"+id+"] label:has(input[type=checkbox]) span").evaluateAll(nodes => nodes.map(node => node.textContent.trim())))),
+        [[say.picked],[say.compare]],fail("the card says the same"));
+      // A catalog that the browser brings back whole reads the choice again.
+      const restore = async ids => {
+        await choose(page,ids);
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{ persisted:true })));
+        await page.waitForFunction(() => document.querySelector("li[id=card-two] input[type=checkbox]")?.checked).catch(() => {});
+      };
+      await restore(["two"]);
+      assert.deepEqual(await ticks(),[false,true],fail("restored page"));
+      // The quick view presses the same piece.
+      const look = async () => {
+        await page.getByRole("button",{ name:say.quick+" Reference 01", exact:true }).click().catch(() => {});
+        const press = pick(page.getByRole("dialog"));
+        await shown(press);
+        await press.click().catch(() => {});
+        return press;
+      };
+      const inView = await look();
+      assert.deepEqual([await inView.evaluateAll(nodes => nodes.map(node => [node.getAttribute("aria-pressed"),node.innerText.trim()])),await chosen(page)],[[["true",say.picked]],["two","one"]],fail("quick view"));
+      await page.keyboard.press("Escape");
+      // A sixth model finds no room: the quick view closes and the tray asks which model it replaces.
+      const five = ["two","three","four","five","six"], asks = page.getByRole("button",{ name:tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel", exact:true });
+      await restore(five);
+      await look();
+      await shown(asks);
+      assert.deepEqual([await asks.count(),await page.getByRole("dialog").count(),await chosen(page)],[1,0,five],fail("replacement at five"));
+      // Brought back with another choice, the catalog forgets the replacement that it asked for.
+      await restore(["two"]);
+      await asks.waitFor({ state:"detached" }).catch(() => {});
+      assert.deepEqual([await asks.count(),await ticks()],[0,[false,true]],fail("restored tray"));
+      // A refused bookmark of a card says so on the catalog too.
+      talk.refuseSave = true;
+      await first(page).getByRole("button",{ name:"Reference 01 · "+say.save, exact:true }).click().catch(() => {});
+      await shown(page.getByRole("alert").filter({ hasText:say.failed }));
+      assert.equal(await page.getByRole("alert").filter({ hasText:say.failed }).getByRole("button",{ name:say.retry, exact:true }).count(),1,fail("catalog failure"));
+      talk.refuseSave = false;
+      // With a second model the choice opens the comparison of both. Pressed again, the model leaves it.
+      await choose(page,["two"]);
+      await page.goto(address(lang+"/products/one"));
+      await settled(page);
+      await shown(compare);
+      await compare.click();
+      assert.deepEqual([await chosen(page),await links()],[["two","one"],[[say.open+" (2)",lang+"/compare",market,["two","one"]]]],fail("open comparison"));
+      await reach("open comparison");
+      await compare.click();
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await chosen(page),await links()],["false",[say.compare],["two"],[]],fail("taken out"));
+      // Four others leave room. As the fifth, the model can still leave.
+      const four = ["two","three","four","five"], again = async ids => { await choose(page,ids); await page.reload(); await settled(page); await shown(compare); };
+      await again(four);
+      assert.deepEqual([await compare.isDisabled(),await links()],[false,[]],fail("room at four"));
+      await compare.click();
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await compare.isDisabled(),await chosen(page),await links()],
+        ["true",false,[...four,"one"],[[say.open+" (5)",lang+"/compare",market,[...four,"one"]]]],fail("as the fifth"));
+      await compare.click();
+      assert.deepEqual(await chosen(page),four,fail("the fifth leaves"));
+      // Five others leave no room: the button rests and the link shows the five.
+      await again(five);
+      assert.deepEqual([await compare.isDisabled(),await links()],[true,[[say.five,lang+"/compare",market,five]]],fail("five"));
+      await reach("five");
+      await page.context().close();
+      // While the account is read, the top bar asks nobody to sign in and the bookmark says that it is reading.
+      let answer;
+      const held = (await visit(lang+"/products/one",{ talk:Object.assign(conversation(),{ kept:[], me:new Promise(done => { answer = done; }) }) })).page;
+      // The comments wait for the account too, so the page is not settled yet. Its heading is there.
+      await held.locator("main h1:visible").first().waitFor().catch(() => {});
+      await shown(mark(say.reading,held));
+      assert.deepEqual([await mark(say.reading,held).count(),await held.locator("header a[aria-label='"+say.signIn+"']").count()],[1,0],fail("while the account is read"));
+      answer();
+      await shown(mark(say.save,held));
+      assert.equal(await mark(say.save,held).count(),1,fail("after the account answered"));
+      await held.context().close();
+      // A collection that cannot be read says so, in its own words, and the bookmark rests. The account answers once the page stands, so the words arrive on a page in view.
+      let open;
+      const gone = Object.assign(conversation(),{ kept:[], unread:true, me:new Promise(done => { open = done; }) });
+      const lost = (await visit(lang+"/products/one",{ talk:gone, viewport:{width:320,height:568} })).page;
+      await lost.locator("main h1:visible").first().waitFor().catch(() => {});
+      open();
+      await shown(lost.getByRole("alert"));
+      assert.deepEqual([await lost.getByRole("alert").evaluateAll(nodes => nodes.map(node => node.firstChild.textContent.trim())),
+        await mark(say.none,lost).evaluateAll(nodes => nodes.map(node => node.disabled))],[[say.unread],[true]],fail("collection unavailable"));
+      // Nobody pressed anything, so the page stays at its top and the words wait below the window.
+      assert.deepEqual(await lost.getByRole("alert").evaluateAll(nodes => nodes.map(node => [scrollY,node.getBoundingClientRect().top >= innerHeight])),[[0,true]],fail("no jump on load"));
+      gone.unread = false;
+      await lost.getByRole("alert").getByRole("button",{ name:say.retry, exact:true }).click();
+      await shown(mark(say.save,lost));
+      assert.deepEqual([await mark(say.save,lost).count(),await lost.getByRole("alert").count()],[1,0],fail("read again"));
+      await lost.context().close();
+      // A guest is led to the sign-in, by the top bar and by the bookmark, with the market of the page.
+      const guest = (await visit(lang+"/products/one",{ role:"guest" })).page;
+      await settled(guest);
+      await shown(mark(say.guest,guest));
+      assert.deepEqual([await guest.locator("header a[aria-label='"+say.signIn+"']").count(),await mark(say.guest,guest).count()],[1,1],fail("guest pieces"));
+      await mark(say.guest,guest).click();
+      await guest.waitForURL(url => url.pathname === lang+"/login").catch(() => {});
+      const door = new URL(guest.url());
+      assert.deepEqual([door.pathname,sorted(door.hash.slice(1))],[lang+"/login",sorted("section=account&"+market)],fail("guest sign-in"));
+      await guest.context().close();
+    }
+    // A comparison has neither piece and no word about the collection, even when it cannot be read.
+    const apart = Object.assign(conversation(),{ kept:[], unread:true }), { page } = await visit("/en/compare",{ talk:apart });
+    await settled(page);
+    const out = page.getByRole("button",{ name:"Remove Studio Monitor 02", exact:true });
+    await shown(out);
+    // The account has answered once the collection was asked for. Only then can a piece or an alert be missing for good.
+    for (let i = 0; i < 160 && !apart.reads; i++) await page.waitForTimeout(50);
+    await settle(page);
+    assert.deepEqual([apart.reads > 0,await out.count(),await page.getByRole("button",{ name:/^(Reference 01|Monitor 02) · / }).count(),await page.getByRole("button",{ name:/^(Compare|Selected)$/ }).count(),
+      await page.getByRole("alert").count()],[true,1,0,0,0],"en | compare | no pieces");
+    // Taking a model out keeps the rest chosen for the product page that follows.
+    await out.click();
+    await page.waitForURL(url => url.pathname === "/en/products/one").catch(() => {});
+    await settled(page);
+    await shown(page.getByRole("button",{ name:"Selected", exact:true }));
+    assert.deepEqual([await chosen(page),await page.getByRole("button",{ name:"Selected", exact:true }).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")))],
+      [["one"],["true"]],"en | compare | the rest stays chosen");
+    await page.context().close();
   }
 };
 

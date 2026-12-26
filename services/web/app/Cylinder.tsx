@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { catalog, type Page } from "./catalog";
 import { findCard } from "./catalogDesign";
 import { Icon } from "./Icons";
-import { isInEar, models, type Model } from "./illustrations";
-import { Pending } from "./Pending";
+import { drawingNote, isInEar, models, type Model } from "./illustrations";
+import { Pending, retryName } from "./Pending";
 import { useDeparture } from "./Studio";
 import u from "./landing.module.css";
 
@@ -80,7 +80,7 @@ export function Artwork({ model, tr, track, active, named }: {
       </svg>{!orbit && (tr ? "Görsel yüklenemedi." : "Illustration unavailable.")}</span>}
     {!orbit && state === "pending" && near && <Pending compact tr={tr}/>}
     {!orbit && state !== "error" && <figcaption><a href={model.source} rel="noreferrer">
-      {model.name}</a><small>{tr ? "Temsili görsel · Yapay zekâ" : "AI illustration"}</small></figcaption>}
+      {model.name}</a><small>{drawingNote(tr)}</small></figcaption>}
   </figure>;
 }
 
@@ -268,7 +268,7 @@ export function Cylinder({ page }: { page: Page }) {
             card === "absent" ? <><span>{tr ? "Katalogda henüz yok." : "Not in the catalog yet."}</span>
               <a href={model.source} rel="noreferrer">{tr ? "Üretici sayfası" : "Manufacturer page"}</a></> :
             card === "failed" && <><span>{tr ? "Kataloğa ulaşılamadı." : "Catalog unavailable."}</span>
-              <button type="button" onClick={() => { title.current?.focus(); openCard(model.key); }}>{tr ? "Yeniden dene" : "Try again"}</button></>}
+              <button type="button" onClick={() => { title.current?.focus(); openCard(model.key); }}>{retryName(tr)}</button></>}
         </div>
       </div>
       <div className={u.buttons}>
@@ -285,7 +285,7 @@ export function Cylinder({ page }: { page: Page }) {
         </button>)}
       </div>
       <details className={u.sources} onToggle={event => {setListing(event.currentTarget.open); if(event.currentTarget.open) setAuto(false);}}>
-        <summary>{tr ? "Temsili görsel · Yapay zekâ" : "AI illustration"}</summary>
+        <summary>{drawingNote(tr)}</summary>
         <div>{orbitModels.map(m => <a key={m.key} href={m.source} rel="noreferrer">{m.name}
           {loaded[m.key] === "error" && (tr ? " (görsel yok)" : " (unavailable)")}</a>)}</div>
       </details>

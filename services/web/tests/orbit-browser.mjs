@@ -279,7 +279,7 @@ const scenarios = {
     await page.mouse.click(at.x,at.y);
     await stayed(page,"/en","Catalog unavailable.");
     state.status = 200;
-    await note(page).getByRole("button",{name:"Try again"}).click();
+    await note(page).getByRole("button",{name:"Retry",exact:true}).click();
     await landed(page,"en");
   },
   async "the keyboard reaches the maker link and the retry button"() {
@@ -298,7 +298,7 @@ const scenarios = {
     await reach(down.page,"dt",() => down.page.keyboard.press("ArrowRight"));
     await stayed(down.page,"/en","Catalog unavailable.");
     await down.page.keyboard.press("Tab");
-    assert.equal(await focused(down.page),"Try again");
+    assert.equal(await focused(down.page),"Retry");
     // A second failure must leave the keyboard on the name, and an arrow key must not lose it either.
     await down.page.keyboard.press("Enter");
     await stayed(down.page,"/en","Catalog unavailable.");

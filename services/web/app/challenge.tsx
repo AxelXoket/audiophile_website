@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pending } from "./Pending";
+import { Pending, retryName } from "./Pending";
 
 export type Challenge = { action: string; siteKey: string };
 type Widget = {
@@ -65,5 +65,5 @@ export function HumanCheck({ request, accept, tr }: {tr: boolean; request: Chall
   return <>{state === "waiting" && <Pending tr={tr} compact/>}<div ref={element} />
     {state === "expired" && <p role="alert">{tr ? "Doğrulamanın süresi doldu. Yeniden doğrula." : "Verification expired. Verify again."}</p>}
     {state === "failed" && <div role="alert"><p>{tr ? "Doğrulama açılamadı." : "Verification unavailable."}</p>
-      <button type="button" onClick={() => retry(n => n + 1)}>{tr ? "Tekrar dene" : "Try again"}</button></div>}</>;
+      <button type="button" onClick={() => retry(n => n + 1)}>{retryName(tr)}</button></div>}</>;
 }

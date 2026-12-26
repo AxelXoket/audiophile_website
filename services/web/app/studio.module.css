@@ -64,10 +64,21 @@ a.switchEntry,.plans a{color:var(--signal)}
 .desk ul{padding:0;list-style:none}
 .desk li,.entry{padding-block:12px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .desk li button,.body .entry button{margin-inline:auto 0}
+/* Two buttons of one row never part: the words take what is left beside them, or a line of their own on a phone. */
+.desk li button+button{margin-inline-start:0}
+.desk li:has(button+button)>span{flex:1}
+/* The picture of a saved model is as high as the button beside it. A name on two lines uses the padding, so every row keeps its height. */
+.desk li:has(>.portrait){flex-wrap:nowrap;min-height:77px;padding-block:7px;&>button{flex:none}}
+.desk .portrait{flex:none;width:clamp(32px,calc(18vw - 26px),48px);height:44px;margin-inline-end:-4px;object-fit:contain}
 .body p,.art p,.auth p{font-size:16px;margin-block:9px}
-.body [role=status]:not(:empty):not(.wait,.pulse),.warning,:is(.auth,.block) [role=alert],.auth [role=status]:not(:empty){padding:12px 16px;border-inline-start:3px solid var(--signal);background:var(--soft);color:var(--ink)}
-:is(.auth,.block) [role=alert]{border-color:var(--danger)}
-.block ul+*{margin-top:16px}
+.body [role=status]:not(:empty):not(.wait,.pulse),.warning,:is(.auth,.block,.product) [role=alert],.auth [role=status]:not(:empty){padding:12px 16px;border-inline-start:3px solid var(--signal);background:var(--soft);color:var(--ink)}
+:is(.auth,.block,.product) [role=alert]{border-color:var(--danger)}
+.product [role=alert]{margin-top:12px}
+.desk .block ul+*{margin-top:16px}
+/* The way to the catalog stands above the list and is no row of it. */
+a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--signal);font-weight:500;text-decoration:none;&::before{content:"+" / "";font-size:20px}}
+.block [data-final]:has(+button){margin-inline-end:16px}
+.block [data-enrollment]{display:inline-block;margin:0 12px 4px 0}
 .status{border-block:1px solid var(--line);padding-block:8px;margin:22px 0;gap:8px}
 .status output{display:flex;align-items:center;gap:10px;margin-right:auto}
 .status output:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--signal)}
@@ -88,6 +99,15 @@ a.switchEntry,.plans a{color:var(--signal)}
 .sheet{padding:clamp(22px,2.2vw,36px)}
 .sheet h1{font-size:clamp(34px,3.5vw,56px);letter-spacing:-.05em;margin:14px 0 24px}
 .auth small{margin-top:-12px}.auth .submit,.google{width:100%;min-height:48px;justify-content:center;font-size:16px}
+/* The eye stands inside the frame, at the end of the password. Both share one cell, so the row keeps the height of the field. */
+.auth .secret{
+  display:grid;grid-template-columns:minmax(0,1fr);
+  &>*{grid-area:1/1}
+  & input{padding-inline-end:var(--field)}
+  /* Edge draws an eye of its own. */
+  & input::-ms-reveal{display:none}
+  & button[type]{place-self:end;width:var(--small);min-height:var(--small);padding:0;margin:calc((var(--field) - var(--small))/2);--reach:calc((var(--small) - 46px)/2)}
+}
 /* The thirty days and the forgotten password share a line. A very narrow form puts one below the other. */
 .help{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:16px}.help>.remember{flex:1 1 100px}
 .auth>.switchEntry+.switchEntry{margin-inline-start:16px}
@@ -120,14 +140,12 @@ a.switchEntry,.plans a{color:var(--signal)}
 .composer .pulse{flex-wrap:nowrap;justify-content:flex-start}
 .composer .pulse [data-signal]{width:min(44%,88px)}
 .composer legend,.composer span{color:var(--signal);padding:0 5px}
-.composer span{font-weight:500}.composer textarea:disabled{padding:16px 4px;resize:none;border:0}
+.composer span{font-weight:500}.composer textarea:disabled{height:44px;padding:0 4px;resize:none;border:0}
 .composer select:disabled{margin:0;width:auto;max-width:72%;padding:8px;font-size:14px;border-color:var(--line)}
 .composer button:disabled{background:var(--soft);min-width:44px;padding:10px}
 
-.preview[data-preview][inert] .readOnly{display:inline-flex;align-items:center;gap:6px;font-weight:500;
-  font-size:13px;color:var(--signal);background:var(--soft);border-radius:4px;padding:5px 9px;margin-right:auto}
 .preview[data-preview][inert] .suggestions>button:disabled,
-.preview[data-preview][inert] .composer:disabled{border:1px dashed var(--sub);background:var(--soft)}
+.preview[data-preview][inert] .composer:disabled{border:1px dashed var(--sub);background:var(--soft);opacity:1}
 .preview[data-preview][inert] .composer :is(textarea,select,button):disabled{color:var(--sub);background:transparent}
 .preview[data-preview][inert] .composer :is(select,button):disabled{border-color:var(--sub)}
 
@@ -144,7 +162,7 @@ a.switchEntry,.plans a{color:var(--signal)}
  .access{max-width:510px}.art{display:none}
  .sheet{padding:22px 16px}
  .find{margin-top:22px}
- .side{grid-template-columns:repeat(2,minmax(0,1fr))}.side a{font-size:14px;padding:9px}
+ .side{display:flex;flex-wrap:wrap}.side a{font-size:clamp(13px,4vw,14px);padding:9px clamp(6px,calc(7.5vw - 18px),9px)}
  .tail,.links,.discover{gap:0 16px}.paths{gap:16px}.links{row-gap:10px}
  .utility a{font-size:13px;gap:4px}.toolbar,.composer{padding:12px}
  .limits div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -224,6 +242,7 @@ a.switchEntry,.plans a{color:var(--signal)}
 .detail .product>.compact>:is(.specifications,div:last-child){grid-column:1/-1;margin:0}
 .detail .product .offerSummary>a.watch{min-height:var(--field);padding:8px 16px;text-decoration:none}
 .detail .previews{display:flex;align-items:center;flex-wrap:wrap;gap:0 22px;margin:8px 0 18px}
+.detail .previews>span{color:var(--sub);font-size:13px}
 .detail .previews>a{display:inline-flex;align-items:center;min-height:44px;font-weight:500;text-underline-offset:4px}
 .detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child)){
   display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px;
@@ -246,13 +265,14 @@ a.switchEntry,.plans a{color:var(--signal)}
  /* The dates of a session take three lines here. */
  .hold{min-height:3lh}
  .body h1{margin:8px 0 16px}
- .desk{padding-block:16px}.side{margin-bottom:16px}
+ .desk{padding-block:16px}.side{margin-bottom:12px;padding-bottom:8px}
  .desk .block{margin:16px 0}
  /* The loading line stands beside the heading, so nothing below it moves. */
  .body{position:relative}.body>.pulse{position:absolute;inset:0 0 auto auto;min-height:0;gap:8px}.body>.pulse [data-signal]{width:64px;height:24px}
  .desk button{margin:4px 8px 4px 0}
  /* A row with one link opens from anywhere but its button. */
  .desk li:has(>span>a:only-of-type){position:relative}
+ .desk li:has(button+button)>span{flex-basis:100%}
  .desk li>span>a:only-of-type::after{content:"";position:absolute;inset:0}
  /* The main action of a form is as wide as its fields. */
  .desk form button:not([type=button],[aria-label]){justify-self:stretch;margin-inline:0}

@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import { Masthead } from "./CatalogViews";
 import { ProductLink } from "./Reading";
 import { browseUrl } from "./catalogDesign";
+import { drawingNote, models } from "./illustrations";
 import { arrival, entryTarget, entryUrl, googleSelection, mailConfirmed, rememberGoogle, sections, topPlace, workspace, workspaceUrl, type Area, type Entry } from "./journey";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
@@ -13,7 +14,7 @@ import entry from "./starlight.module.css";
 import { usedChallenge } from "./challenge";
 import { SignIn } from "./sign-in";
 import { actions } from "./actions";
-import { Pending } from "./Pending";
+import { Pending, retryName } from "./Pending";
 import { Driver, Guest, Plans, Preview } from "./Studio";
 import { AccountTools, saveFile } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
@@ -228,17 +229,23 @@ export default function Member() {
   const preview = area === "research" || area === "assistant";
   const shown = (...names: Area[]) => names.includes(area);
   const period = view.kind === "member" && view.period;
+  // The saved models on this page of the list, each with the drawing of exactly that variant where one exists.
+  const saved = (view.kind === "member" && view.collection || []).slice(offset,offset+6)
+    .map(item => ({ item, art: models.find(model => model.cards?.includes(item.variantId)) }));
 
   const level = period ? premium ? "Premium" : tr ? "Ücretsiz" : "Free" : tr ? "Üyelik alınamadı" : "Membership unavailable";
   const access = mode || area === "account";
   const guest = view.kind === "signed-out";
-  const over = !guest ? "" : again ? tr ? "İşlem tamamlanmadı. Yeniden giriş yapıp tekrar dene." : "That did not go through. Sign in again and retry." :
+  // What the top bar knows about the reader. It keeps the last answer while the account is read again or cannot be read, so its account item does not change back and forth.
+  const reader = useRef<boolean | undefined>(undefined);
+  if (view.kind === "member") reader.current = true; else if (guest) reader.current = false;
+  const over = !guest ? "" : again ? tr ? "İşlem tamamlanmadı. Yeniden giriş yap, sonra yeniden dene." : "That did not go through. Sign in again and retry." :
     view.ended ? tr ? "Oturumun sona erdi. Yeniden giriş yap." : "Your session ended. Sign in again." : "";
   const opposite = { ...page, lang:tr ? "en" as const : "tr" as const };
   const language = mode ? entryUrl(mode,{ ...target,page:opposite }) : workspaceUrl(area,opposite,target.ids);
   const identity = view.kind === "member" ? tr ? "Oturum açık" : "Signed in" :
     guest ? tr ? "Oturum kapalı" : "Signed out" :
-      view.kind === "unavailable" ? tr ? "Hesaba ulaşılamadı" : "Account unavailable" : "";
+      view.kind === "unavailable" ? tr ? "Hesap servisi şu an cevap vermiyor." : "The account service is not answering right now." : "";
   // A member may be known while one part of the answer is missing. Name that part and offer another read.
   const gap = view.kind !== "member" ? "" : [
     area === "collection" && !view.collection && (tr ? "Koleksiyon alınamadı" : "Collection unavailable"),
@@ -251,7 +258,7 @@ export default function Member() {
   const ready = !signIn && !loginPage && !busy && (guest || view.kind === "member");
   const sky = mode && signIn;
   return <div className={sky ? s.site + " " + entry.cosmos : ready ? s.site + " " + m.ready : s.site}>
-    <Masthead tr={tr} page={page} other={language} back={catalog} place={loginPage ? undefined : place} inside={area !== place}/>
+    <Masthead tr={tr} page={page} other={language} back={catalog} place={loginPage ? undefined : place} inside={area !== place} member={reader.current}/>
     {signIn || loginPage ? <div className={s.wrap + " " + c.access + (sky ? " " + entry.layout : "")}>
       {!mode && <div className={c.art}>
         <Driver/>
@@ -265,7 +272,7 @@ export default function Member() {
         <div className={c.sheet}>
           <h1>{heading}</h1>
           {view.kind === "loading" ? <Pending tr={tr}/> :
-            <><p role="alert">{identity}</p><button onClick={() => void run(c => c.refresh())}>{tr ? "Yenile" : "Refresh"}</button></>}
+            <><p role="alert">{identity}</p><button onClick={() => void run(c => c.refresh())}>{retryName(tr)}</button></>}
         </div>
       </>}
     </div> : access && view.kind === "loading" ? <div className={s.wrap + " " + c.unsettled}><h1>{title}</h1><Pending tr={tr}/>
@@ -286,11 +293,11 @@ export default function Member() {
         {view.kind === "loading" ? <Pending tr={tr} compact={preview}/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
           <output>{access ? identity : gap || identity}</output>
           {view.kind === "member" && access && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
-          {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{tr ? "Yenile" : "Refresh"}</button>}
+          {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{retryName(tr)}</button>}
         </div>}
         {busy && view.kind !== "loading" && <Pending tr={tr} compact/>}
         {guest && <Guest target={target} reason={over}/>}
-        {area === "premium" && view.kind !== "member" && <p>{tr ? "Yeni üyelik satışı kapalı." : "Sales closed"}</p>}
+        {area === "premium" && guest && <p>{tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed."}</p>}
         {view.kind === "member" && <>
           {shown("account","premium") && <div className={c.block}>
             <h2>{tr ? "Üyeliğim" : "Membership"}</h2>
@@ -298,22 +305,26 @@ export default function Member() {
             {period && period.state !== "none" && <p>{periodLabels[period.state][tr ? 0 : 1]} {period.cadence === "monthly" ? tr ? "· Aylık" : "· Monthly" :
               period.cadence === "yearly" ? tr ? "· Yıllık" : "· Yearly" : ""}
               {period.paidUntil && <> · {tr ? "Ödenmiş süre sonu" : "Paid through"} <LocalTime value={period.paidUntil} tr={tr}/></>}</p>}
-            <p>{view.sales === "closed" ? tr ? "Yeni üyelik satışı kapalı." : "Sales closed" : tr ? "Satış bilgisi alınamadı." : "Sales unavailable"}</p>
+            {/* Sales concern a member who is known to have no Premium. A Premium member reads the state of the own membership above. */}
+            {period && !premium && <p>{view.sales === "closed" ? tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed." : tr ? "Satış bilgisi alınamadı." : "Sales unavailable"}</p>}
           </div>}
           {shown("collection") && <div className={c.block}>
             {view.collection?.length === 0 && <p>{tr ? "Henüz kayıtlı model yok." : "No saved models yet."}</p>}
-            <a className={view.collection?.length === 0 ? c.collect+" "+s.tune : undefined} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
-            {view.collection?.length ?
-              <ul>{view.collection.slice(offset,offset+6).map(item => <li key={item.variantId}>
-                {/* One item of the row: the name and, under it, the line on what the model is. */}
-                <span><ProductLink id={item.variantId} page={page} resolve about gone={!item.available}/></span>
-                <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>
-              </li>)}</ul> : null}
+            <a className={view.collection?.length === 0 ? c.collect+" "+s.tune : c.add} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
+            {saved.length > 0 && <ul>{saved.map(({ item, art }) => <li key={item.variantId}>
+              {/* The picture decorates, so it has no name of its own: the name of the model stands beside it. */}
+              {art && <img className={c.portrait} src={art.src} alt="" width="384" height="384" decoding="async"/>}
+              {/* One item of the row: the name and, under it, the line on what the model is. */}
+              <span><ProductLink id={item.variantId} page={page} resolve about gone={!item.available}/></span>
+              <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>
+            </li>)}</ul>}
+            {saved.some(row => row.art) && <p><small>{drawingNote(tr)}</small></p>}
             {offset > 0 && <button onClick={() => move(offset-6)}>{tr ? "Önceki" : "Previous"}</button>}
             {view.collection && offset+6 < view.collection.length && <button onClick={() => move(offset+6)}>{tr ? "Sonraki" : "Next"}</button>}
           </div>}
           {shown("privacy") && <div className={c.block}>
             <p>{tr ? "Kaydedilmeyen sohbetler 24 saat sonra silinir." : "Unsaved chats are deleted after 24 hours."}</p>
+            {view.save !== null && <p>{tr ? "Sohbet kaydı" : "Chat saving"} · {view.save ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>}
             {view.save !== null && <button disabled={busy} onClick={() => void run(c => c.setHistory(!view.save))}>
               {view.save ? tr ? "Sohbet kaydını durdur" : "Stop saving new chats" : tr ? "Yeni sohbetleri kaydet" : "Save new chats"}
             </button>}

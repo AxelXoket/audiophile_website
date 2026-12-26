@@ -99,7 +99,7 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
   .nav a:not([aria-current],[data-next]):hover::after{transform:scaleX(.5)}
 }
 .head a:active{color:var(--wave-hi)}
-.banner{position:relative;isolation:isolate;border-bottom:1px solid #211b1410;background:#eeeae6;overflow:hidden}
+.banner{position:relative;isolation:isolate;border-bottom:1px solid #211b1410;background:var(--soft);overflow:hidden}
 .banner::before{content:"";position:absolute;inset:0;z-index:-1;background:url("./assets/hero.webp") 50% 49%/cover no-repeat}
 .banner>.wrap{display:flex;align-items:center;min-height:clamp(232px,17.4vw,306px);padding-block:36px}
 .intro {color:#1c1c1e}
@@ -167,7 +167,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick){
   --face:var(--ground);--hold:var(--thin);--halo:var(--face);--mist:color-mix(in srgb,var(--halo) calc(var(--sky,0)*100%),#0000);
   position:relative;isolation:isolate;overflow:clip;padding-inline:14px;color:var(--ink);border:1px solid #0000;border-radius:var(--corner);
-  background:linear-gradient(var(--face) 0 0) padding-box,conic-gradient(from 200deg,var(--hold)) border-box;
+  background:linear-gradient(var(--face) 0 0) padding-box,conic-gradient(from var(--from,200deg),var(--hold)) border-box;
   text-shadow:0 0 2px var(--mist),0 0 3px var(--mist),0 0 5px var(--mist),0 0 8px var(--mist),0 0 12px var(--mist);
   &::before,&::after{content:"";position:absolute;z-index:-1;pointer-events:none;opacity:var(--sky,0);transition:opacity .45s var(--motion)}
   /* The frequency line. Low hills cut into bars of one pixel. */
@@ -192,7 +192,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
     @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--face:color-mix(in srgb,var(--danger) 9%,var(--ground))}}
   }
   /* An icon and an action inside a line are small. Under a pointer only the rim lights up. They leave room for a finger around them. */
-  &:where([aria-label],[aria-expanded],[aria-pressed]:not(.controls>*),.pick):where(:not(.tune)){
+  &:where([aria-label],[aria-expanded]:not(section>*),[aria-pressed]:not(.controls>*),.pick):where(:not(.tune)){
     overflow:visible;padding-inline:0;border-radius:22px;text-shadow:none;
     &::before{content:none}
     &::after{inset:var(--reach,0px);z-index:auto;pointer-events:auto;background:none;filter:none;animation:none}
@@ -282,6 +282,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .photo figcaption{position:relative;z-index:1;height:auto;min-height:var(--caption-size)}
 .save{position:absolute;top:8px;right:8px;width:44px;height:44px;z-index:2}
 :global(html[data-theme=dark]) .save:focus-visible{box-shadow:0 0 0 3px #1c1c1e,0 0 0 7px #1c1c1e}
+.site .save[aria-busy=true]{--from:var(--ring);--hold:#0000 25%,var(--signal);border-width:2px;color:var(--sub);opacity:1;animation:turn 1.1s linear infinite}
 .save[aria-pressed=true] svg{animation:mark .39s var(--motion)}
 @keyframes mark{0%{transform:translateY(-3px)}50%{transform:translateY(2px)}100%{transform:none}}
 .facts{padding:0 20px 14px;flex:1}
@@ -411,6 +412,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .controls .save{position:relative;inset:auto}
 .controls>[aria-pressed]:not(.save){padding-inline:16px}
 .controls .primary{flex:1}
+.controls>a{display:inline-flex;align-items:center;min-height:44px}
 .wave{background:var(--ground);display:grid;place-items:center;min-height:inherit}
 .wave [data-signal]{width:min(82%,540px);height:156px}
 [data-signal]{position:relative;display:block;min-width:0}
@@ -425,11 +427,16 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .single>article>:not(.pictures,h1){margin-left:51%}
 .single>article>h1,.compare>article>h1{font-size:clamp(28px,3.8vw,54px);margin-bottom:26px}
 .single>article>*+*,.compare>article>*+*,.site>.wrap>section>*+*{margin-top:12px}
+.single section>*+*{margin-top:8px}
 .compare{grid-auto-flow:column;grid-auto-columns:minmax(min(345px,46%),1fr);overflow:auto;scroll-snap-type:x proximity}
 .compare>article{scroll-snap-align:start}
 .compare>article>h1{font-size:clamp(17px,2.1vw,36px)}
 .site>.wrap>section,.site>.wrap>h2{margin-bottom:22px}
-.curve svg{max-width:700px;width:100%}
+.curve svg{display:block;width:100%}
+/* The labels of the axes are as wide as the picture. Both frequencies stand under its corners. */
+.curve>:is(svg,[aria-hidden]){max-width:700px}
+.curve>[aria-hidden]{color:var(--sub);font-size:12px}
+.ends{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
 .curve details{max-height:240px;overflow:auto}
 .curve summary{cursor:pointer}
 @media(max-width:1180px){
@@ -522,9 +529,9 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .grid[data-list=true] .photo{grid-row:1/4;align-self:stretch}.grid[data-list=true] .facts{grid-column:2/4}
   .grid[data-list=true] .title{grid-column:2/4}
   .grid[data-list=true] .meta{grid-column:2/3;grid-row:3;margin-inline:10px 0;gap:8px}.grid[data-list=true] .save{grid-column:3;grid-row:3}
-  .bar{grid-template-areas:"filters sort view" "group group group" "total total total";gap:8px;padding-block:12px}
-  /* The fits stay on one line and scroll sideways. They run to the edge of the screen, so a hidden one shows its start. */
-  .group{justify-content:space-between;flex-wrap:nowrap;gap:8px;margin:-5px -16px;padding:5px 16px;scroll-padding-inline:16px;font-size:13px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}.group>*{flex:none}
+  .bar{grid-template-areas:"filters sort view" "group group group" "total total total";gap:4px 8px;padding-block:12px 8px}
+  /* Fits that do not share one line take a second one. The gap keeps a focus outline clear of the row above. */
+  .group{gap:4px 14px;font-size:13px;white-space:nowrap}
   .result{margin-left:0;font-size:12px}
   .notice{margin-bottom:8px}
   .controls,.angles{gap:8px}

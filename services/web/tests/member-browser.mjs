@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { address, modelName, openSite, parallel, settled } from "./local-site.mjs";
+import { address, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
 import { memberReady } from "./screen-matrix.mjs";
 
 // Member pages open with their own content. A button appears only for a choice or a retry.
@@ -12,14 +12,14 @@ const requests = count => ({headers:{...headers,"Content-Disposition":"attachmen
     ({id:uuid(i+1),operation:"research",createdAt:"2026-12-20T12:00:00Z",variantIds:["one"],lang:"en",topics:[],maximum:null,
       destination:null,preferences:[]}))}});
 const words = {
-  tr:{list:"Oturumları göster",current:/Bu oturum/,alerts:"Takipleri getir",inbox:"Bildirimleri getir",read:"Okundu işaretle",save:"Takibi kaydet",out:"Çıkış yap",refresh:"Yenile",
+  tr:{list:"Oturumları göster",current:/Bu oturum/,alerts:"Takipleri getir",inbox:"Bildirimleri getir",read:"Okundu işaretle",save:"Takibi kaydet",out:"Çıkış yap",refresh:"Yeniden dene",
     open:"Oturum açık",history:"İstek geçmişi",library:"Araştırma kütüphanesi",empty:"Kütüphane boş.",catalog:"Kataloğa git",remove:"Takibi kaldır",
-    invite:"Kişisel alanına erişmek için giriş yap.",closed:"Oturum kapalı",lost:"Hesaba ulaşılamadı",erase:"İsteği sil",
+    invite:"Kişisel alanına erişmek için giriş yap.",closed:"Oturum kapalı",lost:"Hesap servisi şu an cevap vermiyor.",erase:"İsteği sil",
     unwatched:"Henüz takip yok.",silent:"Yeni bildirim yok.",setup:"Doğrulayıcı kur",confirm:"Doğrulayıcıyı onayla",gate:/etkin Premium/,
     noCollection:"Koleksiyon alınamadı",noPlan:"Üyelik alınamadı",noChoice:"Kayıt tercihi alınamadı"},
-  en:{list:"List sessions",current:/Current session/,alerts:"List watches",inbox:"List notifications",read:"Mark read",save:"Save watch",out:"Sign out",refresh:"Refresh",
-    open:"Signed in",history:"Request history",library:"Research library",empty:"No reports yet.",catalog:"Open catalog",remove:"Remove watch",
-    invite:"Sign in to access your account.",closed:"Signed out",lost:"Account unavailable",erase:"Delete request",
+  en:{list:"List sessions",current:/Current session/,alerts:"List watches",inbox:"List notifications",read:"Mark read",save:"Save watch",out:"Sign out",refresh:"Retry",
+    open:"Signed in",history:"Past requests",library:"Research library",empty:"No reports yet.",catalog:"Open catalog",remove:"Remove watch",
+    invite:"Sign in to access your account.",closed:"Signed out",lost:"The account service is not answering right now.",erase:"Delete request",
     unwatched:"No watches yet.",silent:"No notifications.",setup:"Set up authenticator",confirm:"Confirm authenticator",gate:/active Premium/,
     noCollection:"Collection unavailable",noPlan:"Membership unavailable",noChoice:"History preference unavailable"}
 };
@@ -121,12 +121,16 @@ for (const lang of ["tr","en"]) {
     return restarted++ ? {status:409,headers,body:""} : {...page,json:{...page.json,next:uuid(9)}};
   });
   const chats = {save:false};
-  check("a download forgets its next page when the account is read again in place","premium","/privacy",async ({button}) => {
+  check("a download forgets its next page when the account is read again in place","premium","/privacy",async ({button,text}) => {
     await button(firstPage).click();
     await button(nextPage).waitFor();
     // Saving the choice reads the account again on the same page, and the account starts every download over.
+    const saving = state => text((tr ? "Sohbet kaydı · " : "Chat saving · ")+state);
+    await saving(tr ? "Kapalı" : "Off").waitFor();
     await button(tr ? "Yeni sohbetleri kaydet" : "Save new chats").click();
     await button(tr ? "Sohbet kaydını durdur" : "Stop saving new chats").waitFor();
+    // The state above the button follows the change, and only one state shows.
+    assert.deepEqual([await saving(tr ? "Açık" : "On").count(),await saving(tr ? "Kapalı" : "Off").count()],[1,0]);
     assert.equal(await button(nextPage).count(),0);
     assert.equal(await button(firstPage).count(),1);
   },(request,url) => {
@@ -197,7 +201,7 @@ for (const lang of ["tr","en"]) {
     await button(tr ? "Anahtarı kopyala" : "Copy key").click();
     await held(tr ? "Kopyalandı." : "Copied.",tr ? "İki adımlı doğrulama" : "Two-step verification");
     await button(tr ? "Tüm oturumları kapat" : "Sign out everywhere").click();
-    await held(failed,tr ? "Cihazlar ve oturumlar" : "Devices and sessions");
+    await held(failed,tr ? "Oturumlar" : "Sessions");
     await button(tr ? "Hesabı sil" : "Delete account").click();
     await button(tr ? "Kalıcı olarak sil" : "Delete for good").click();
     await held(failed,tr ? "Hesabı sil" : "Delete account");
@@ -267,10 +271,14 @@ for (const lang of ["tr","en"]) {
     check("a missing part offers another read on "+path,"premium",path,async ({page,button,text}) => {
       await text(line).waitFor();
       assert.equal(await page.getByText(w.gate).count(),0);
+      // No state of chat saving shows while the choice is unread. It shows once the choice is read.
+      const saving = page.getByText(tr ? "Sohbet kaydı ·" : "Chat saving ·");
+      assert.equal(await saving.count(),0);
       down = false;
       await button(w.refresh).click();
       await text(line).waitFor({state:"detached"});
       assert.equal(await button(w.refresh).count(),0);
+      if (path === "/privacy") await saving.waitFor();
     },(request,url) => url.pathname === "/api/v1/"+api && down ? {status:503,headers,body:""} : undefined);
   }
 
@@ -371,9 +379,47 @@ for (const lang of ["tr","en"]) {
         {variantId:"one",reason:"within-budget",offer:{source:"Test offer",total:120,destination:{market:"DE",shipTo:"FR",currency:"EUR"},observedAt:at(-1000),validUntil:at(120000)}},
         {variantId:"two",reason:"reference"}]}}};
   });
-  check("a saved model shows what it is under its name","premium","/collection",async ({page,button}) => {
+  // The exact variant that one of the drawings shows.
+  const drawn = "gtin-04961310152406", note = tr ? "Temsili görsel · Yapay zekâ" : "AI illustration";
+  check("a saved model that was drawn shows its drawing in a row of the same height","premium","/collection",async ({page,button,text}) => {
+    const rows = page.locator("li").filter({has:button(tr ? "Kaldır" : "Remove")});
+    await page.locator("li [data-about]").nth(1).waitFor();
+    await page.waitForFunction(() => { const art = document.querySelector("li img"); return art?.complete && art.naturalWidth > 0; });
+    const got = {}, want = {};
+    for (const width of [320,390,768,1000,1440]) {
+      await page.setViewportSize({width,height:800});
+      const seen = await rows.evaluateAll(list => list.map(row => {
+        const art = row.querySelector("img"), name = row.querySelector("a"), press = row.querySelector("button");
+        const box = node => node.getBoundingClientRect(), middle = node => (box(node).top+box(node).bottom)/2;
+        return {first:row.firstElementChild.tagName,alt:art ? art.getAttribute("alt") : null,
+          art:art && {width:Math.round(box(art).width),height:Math.round(box(art).height),fit:getComputedStyle(art).objectFit,
+            before:box(art).right <= box(name).left,centred:Math.abs(middle(art)-middle(row)) < 1.5,
+            opens:name.contains(document.elementFromPoint((box(art).left+box(art).right)/2,middle(art)))},
+          row:Math.round(box(row).height),press:[Math.round(box(press).right),Math.round(box(press).top-box(row).top)]};
+      }));
+      const [drawing,plain] = seen, art = drawing.art ?? {};
+      got[width] = {
+        // Only the model that was drawn has a picture. It decorates, so it carries no name, and it stands first in its row.
+        rows:seen.map(row => [row.first,row.alt,!!row.art]),
+        // The picture stands before the name and in the middle of the row. It is whole, 44 high and 32 to 48 wide.
+        picture:[art.before,art.centred,art.fit,art.width >= 32 && art.width <= 48,art.height],
+        // A row with a picture is as high as one without, also where its name takes two lines, and its button keeps its place.
+        row:[drawing.row,drawing.press],
+        // On a phone the whole row opens the model, and the picture is part of the row.
+        opens:art.opens};
+      want[width] = {rows:[["IMG","",true],["SPAN",null,false]],picture:[true,true,"contain",true,44],row:[plain.row,plain.press],opens:width <= 600};
+    }
+    assert.deepEqual(got,want);
+    // The picture is one of the app's own files, and one line under the list says what it is.
+    assert.match(await page.locator("li img").getAttribute("src"),/^\/assets\/[\w.-]+\.webp$/);
+    assert.equal(await text(note).count(),1);
+  },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:[drawn,"two"].map(variantId => ({variantId,available:true}))} :
+    url.pathname === "/api/v1/products/"+drawn ? productReply(url,{id:drawn,brand:"Studio",model:"Reference 01",form:"over-ear"}) : undefined);
+  check("a saved model shows what it is under its name","premium","/collection",async ({page,button,text}) => {
     const about = page.locator("li [data-about]");
     await about.nth(1).waitFor();
+    // Neither model was drawn: no picture and no note.
+    assert.equal(await page.locator("li img").count()+await text(note).count(),0);
     assert.deepEqual(await about.allInnerTexts(),Array(2).fill(tr ? "Kulak çevreleyen" : "Over-ear"));
     // The line stands under the name and starts where the name starts. The button keeps its place at the end of the row.
     const rows = await page.locator("li").filter({has:page.locator("[data-about]")}).evaluateAll(list => list.map(row => {
@@ -410,6 +456,8 @@ for (const lang of ["tr","en"]) {
     assert.ok(await text(w.open).isVisible() && await button(w.out).isVisible());
     assert.equal(await button(w.refresh).count(),0);
   });
+  // The links to sign-in in the page itself, without the item of the top bar.
+  const invitations = async page => await page.locator("a[href*='/login']").count()-await page.locator("header a[href*='/login']").count();
   for (const section of ["collection","premium","privacy","security","history","watches","notifications","research","assistant"]) {
     check(section+" opens with its content","premium","/"+section,async ({button,text}) => {
       for (const item of [text(w.open),button(w.out),button(w.refresh)]) assert.equal(await item.count(),0);
@@ -417,7 +465,9 @@ for (const lang of ["tr","en"]) {
     check(section+" gives a guest one invitation","guest","/"+section,async ({page,button,text}) => {
       await text(w.invite).waitFor();
       assert.equal(await text(w.closed).count()+await button(w.refresh).count(),0);
-      assert.equal(await page.locator("main,body").first().locator("a[href*='/login']").count(),1);
+      // The page invites once. The top bar offers sign-in too, except on the pages of the account place, where its item marks the place.
+      assert.deepEqual([await invitations(page),await page.locator("header a[href*='/login']").count()],
+        [1,["privacy","security","history"].includes(section) ? 0 : 1]);
     });
     check(section+" explains a lost account","lost","/"+section,async ({button,text}) => {
       await text(w.lost).waitFor();
@@ -430,7 +480,7 @@ for (const lang of ["tr","en"]) {
     await page.getByRole("status").filter({hasText:over}).waitFor();
     assert.equal(await text(w.invite).count(),0);
     assert.equal(await page.getByText(tr ? "Değişiklik kaydedilemedi. Yeniden dene." : "Could not save. Try again.").count(),0);
-    assert.equal(await page.locator("main,body").first().locator("a[href*='/login']").count(),1);
+    assert.equal(await invitations(page),1);
   },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:[{variantId:"one",available:true}]} :
     url.pathname === "/api/v1/collection/one" ? {status:401,headers,body:""} : undefined);
   check("a session that closes during a download says why and asks for no retry","premium","/privacy",async ({page,button,text}) => {
@@ -468,9 +518,120 @@ for (const lang of ["tr","en"]) {
     assert.doesNotMatch(line,/2026-12-20T12|1234\.5 /);
     assert.match(line,tr ? / · 1\.234,50 TRY \(/ : / · 1,234\.50 TRY \(/);
     assert.doesNotMatch(line,/\bone\b/);
+    // It says what happened. The bare name of the topic would say nothing.
+    assert.match(line,tr ? / · Fiyat hedefine indi · / : / · The price reached your target · /);
+    assert.doesNotMatch(line,tr ? / · Fiyat · / : / · Price · /);
   },(request,url) => url.pathname === "/api/v1/notifications" ? {headers,json:[{id:uuid(1),watchId:uuid(2),variantId:"one",topic:"price",
     occurredAt:"2026-12-20T12:00:00Z",read:false,destination:place,details:{source:"Studio",condition:"new",total:1234.5,url:"https://store.example/one"}}]} : undefined,
     {timezoneId:"Asia/Tokyo"});
+  // The top bar offers sign-in to a visitor and the account to a member, on the member pages too.
+  for (const [role,path,names] of [["guest","/premium",tr ? ["Giriş yap","Hesabım"] : ["Sign in","Account"]],
+    ["free","/collection",tr ? ["Hesabım","Giriş yap"] : ["Account","Sign in"]]])
+    check("the top bar of a member page knows who reads it, "+role,role,path,async ({page}) => {
+      const bar = page.locator("header");
+      await bar.getByRole("link",{name:names[0],exact:true}).waitFor();
+      assert.equal(await bar.getByRole("link",{name:names[1],exact:true}).count(),0);
+    });
+  const slow = {};
+  check("the top bar keeps its item while the account is read again","guest","/premium",async ({page}) => {
+    const bar = page.locator("header"), names = tr ? ["Giriş yap","Hesabım"] : ["Sign in","Account"];
+    const items = async () => [await bar.getByRole("link",{name:names[0],exact:true}).count(),await bar.getByRole("link",{name:names[1],exact:true}).count()];
+    await bar.getByRole("link",{name:names[0],exact:true}).waitFor();
+    // The next read of the account waits for this check. Meanwhile the bar says what it said.
+    let answer; slow.me = new Promise(done => { answer = done; });
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await page.getByRole("status").filter({hasText:tr ? "Yükleniyor" : "Loading"}).first().waitFor();
+    const during = await items();
+    answer();
+    await page.getByText(w.invite,{exact:true}).waitFor();
+    assert.deepEqual([during,await items()],[[1,0],[1,0]]);
+  },async (request,url) => { if (url.pathname === "/api/v1/me" && slow.me) await slow.me; });
+  check("a closed research says so and offers nothing to try again","premium","/history",async ({page,button,text,calls}) => {
+    await text(tr ? "Yeni araştırma şu an kapalı." : "New research is closed right now.").waitFor();
+    // It is a state and no failed read: one read, and no button that would read again.
+    assert.deepEqual([calls.filter(call => call === "GET research").length,await button(w.refresh).count()],[1,0]);
+  });
+  // Sales are told to a visitor and to a member who is known to have no Premium.
+  for (const [role,told,line,answer] of [["premium",0,tr ? "Üyeliğim" : "Membership"],["free",1,tr ? "Ücretsiz" : "Free"],["guest",1,w.invite],
+    ["premium",0,w.noPlan,(request,url) => url.pathname === "/api/v1/membership" ? {status:503,headers,body:""} : undefined],
+    ["lost",0,w.lost,(request,url) => url.pathname === "/api/v1/me" ? {status:503,headers,body:""} : undefined]])
+    check("sales are told only where they matter, "+role+(answer ? " unread" : ""),role,"/premium",async ({text}) => {
+      await text(line).first().waitFor();
+      const sales = text(tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed.");
+      if (told) await sales.waitFor();
+      assert.equal(await sales.count(),told);
+    },answer);
+  check("a price watch shows its target and a stock watch shows none","premium","/watches",async ({page,button}) => {
+    const rows = page.locator("li").filter({has:button(w.remove)});
+    await rows.nth(1).waitFor();
+    const [price,stock] = await rows.allInnerTexts();
+    assert.match(price,tr ? / · Fiyat · Hedef 1\.234,50 TRY · / : / · Price · Target 1,234\.50 TRY · /);
+    assert.doesNotMatch(stock,/Hedef|Target/);
+  },(request,url) => url.pathname === "/api/v1/watchlist" ? {headers,json:[
+    {id:uuid(4),variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place,paused:false},
+    {id:uuid(5),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]} : undefined);
+  check("the watch form names the model it is for","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
+    const form = page.locator("form").filter({has:button(w.save)});
+    await form.getByRole("link",{name:modelName("one"),exact:true}).waitFor();
+    assert.match(await form.locator("p").first().innerText(),tr ? /^Takip edilecek model · / : /^Model to watch · /);
+    // The model stands in the form only: no row of chosen models repeats it above.
+    const address = await form.getByRole("link",{name:modelName("one"),exact:true}).getAttribute("href");
+    assert.equal(await page.locator("a[href='"+address+"']").count(),1);
+  });
+  for (const area of ["research","assistant"])
+    check("a preview says once that it is closed, "+area,"premium","/"+area,async ({page}) => {
+      const panel = page.locator("[data-preview]");
+      await panel.waitFor();
+      assert.equal(await page.getByRole("status").filter({hasText:tr ? "henüz kullanılamıyor" : "not available yet"}).count(),1);
+      // The panel is read: its own words are there. It repeats the closed state neither as a label nor in its field.
+      const words = await panel.innerText();
+      assert.match(words,tr ? /Seçilen modeller/ : /Selected models/);
+      assert.doesNotMatch(words,tr ? /Önizleme|kapalı|kullanılamıyor/i : /Preview|unavailable|not available/i);
+      assert.equal(await panel.locator("textarea").getAttribute("placeholder"),null);
+    });
+  check("an open research shows its budget and no closed line","premium","/history",async ({page,text}) => {
+    await text(tr ? "Günlük bakiye" : "Daily balance").waitFor();
+    assert.equal(await text(tr ? "Yeni araştırma şu an kapalı." : "New research is closed right now.").count(),0);
+  },(request,url) => url.pathname === "/api/v1/research" ? {headers,json:{items:[],next:null,allowance:{asOf:new Date().toISOString(),defaultProvider:"local",
+    assistantCeilingMicros:1000000,researchCeilingMicros:1000000,dailyRemainingMicros:5000000,monthlyRemainingMicros:9000000,openSlots:2}}} : undefined);
+  // Every topic has its own sentence. The order is the order of the answer.
+  const topics = [["price",tr ? "Fiyat hedefine indi" : "The price reached your target"],["restock",tr ? "Yeniden stokta" : "Back in stock"],
+    ["alternative",tr ? "Alternatif daha ucuz" : "The alternative costs less"],["launch",tr ? "Çıkış duyuruldu" : "Launch announced"],
+    ["update",tr ? "Güncelleme duyuruldu" : "Update announced"],["issue",tr ? "Sorun duyuruldu" : "Issue announced"],
+    ["firmware",tr ? "Donanım yazılımı duyuruldu" : "Firmware announced"],["promotion-start",tr ? "İndirim başlangıcı duyuruldu" : "Promotion start announced"],
+    ["promotion-end",tr ? "İndirim sonu duyuruldu" : "Promotion end announced"]];
+  check("every notification says what happened in its own words","premium","/notifications",async ({page}) => {
+    const rows = page.locator("li").filter({has:page.locator("time")});
+    await rows.nth(topics.length-1).waitFor();
+    const said = (await rows.allInnerTexts()).map(line => line.split(" · ")[1]);
+    assert.deepEqual(said,topics.map(([,sentence]) => sentence));
+  },(request,url) => url.pathname === "/api/v1/notifications" ? {headers,json:topics.map(([topic],index) => ({id:uuid(index+1),watchId:uuid(1),
+    variantId:"one",topic,occurredAt:"2026-12-20T12:00:00Z",read:false,destination:place,details:{source:"Studio"}}))} : undefined);
+  check("the history page says what it holds before its button","free","/history",async ({page,button,text}) => {
+    const said = text(tr ? "Önceki isteklerini burada görür ve silersin." : "See and delete your earlier requests here.");
+    await said.waitFor();
+    const [words,press] = await Promise.all([said,button(w.history)].map(part => part.boundingBox()));
+    assert.ok(words.y+words.height <= press.y,JSON.stringify([words,press]));
+  });
+  const stopped = {now:true,sent:[]};
+  check("a paused watch resumes with its own price and destination","premium","/watches",async ({page,button}) => {
+    const rows = page.locator("li").filter({has:button(w.remove)}), resume = button(tr ? "Devam ettir" : "Resume");
+    const states = () => rows.evaluateAll(list => list.map(row => row.firstElementChild.innerText.split(" · ").at(-1)));
+    await rows.nth(1).waitFor();
+    assert.deepEqual(await states(),tr ? ["Duraklatıldı","Etkin"] : ["Paused","Active"]);
+    // Only the paused watch offers to go on, and it stands on its own row.
+    assert.deepEqual([await resume.count(),await rows.nth(0).locator("button").count(),await rows.nth(1).locator("button").count()],[1,2,1]);
+    await resume.click();
+    await page.waitForFunction(() => !document.querySelector("li button + button"));
+    assert.deepEqual([await states(),await resume.count()],[tr ? ["Etkin","Etkin"] : ["Active","Active"],0]);
+    // What was saved is the watch itself: no row number and no state.
+    assert.deepEqual(stopped.sent,[{variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place}]);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") { stopped.sent.push(request.postDataJSON()); stopped.now = false; return {status:200,headers,json:{id:uuid(4)}}; }
+    return {headers,json:[{id:uuid(4),variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place,paused:stopped.now},
+      {id:uuid(5),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]};
+  });
   check("a watch names its model and keeps its button on the row","premium","/watches",async ({page,button}) => {
     const row = page.locator("li").filter({has:button(w.remove)});
     await row.locator("a",{hasText:modelName("two")}).waitFor();
@@ -511,10 +672,19 @@ for (const lang of ["tr","en"]) {
     if (request.method() === "DELETE") { gone.left = true; return {status:204,headers,body:""}; }
     if (gone.left) return {status:401,headers,body:""};
   });
-  const refusal = tr ? "İşlem tamamlanmadı. Yeniden giriş yapıp tekrar dene." : "That did not go through. Sign in again and retry.";
+  const refusal = tr ? "İşlem tamamlanmadı. Yeniden giriş yap, sonra yeniden dene." : "That did not go through. Sign in again and retry.";
   const eraseNow = async button => { await button(tr ? "Hesabı sil" : "Delete account").click(); await button(tr ? "Kalıcı olarak sil" : "Delete for good").click(); };
   const fresh = tr ? "Çıkış yapıp yeniden giriş yap. Bu işlem yeni giriş ister." : "Sign out, then sign in again. This step needs a fresh sign-in.";
   const everywhere = tr ? "Tüm oturumları kapat" : "Sign out everywhere";
+  check("a setup refused for an old sign-in asks for a fresh sign-in","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(w.confirm).click();
+    await page.getByRole("status").filter({hasText:fresh}).waitFor();
+    // A reload would bring the same refusal, so the page does not ask for one.
+    assert.equal(await page.getByText(tr ? "Devam etmek için sayfayı yenile." : "Reload the page to continue.").count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol :
+    url.pathname === "/api/v1/authenticator/confirm" ? {status:409,headers,body:""} : undefined);
   // A session that the server has already closed cannot delete the account. The reader signs in again.
   check("a deletion refused with 401 is not told as a finished one","free","/security",async ({page,button,calls}) => {
     await eraseNow(button);
