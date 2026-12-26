@@ -24,6 +24,8 @@ def claim(item, ref, barcode=None, state=None):
 
 
 TODAY = date(2026, 12, 25)
+# The day on which the content record of the repository is checked: the day of its newest source. A source read after it is refused.
+RECORD_DAY = date(2026, 12, 26)
 LABELS = part_labels(CONTRACT.read_text("utf-8"))
 KNOWN = [dict(brand="beyerdynamic", model="DT 770 PRO"), dict(brand="Sony", model="WH-1000XM5"), dict(brand="FiiO", model="FT13"),
          # A short name stands before its longer form, and one name carries a sign that a pattern reads as "any character".
@@ -77,11 +79,11 @@ class ContentReview(unittest.TestCase):
             with patch.object(sys, "argv", ["review_sources", mode, *more]), patch("sys.stdout", new_callable=io.StringIO) as out:
                 main()
             return json.loads(out.getvalue())
-        known, found = run("--models")["models"], run("--content", "2026-12-25")
+        known, found = run("--models")["models"], run("--content", str(RECORD_DAY))
         names = [(row["brand"], row["model"]) for row in known]
         self.assertGreaterEqual(len(names), 300)
         self.assertEqual(names, [(row["brand"], row["model"]) for row in found["models"]])
-        self.assertEqual((True, "2026-12-25"), (found["reviewOnly"], found["date"]))
+        self.assertEqual((True, str(RECORD_DAY)), (found["reviewOnly"], found["date"]))
         for name, totals in found["totals"].items():
             self.assertEqual(len(names), sum(totals.values()), name)
         self.assertGreater(found["totals"]["videos"]["missing"], 0)
@@ -140,14 +142,14 @@ class ContentReview(unittest.TestCase):
         for row in known:
             about = dict(en=parts("en", (0, "Sits beside the " + row["model"] + ".")), tr=parts("tr", (0, row["model"] + "'ten hafif.")), measured=[source], heard=[dict(source, topic="bass")])
             with self.subTest(model=row["model"]):
-                content(book, known, [dict(entries[0], description=about), *entries[1:]], TODAY, CONTRACT.read_text("utf-8"))
+                content(book, known, [dict(entries[0], description=about), *entries[1:]], RECORD_DAY, CONTRACT.read_text("utf-8"))
 
     def test_the_record_keeps_every_written_text_and_its_state(self):
         load = lambda name: json.loads((CONTRACT.parents[1] / "services" / "ingestion" / name).read_text("utf-8"), object_pairs_hook=read_unique)
         book = load("source-review.json")
-        rows = content(book, models(book, load("model-review.json")), load("content-review.json"), TODAY, CONTRACT.read_text("utf-8"))["models"]
+        rows = content(book, models(book, load("model-review.json")), load("content-review.json"), RECORD_DAY, CONTRACT.read_text("utf-8"))["models"]
         written = {row["brand"] + " " + row["model"]: row for row in rows if row["description"] != "missing"}
-        self.assertEqual(23, len(written))
+        self.assertEqual(28, len(written))
         # A text whose maker page has to be opened again waits as a lead. The others have every source opened.
         waiting = {"Audeze LCD-3", "Sennheiser HD 599", "Sennheiser HD 800 S", "Sennheiser HD 820", "Sennheiser IE 900"}
         self.assertEqual(waiting, {name for name, row in written.items() if row["description"] == "lead"})
@@ -162,7 +164,9 @@ class ContentReview(unittest.TestCase):
             source = dict(topic="driver", url="https://www.audiosciencereview.com/forum/" + path, seen="2026-12-20")
             self.assertEqual("checked", self.state("description", description=text(measured=[source])), path)
             self.assertEqual("checked", self.state("description", description=text(heard=[dict(source, topic="bass")])), path)
-        for url in ("https://www.audiosciencereview.com/forum/index.php?threads/a-name.18424/", "https://www.audiosciencereview.com/forum/index.php?members/7/",
+        post = "https://forum.mp3store.pl/topic/98-a-name/?do=findComment&comment=12"
+        self.assertEqual("checked", self.state("description", description=text(heard=[dict(topic="bass", url=post, seen="2026-12-20")])))
+        for url in (post + "&page=2", post.split("&")[0], "https://www.audiosciencereview.com/forum/index.php?threads/a-name.18424/", "https://www.audiosciencereview.com/forum/index.php?members/7/",
                     "https://www.audiosciencereview.com/forum/index.php?threads/0/",
                     "https://www.audiosciencereview.com/forum/index.php?threads/18424", "https://audiosciencereview.com/forum/index.php?threads/18424/",
                     "https://other.example/forum/index.php?threads/18424/", "https://maker.example/dt770?ref=1",
@@ -180,13 +184,18 @@ class ContentReview(unittest.TestCase):
                  for rule in re.findall(r"url: \{ type: string, format: uri, pattern: '(\^https://\(\(\?![^']+)' \}", (root / "contracts" / name).read_text("utf-8"))]
         self.assertEqual(3, len(rules))
         self.assertEqual(1, len(set(rules)), rules)
+        topics = [re.findall(r"\w+", found) for name in ("public-api.yaml", "accounts-api.yaml")
+                  for found in re.findall(r"topic: \{ enum: \[(bass, [^\]]+)\]", (root / "contracts" / name).read_text("utf-8"))]
         # The newest migration that sets the rule is the one a database runs.
         newest = [text for text in (path.read_text("utf-8") for path in sorted((root / "database").glob("*.sql"))) if re.search(r"opinion_url_check\s+CHECK", text)][-1]
         self.assertRegex(newest, r"opinion_url_check\s+CHECK\s*\(url ~ '" + re.escape(rules[0]) + r"'\)")
+        self.assertEqual([re.findall(r"\w+", re.search(r"opinion_topic_check\s+CHECK\s*\(topic IN \(([^)]+)\)", newest)[1])] * 2, topics)
 
     def test_opinion_addresses_never_name_a_person(self):
         for path in ("www.reddit.com/r/headphones/comments/1abc2d", "www.audiosciencereview.com/threads/9", "board.example/posts/12", "notreddit.com/posts/12",
-                     "forum.headphones.com/p/35081", "www.audiosciencereview.com/forum/index.php?posts/340550/"):
+                     "forum.headphones.com/p/35081", "www.audiosciencereview.com/forum/index.php?posts/340550/",
+                     "www.computerbase.de/forum/posts/12/", "www.ozbargain.com.au/node/12#comment-34",
+                     "forum.mp3store.pl/topic/98-a-name/?do=findComment&comment=12"):
             self.assertEqual("checked", self.state("opinions", opinions=[voice(url="https://" + path)]), path)
         for path in ("www.reddit.com/r/u_reader/comments/1abc2d", "www.reddit.com/threads/123", "old.reddit.com/posts/1", "reddit.com/posts/1",
                      "www.reddit.com/user/reader/comments/1abc2d", "www.reddit.com/u/reader", "old.reddit.com/r/headphones/comments/1abc2d",
@@ -196,7 +205,11 @@ class ContentReview(unittest.TestCase):
                      "sub.forum.headphones.com/p/35081", "www.audiosciencereview.com/p/35081", "forum.headphones.com/forum/index.php?posts/340550/",
                      "www.audiosciencereview.com/forum/index.php?posts/340550", "www.audiosciencereview.com/forum/index.php?members/340550/",
                      "audiosciencereview.com/forum/index.php?posts/340550/", "board.example/forum/index.php?posts/340550/",
-                     "www.audiosciencereview.com/forum/index.php?threads/340550/"):
+                     "www.audiosciencereview.com/forum/index.php?threads/340550/",
+                     "www.computerbase.de/forum/threads/12/", "www.computerbase.de/forum/members/12/", "computerbase.de/forum/posts/12/",
+                     "board.example/forum/posts/12/", "www.ozbargain.com.au/user/12", "www.ozbargain.com.au/node/12", "board.example/node/12#comment-34",
+                     "forum.mp3store.pl/topic/98-a-name/", "forum.mp3store.pl/profile/98-a-name/", "forum.mp3store.pl/topic/98-a-name/?do=findComment&comment=0",
+                     "board.example/topic/98-a-name/?do=findComment&comment=12"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 report(record(opinions=[voice(url="https://" + path)]))
 

@@ -44,6 +44,9 @@ public class WebGatewayTests
     [InlineData("typeface-wrong")]
     [InlineData("cover-wrong")]
     [InlineData("unknown-font")]
+    [InlineData("drawing")]
+    [InlineData("drawing-wrong")]
+    [InlineData("unknown-drawing")]
     [InlineData("style-media")]
     [InlineData("style-redirect")]
     [InlineData("style-map")]
@@ -97,7 +100,8 @@ public class WebGatewayTests
                 Assert.Equal(clean.Split('?')[0], context.Request.Path.Value);
                 Assert.Equal(passed, context.Request.QueryString.Value);
             }
-            if (scenario.StartsWith("typeface", StringComparison.Ordinal) || scenario.StartsWith("cover", StringComparison.Ordinal))
+            if (scenario.StartsWith("typeface", StringComparison.Ordinal) || scenario.StartsWith("cover", StringComparison.Ordinal) ||
+                scenario.StartsWith("drawing", StringComparison.Ordinal))
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") || context.Request.QueryString.HasValue;
             if (scenario.StartsWith("style", StringComparison.Ordinal))
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") ||
@@ -107,7 +111,8 @@ public class WebGatewayTests
                 _ when entry || scenario == "document" => Results.Content("<html></html>", "text/html"),
                 "typeface" => Results.Bytes([1, 2, 3], "font/ttf"),
                 "cover" => Results.Bytes([4, 5, 6], "image/webp"),
-                "cover-wrong" or "typeface-wrong" => Results.Content("wrong asset", "text/html"),
+                "drawing" => Results.Bytes([7, 8, 9], "image/svg+xml"),
+                "cover-wrong" or "typeface-wrong" or "drawing-wrong" => Results.Content("wrong asset", "text/html"),
                 "style" => Results.Content("/* fixture */", "text/css"),
                 "style-media" => Results.Content("not CSS", "text/javascript"),
                 "style-redirect" => Results.Redirect("/assets/other.css"),
@@ -122,7 +127,8 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "style" or "style-media" or "style-redirect";
+        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "style" or "style-media" or "style-redirect" ||
+            scenario.Contains("drawing", StringComparison.Ordinal);
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
             routes: app => WebGateway.Map(app, render ? url : closed, render ? closed : url));
@@ -141,6 +147,9 @@ public class WebGatewayTests
             "typeface" or "typeface-wrong" => "/assets/plex-2_test55.ttf",
             "cover" or "cover-wrong" => "/assets/hero-A_123456.webp",
             "unknown-font" => "/assets/other-2_test55.ttf",
+            "drawing" or "drawing-wrong" => "/assets/stars-C6qu89il.svg",
+            // Only the drawing that the pages name passes. Another one has no route.
+            "unknown-drawing" => "/assets/other-C6qu89il.svg",
             "private-query" => "/api/v1/products?email=fixture&token=private",
             "campaign-query" => "/api/v1/search?q=fixture&utm_source=mail",
             _ when scenario.StartsWith("photo-", StringComparison.Ordinal) =>
@@ -158,11 +167,11 @@ public class WebGatewayTests
         };
         var expected = moved ? 302 : scenario switch {
             "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
-            "missing" or "unknown-font" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
-            "cover-wrong" or "typeface-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
+            "missing" or "unknown-font" or "unknown-drawing" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
+            "cover-wrong" or "typeface-wrong" or "drawing-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(moved || scenario is "missing" or "unknown-font" or "style-map" or "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
+        Assert.Equal(moved || scenario is "missing" or "unknown-font" or "unknown-drawing" or "style-map" or "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
@@ -185,10 +194,11 @@ public class WebGatewayTests
             Assert.DoesNotContain("unsafe-inline", policy);
             Assert.Contains("'strict-dynamic'", policy);
         }
-        if (scenario is "cover" or "typeface")
+        if (scenario is "cover" or "typeface" or "drawing")
         {
-            Assert.Equal(scenario == "cover" ? "image/webp" : "font/ttf", response.Content.Headers.ContentType?.MediaType);
-            Assert.Equal(scenario == "cover" ? new byte[] { 4, 5, 6 } : new byte[] { 1, 2, 3 },
+            Assert.Equal(scenario switch { "cover" => "image/webp", "drawing" => "image/svg+xml", _ => "font/ttf" },
+                response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(scenario switch { "cover" => new byte[] { 4, 5, 6 }, "drawing" => new byte[] { 7, 8, 9 }, _ => new byte[] { 1, 2, 3 } },
                 await response.Content.ReadAsByteArrayAsync(ct));
         }
         if (scenario == "style")
@@ -196,11 +206,91 @@ public class WebGatewayTests
             Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal("/* fixture */", await response.Content.ReadAsStringAsync(ct));
         }
-        if (expected >= 400 && scenario is not ("missing" or "unknown-font" or "style-map"))
+        if (expected >= 400 && scenario is not ("missing" or "unknown-font" or "unknown-drawing" or "style-map"))
         {
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
         }
+        await server.StopAsync(ct);
+    }
+
+    // A page learns that no account opens from one header with one value. Nothing else gets it, and an open service sends none.
+    [Theory]
+    [InlineData(false, "/tr/register", "closed")]
+    [InlineData(false, "/", "closed")]
+    [InlineData(false, "/en/catalog?market=US&shipTo=US&currency=USD", "closed")]
+    [InlineData(false, "/none", "closed")]
+    [InlineData(false, "/assets/main-1_a.css", null)]
+    [InlineData(false, "/api/v1/products", null)]
+    [InlineData(true, "/tr/register", null)]
+    [InlineData(true, "/", null)]
+    public async Task OnlyAPageOfAClosedServiceLearnsThatNoAccountOpens(bool registration, string typed, string? said)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        var heard = new List<string?>();
+        server.Run(context => {
+            var values = context.Request.Headers["X-Document-Registration"];
+            lock (heard) heard.Add(values.Count == 0 ? null : string.Join("|", values!));
+            return Results.Content("", context.Request.Path.StartsWithSegments("/assets") ? "text/css" :
+                context.Request.Path.StartsWithSegments("/api") ? "application/json" : "text/html",
+                statusCode: context.Request.Path == "/lost" ? 404 : 200).ExecuteAsync(context);
+        });
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false", registration: registration,
+            routes: app => WebGateway.Map(app, server.Urls.Single(), "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        using var request = new HttpRequestMessage(HttpMethod.Get, typed);
+        request.Headers.TryAddWithoutValidation("Accept", "text/html");
+        // A visitor cannot say it for the service.
+        request.Headers.Add("X-Document-Registration", "closed");
+        using var response = await client.SendAsync(request, ct);
+        if (typed.StartsWith("/api", StringComparison.Ordinal)) Assert.Empty(heard);
+        else Assert.Equal(new[] { said }, heard);
+        await server.StopAsync(ct);
+    }
+
+    // typed address, the status and the Location of the page, the status the visitor gets.
+    // A page may send a visitor on only to its own address with a query, and only a catalog, a product or a comparison may.
+    [Theory]
+    [InlineData("/tr/catalog", 302, "/tr/catalog?market=TR&shipTo=TR&currency=TRY", 302)]
+    [InlineData("/en/products/fixture", 302, "/en/products/fixture?market=US&shipTo=US&currency=USD", 302)]
+    [InlineData("/tr/compare?id=a&id=b", 302, "/tr/compare?id=a&id=b&market=TR&shipTo=TR&currency=TRY", 302)]
+    [InlineData("/tr/catalog", 302, "https://example.invalid/tr/catalog?market=TR", 502)]
+    [InlineData("/tr/catalog", 302, "//example.invalid/tr/catalog?market=TR", 502)]
+    [InlineData("/tr/catalog", 302, "/tr/products/fixture?market=TR", 502)]
+    [InlineData("/tr/catalog", 302, "/tr/catalogx?market=TR", 502)]
+    [InlineData("/tr/catalog", 302, "/tr/catalog", 502)]
+    [InlineData("/tr/catalog", 302, null, 502)]
+    [InlineData("/tr/catalog", 301, "/tr/catalog?market=TR&shipTo=TR&currency=TRY", 502)]
+    [InlineData("/tr/catalog", 307, "/tr/catalog?market=TR&shipTo=TR&currency=TRY", 502)]
+    [InlineData("/tr/login", 302, "/tr/login?market=TR", 502)]
+    [InlineData("/account", 302, "/account?verify=fixture", 502)]
+    [InlineData("/", 302, "/?market=TR", 502)]
+    public async Task APageSendsABareAddressOnlyToItself(string typed, int answer, string? place, int status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        server.Run(context => {
+            context.Response.StatusCode = answer;
+            if (place != null) context.Response.Headers.Location = place;
+            return Task.CompletedTask;
+        });
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, server.Urls.Single(), "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        using var response = await client.GetAsync(typed, ct);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        // The visitor gets the address as the page wrote it, and no other answer carries one.
+        Assert.Equal(status == 302 ? place : null, response.Headers.Location?.OriginalString);
         await server.StopAsync(ct);
     }
 
@@ -342,6 +432,66 @@ public class WebGatewayTests
         await server.StopAsync(ct);
     }
 
+    // The setting opens the public pages alone. Each row names the page, the answer of the renderer and whether an open site shows it.
+    [Theory]
+    [InlineData("/", 200, true)]
+    [InlineData("/en", 200, true)]
+    [InlineData("/tr", 200, true)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 200, true)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD", 200, true)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD", 404, false)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD", 503, false)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD&sourceCurrency=EUR", 200, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&brand=Focal", 200, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&q=focal", 200, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&after=next", 200, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 503, false)]
+    [InlineData("/en/compare?market=US&shipTo=US&currency=USD", 200, false)]
+    [InlineData("/account", 200, false)]
+    [InlineData("/tr/login", 200, false)]
+    [InlineData("/en/collection", 200, false)]
+    [InlineData("/en/privacy", 200, false)]
+    [InlineData("/none", 404, false)]
+    public async Task OnlyPublicPagesOfAnOpenSiteMayBeFound(string typed, int status, bool found)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        server.Run(context => Results.Content("<html>page</html>", "text/html", statusCode: status).ExecuteAsync(context));
+        await server.StartAsync(ct);
+        foreach (var indexed in new[] { false, true })
+        {
+            await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+                routes: app => WebGateway.Map(app, server.Urls.Single(), "http://127.0.0.1:2", indexed: indexed));
+            using var client = await host.Client();
+            using var request = new HttpRequestMessage(HttpMethod.Get, typed);
+            request.Headers.Add("Accept", "text/html");
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal((status, "<html>page</html>"), ((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct)));
+            Assert.Equal(indexed && found ? [] : ["noindex"], response.Headers.TryGetValues("X-Robots-Tag", out var tags) ? tags : []);
+        }
+        await server.StopAsync(ct);
+    }
+
+    [Theory]
+    [InlineData("https://catalog.example", "max-age=2592000")]
+    [InlineData("https://localhost", null)]
+    [InlineData("https://127.0.0.1", null)]
+    public async Task ABrowserKeepsToHttpsOnTheSiteButNotOnThisComputer(string origin, string? said)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false", configure: services => services.AddSingleton(new Uri(origin)),
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        client.DefaultRequestHeaders.Host = new Uri(origin).Authority;
+        // No rule keeps a crawler from the pages that carry the header, so this address names nothing.
+        using var response = await client.GetAsync("/robots.txt", ct);
+        Assert.Equal(404, (int)response.StatusCode);
+        Assert.Equal(said, response.Headers.TryGetValues("Strict-Transport-Security", out var values) ? Assert.Single(values) : null);
+    }
+
     [Fact]
     public async Task OnlyAFewMissingPagesRenderAtOnce()
     {
@@ -420,7 +570,7 @@ public class WebGatewayTests
         await renderer.StartAsync(ct);
         var edge = peer == null ? null : IPAddress.Parse(peer);
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
-            configure: services => services.AddSingleton(new AccessOptions(new byte[32], Edge: edge)),
+            configure: services => services.AddSingleton(new AccessOptions(new byte[32], Edge: edge, Registration: true)),
             googleEnabled: false,
             routes: app => WebGateway.Map(app, renderer.Urls.Single(), "http://127.0.0.1:1", enabled));
         using var first = await host.Client();

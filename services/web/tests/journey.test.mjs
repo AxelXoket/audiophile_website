@@ -1,10 +1,50 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evidenceLifetime } from "../app/research.ts";
-import { arrival, googleSelection, topPlace, sections, workspace, workspaceUrl, homeMarket, publicId } from "../app/journey.ts";
+import { arrival, entryTarget, entryUrl, googleSelection, pageHead, siteLead, homeAddress, linkTarget, ownAddress, topPlace, sections, workspace, workspaceUrl, homeMarket, publicId } from "../app/journey.ts";
 import { displayTime } from "../app/catalog.ts";
+import { browseUrl, detailUrl } from "../app/catalogDesign.ts";
 
 const page = {lang:"tr", market:"DE", shipTo:"TR", currency:"TRY"};
+test("The home page, the catalog of a market and a product name their plainest address in both languages", () => {
+  const place = { market:"DE", shipTo:"FR", currency:"EUR" }, words = "?market=DE&shipTo=FR&currency=EUR";
+  const both = write => ({ tr:write("tr"), en:write("en") });
+  assert.deepEqual([pageHead("/", "", true), pageHead("/en", "", false), pageHead("/tr", "?campaign=x", true)].map(head => head.addresses),
+    Array(3).fill({ tr:"/tr", en:"/en" }));
+  assert.deepEqual([pageHead("/", "", true).description, pageHead("/en", "", false).description], [siteLead(true), siteLead(false)]);
+  // A filter and a sort lead back to the whole catalog of the market.
+  const list = pageHead("/en/catalog", words + "&sort=name&brand=studio", false);
+  assert.deepEqual(list.addresses, both(lang => browseUrl({ lang, ...place }, {})));
+  assert.deepEqual(list.addresses.en, "/en/catalog?currency=EUR&market=DE&shipTo=FR");
+  assert.deepEqual(pageHead("/EN/Catalog", words, false), list);
+  assert.notEqual(list.description, siteLead(false));
+  // The currency a price is read in is the reader's own choice, so the product names its market alone. Its code is read as written in the address.
+  const model = pageHead("/tr/products/one", words + "&sourceCurrency=USD", true, "Studio Reference 01");
+  assert.deepEqual(model.addresses, both(lang => detailUrl({ lang, ...place }, "one")));
+  assert.ok(model.description.startsWith("Studio Reference 01: "), model.description);
+  assert.deepEqual(pageHead("/en/products/a%2Eb", words, false, "Studio Reference 01").addresses, both(lang => detailUrl({ lang, ...place }, "a.b")));
+});
+test("A page with nothing of its own, a search, a later page, a refused address and every page that is not for search have no address", () => {
+  const words = "?market=DE&shipTo=FR&currency=EUR";
+  for (const [path, search, name, failed] of [["/en/catalog", words, undefined, true], ["/tr/products/one", words, "Studio Reference 01", true],
+    ["/tr/products/one", words, undefined, false], ["/en/catalog", words + "&q=open", undefined, false], ["/en/catalog", words + "&after=cursor", undefined, false],
+    ["/en/catalog", "?market=DE", undefined, false], ["/en/catalog", words + "&sort=best", undefined, false],
+    ["/en/catalog/extra", words, undefined, false], ["/tr/products/one/two", words, "Studio Reference 01", false],
+    ["/tr/compare", words + "&id=one&id=two", undefined, false], ["/tr/login", "", undefined, false], ["/en/register", "", undefined, false],
+    ["/tr/collection", "", undefined, false], ["/account", "", undefined, false], ["/de/catalog", words, undefined, false], ["/none", "", undefined, false]])
+    assert.deepEqual(pageHead(path, search, path.startsWith("/tr"), name, failed), { description:siteLead(path.startsWith("/tr")), addresses:null }, path + search);
+});
+test("An address that names no market opens in the home market, and any other stays as written", () => {
+  const at = link => homeAddress(new URL(link, "https://local.test"));
+  const { market, shipTo, currency } = homeMarket("tr"), place = String(new URLSearchParams({ market, shipTo, currency }));
+  // A word in another case is not one of the three names, so it travels on and the page judges it.
+  assert.deepEqual(["/tr/catalog", "/en/catalog?q=open+back&sort=name", "/en/products/one", "/tr/compare?id=one&id=two", "/tr/catalog?Market=DE"].map(at),
+    ["/tr/catalog?" + place, "/en/catalog?q=open+back&sort=name&" + place, "/en/products/one?" + place, "/tr/compare?id=one&id=two&" + place,
+      "/tr/catalog?Market=DE&" + place]);
+  for (const link of ["/tr/catalog?market=DE", "/tr/catalog?shipTo=TR&q=open", "/en/catalog?currency=", "/en/products/one?market=TR&shipTo=TR&currency=TRY",
+    "/de/catalog", "/tr", "/account", "/tr/collection", "/tr/catalog/", "/tr/products/one/two", "https://local.test//tr/catalog"])
+    assert.equal(at(link), null, link);
+});
 const route = (area, ids) => new URL(workspaceUrl(area, {...page, q:"private", sourceCurrency:"GBP"}, ids), "https://local.test");
 for (const [area, ids] of [["research", ["a","b-2","c","d","e"]],["assistant",["a.2"]],["watches",["h.2"]],["collection",[]]]) {
   test("Carry public destination and selection into " + area, () => {
@@ -50,7 +90,7 @@ test("Sign-in keeps a chosen section and otherwise opens the home page",()=>{
 });
 test("Every section belongs to exactly one header item",()=>{
   const groups = Object.groupBy(Object.keys(sections),topPlace);
-  assert.deepEqual({...groups},{collection:["collection"],premium:["premium","research","assistant","watches","notifications"],
+  assert.deepEqual({...groups},{collection:["collection"],research:["premium","research","assistant","watches","notifications"],
     account:["account","history","privacy","security"]});
 });
 
@@ -104,6 +144,107 @@ test("Malformed, external and privately extended tab records are discarded",()=>
     {question:"private"},{redirect:"//example.org"},{time:"1"},{area:"__proto__"}]) {
     tab.setItem(slot,JSON.stringify({...valid,...changed}));
     assert.equal(pick("consume",tab),null);
+    assert.equal(tab.getItem(slot),null);
+  }
+});
+const catalogPlace = "/tr/catalog?brand=acme&currency=EUR&inStock=true&market=DE&shipTo=FR";
+const productPlace = "/tr/products/x.2?currency=EUR&market=DE&shipTo=FR";
+// What is not this site's catalog or one of its products, in the forms an address from outside can take.
+const outside = ["//example.org"+catalogPlace,"/\\example.org"+catalogPlace,"https://example.org"+catalogPlace,"javascript:alert(1)",
+  "example.org"+catalogPlace," "+catalogPlace,"/tr/catalog","/tr/catalog?","/tr/catalog?market=DE","/tr/premium#market=DE&shipTo=FR&currency=EUR",
+  "/de"+catalogPlace.slice(3),"/tr/../en"+catalogPlace.slice(3),catalogPlace+"&next=//example.org",catalogPlace+"#top",
+  catalogPlace+"#card-../x",catalogPlace+"#card-a#card-b",catalogPlace.replace("catalog","catalog/x"),
+  "/tr/products/..%2Fx?currency=EUR&market=DE&shipTo=FR","/tr/products/%zz?currency=EUR&market=DE&shipTo=FR",
+  "/tr/products/?currency=EUR&market=DE&shipTo=FR",productPlace+"&q=private",productPlace+"&sourceCurrency=gbp",
+  productPlace+"&sourceCurrency=GBP&sourceCurrency=USD","/tr/compare?currency=EUR&market=DE&shipTo=FR&id=a&id=b",
+  catalogPlace+"&q="+"x".repeat(1400),null,5,""];
+test("A place to return to is this site's catalog or product address, written again",()=>{
+  for (const own of [catalogPlace,catalogPlace+"#card-x.2",productPlace,productPlace+"&sourceCurrency=GBP"]) {
+    assert.equal(ownAddress(own),own);
+    assert.equal(ownAddress(own,"en"),own.replace("/tr/","/en/"));
+  }
+  // The address comes back in the site's own order and case, whatever was typed.
+  assert.equal(ownAddress("/tr/catalog?shipTo=fr&market=de&currency=eur&brand=Zeta&brand=acme&brand=zeta"),
+    "/tr/catalog?brand=acme&brand=zeta&currency=EUR&market=DE&shipTo=FR");
+  // Search words stay behind. With a card named, the page of its model is the place; without one, the list without the words.
+  assert.deepEqual([ownAddress(catalogPlace+"&q=open+back&after=abc#card-x.2"),ownAddress(catalogPlace+"&q=open+back&after=abc")],
+    [productPlace,catalogPlace]);
+  // A cursor is kept for its own list. In the other language it goes, and a card named with it leads to its model.
+  const paged = catalogPlace.replace("?","?after=abc&");
+  assert.deepEqual([ownAddress(paged+"#card-x.2"),ownAddress(paged,"tr"),ownAddress(paged,"en"),ownAddress(paged+"#card-x.2","en")],
+    [paged+"#card-x.2",paged,catalogPlace.replace("/tr/","/en/"),productPlace.replace("/tr/","/en/")]);
+  // An address longer than a fragment may be is no place, and the same one under that length is.
+  const shape = cursor => "/tr/catalog?after="+"a".repeat(cursor)+"&brand=acme&currency=EUR"+
+    ["d","e","f","g"].map(letter => "&driver="+letter.repeat(100)).join("")+"&inStock=true&market=DE&shipTo=FR";
+  assert.deepEqual([shape(800).length <= 1400,shape(1024).length > 1400,ownAddress(shape(800)),ownAddress(shape(1024))],[true,true,shape(800),null]);
+  // A number that the catalog writes in a form it does not read back makes no place.
+  const priced = total => "/tr/catalog?currency=EUR&market=DE&maxTotal="+total+"&shipTo=FR";
+  assert.deepEqual([ownAddress(priced("250")),ownAddress(priced("0.0000001"))],[priced("250"),null]);
+  // A product page has no cards, so the card is left behind.
+  assert.equal(ownAddress(productPlace+"#card-x.2"),productPlace);
+  // A slash before the question mark opens the same page. It comes back without the slash, and two of them are no page.
+  for (const place of [catalogPlace,productPlace])
+    assert.deepEqual([ownAddress(place.replace("?","/?")),ownAddress(place.replace("?","//?"))],[place,null]);
+  assert.equal(outside.length,28);
+  for (const link of [...outside,undefined]) for (const lang of [undefined,"tr","en"]) assert.equal(ownAddress(link,lang),null,String(link));
+});
+test("Sign-in carries a place to return to only when it is this site's own",()=>{
+  for (const lang of ["tr","en"]) for (const mode of ["login","register"]) {
+    const home = {area:"account",page:homeMarket(lang),ids:[]}, plain = entryUrl(mode,home);
+    const there = (catalogPlace+"#card-x.2").replace("/tr/","/"+lang+"/");
+    const link = new URL(entryUrl(mode,{...home,back:catalogPlace+"#card-x.2"}),"https://example.invalid");
+    assert.equal(link.search,"");
+    // The place follows the language of the sign-in page, and a section beside it is kept.
+    assert.deepEqual(entryTarget(link.pathname,link.hash),{...home,back:there});
+    const watch = workspace("/"+lang+"/watches","#market=DE&shipTo=FR&currency=EUR&id=a");
+    const both = new URL(entryUrl(mode,{...watch,back:productPlace}),"https://example.invalid");
+    assert.deepEqual(entryTarget(both.pathname,both.hash),{...watch,back:productPlace.replace("/tr/","/"+lang+"/")});
+    // An address from outside is never written, and one that arrives spoils the whole target.
+    const bare = new URL(plain,"https://example.invalid");
+    for (const place of outside) {
+      assert.equal(entryUrl(mode,{...home,back:place}),plain,String(place));
+      assert.equal(entryTarget(bare.pathname,bare.hash+"&back="+encodeURIComponent(place)).invalid,true,String(place));
+    }
+    assert.equal(entryTarget(link.pathname,link.hash+"&back="+encodeURIComponent(there)).invalid,true);
+    assert.equal(entryUrl(mode,{...home,invalid:true,back:catalogPlace}),"/"+lang+"/"+mode);
+    // A place that would outgrow the fragment is left out, and sign-in leads where it leads without one.
+    const long = "/"+lang+"/catalog?after="+"a".repeat(1024)+"&brand="+encodeURIComponent("\u015f".repeat(40))+"&currency=EUR&market=DE&shipTo=FR";
+    assert.equal(ownAddress(long),long);
+    assert.equal(entryUrl(mode,{...home,back:long}),plain);
+  }
+});
+test("Sign-in returns to a kept catalog address and to nothing outside the site",()=>{
+  for (const own of [catalogPlace+"#card-x.2",productPlace]) {
+    assert.equal(arrival(own),own);
+    // The sign-in page that keeps the place keeps its market too.
+    assert.deepEqual(linkTarget(own),{area:"account",page:{lang:"tr",market:"DE",shipTo:"FR",currency:"EUR"},ids:[],back:own});
+  }
+  assert.deepEqual(linkTarget(selected.pathname+selected.hash),workspace(selected.pathname,selected.hash));
+  for (const link of outside.filter(link => typeof link === "string" && link)) {
+    // A section of the site is still a place to arrive at. Everything else opens a home page.
+    assert.match(arrival(link),/^\/(tr|en)(\/premium#[\w=&-]+)?$/,link);
+    assert.equal(linkTarget(link).back,undefined,link);
+  }
+});
+test("A place kept before Google comes back once, and only as this site's own",()=>{
+  const tab = fakeTab(), home = new URL(workspaceUrl("account",page),"https://local.test"), there = catalogPlace+"#card-x.2";
+  const keep = back => googleSelection("save",{pathname:home.pathname,hash:home.hash,back},tab,start);
+  keep(there);
+  assert.deepEqual(JSON.parse(tab.getItem(slot)),{area:"account",...page,ids:[],time:start,back:there});
+  assert.equal(pick("consume",tab),there);
+  assert.equal(pick("consume",tab),null);
+  // An address from outside saves nothing and takes an older place with it.
+  for (const place of outside) {
+    pick("save",tab);
+    keep(place);
+    assert.equal(tab.getItem(slot),null,String(place));
+  }
+  // A record changed in the tab is judged again when it is read.
+  keep(there);
+  const valid = JSON.parse(tab.getItem(slot));
+  for (const back of outside) {
+    tab.setItem(slot,JSON.stringify({...valid,back}));
+    assert.equal(pick("consume",tab),null,String(back));
     assert.equal(tab.getItem(slot),null);
   }
 });

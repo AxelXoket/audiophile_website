@@ -1852,9 +1852,9 @@ Table · Row security off
 * `opinion_summary` `CHECK ((((summary_en IS NULL) = (summary_tr IS NULL)) AND ((summary_en IS NULL) OR (reviewed_at IS NOT NULL))))`
 * `opinion_summary_en_check` `CHECK ((((char_length(summary_en) >= 1) AND (char_length(summary_en) <= 256)) AND (summary_en = btrim(summary_en)) AND (summary_en !~ '[[:cntrl:]]'::text) AND (summary_en ~ '[A-Za-z]'::text)))`
 * `opinion_summary_tr_check` `CHECK ((((char_length(summary_tr) >= 1) AND (char_length(summary_tr) <= 256)) AND (summary_tr = btrim(summary_tr)) AND (summary_tr !~ '[[:cntrl:]]'::text) AND (summary_tr ~ '[A-Za-z]'::text)))`
-* `opinion_topic_check` `CHECK ((topic = ANY (ARRAY['bass'::text, 'vocals'::text, 'treble'::text, 'soundstage'::text, 'comfort'::text, 'isolation'::text, 'leakage'::text, 'durability'::text, 'firmware'::text, 'fit'::text, 'issue'::text])))`
+* `opinion_topic_check` `CHECK ((topic = ANY (ARRAY['bass'::text, 'vocals'::text, 'treble'::text, 'soundstage'::text, 'comfort'::text, 'isolation'::text, 'leakage'::text, 'durability'::text, 'firmware'::text, 'fit'::text, 'issue'::text, 'tone'::text])))`
 * `opinion_topic_not_null` `NOT NULL topic`
-* `opinion_url_check` `CHECK ((url ~ '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$'::text))`
+* `opinion_url_check` `CHECK ((url ~ '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/|www\.computerbase\.de/forum/posts/[1-9][0-9]{0,18}/|www\.ozbargain\.com\.au/node/[1-9][0-9]{0,18}#comment-[1-9][0-9]{0,18}|forum\.mp3store\.pl/topic/[1-9][0-9]{0,9}-[a-z0-9-]{1,80}/\?do=findComment&comment=[1-9][0-9]{0,18})$'::text))`
 * `opinion_url_not_null` `NOT NULL url`
 * `CREATE UNIQUE INDEX opinion_id_hardware_version_source_field_digest_topic_setti_key ON projection.opinion USING btree (id, hardware_version, source, field, digest, topic, setting)`
 * `CREATE UNIQUE INDEX opinion_pkey ON projection.opinion USING btree (key)`

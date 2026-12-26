@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { browseUrl, describe, detailUrl, label, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
-import { entryUrl, homeMarket, workspaceUrl } from "./journey";
+import { browseUrl, cardAnchor, describe, detailUrl, label, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { entryUrl, homeMarket, sections, workspaceUrl } from "./journey";
 import { useAccount, useDeparture } from "./Studio";
 import type { Panel } from "./account";
 import { capacity, selection } from "./selection";
@@ -16,7 +16,7 @@ import { watchDisplay } from "./display";
 import s from "./atelier.module.css";
 
 const places = {
-  home:["Ana sayfa","Home"], catalog:["Katalog","Catalog"], collection:["Koleksiyon","Collection"], premium:["Premium","Premium"]
+  home:["Ana sayfa","Home"], catalog:["Katalog","Catalog"], collection:sections.collection, research:sections.research
 } as const;
 
 /** Omit `place` on the sign-in screens. They keep the wordmark, one way back, language and theme. */
@@ -57,13 +57,13 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
   });
   const dot = (key: typeof place) => place === key && <i ref={mark} className={s.mark} aria-hidden="true"/>;
   const links = { home:"/" + page.lang, catalog:browseUrl(page,{}),
-    collection:workspaceUrl("collection",page)!, premium:workspaceUrl("premium",page)! };
+    collection:workspaceUrl("collection",page)!, research:workspaceUrl("research",page)! };
   const names = [tr ? "Hesabım" : "Account", tr ? "Giriş yap" : "Sign in"];
   return <header className={s.head} data-leaving={leaving || undefined}><div className={s.wrap} onClick={slide}>
     <a className={s.logo} lang="en" href={links.home}><Crest/>The Audiophile Catalog</a>
     {place ? <nav className={s.nav} aria-label={tr ? "Ana gezinme" : "Main navigation"}>
       {(Object.keys(links) as (keyof typeof links)[]).map(key =>
-        <a key={key} href={links[key]} lang={key === "premium" ? "en" : undefined} {...item(key)}>{places[key][tr ? 0 : 1]}{dot(key)}</a>)}
+        <a key={key} href={links[key]} {...item(key)}>{places[key][tr ? 0 : 1]}{dot(key)}</a>)}
     </nav> : <div className={s.nav}>
       {back && <a href={back}><Icon name="back" size={16}/>{tr ? "Kataloğa dön" : "Back to catalog"}</a>}
     </div>}
@@ -99,7 +99,7 @@ export function Gallery({ product, tr, dark }: { product: Product; tr: boolean; 
   const pictures = photos(product);
   const [selected, select] = useState("");
   const first = useRef<React.Touch | null>(null);
-  if (!pictures.length) return <div className={s.pictures}><NoPhoto tr={tr}/></div>;
+  if (!pictures.length) return <div className={s.pictures}><NoPhoto tr={tr} id={product.variant.id}/></div>;
   const index = Math.max(0, pictures.findIndex(photo => photo.url === selected));
   function step(by: number) {
     select(pictures[(index + pictures.length + by) % pictures.length].url);
@@ -203,7 +203,9 @@ export function useLibrary() {
     const api = controller.current;
     if (busy || !api || offline) return;
     if (!collection) {
-      location.assign(entryUrl("login", { area:"account", page, ids:[] }));
+      // Sign-in returns to this page and, on the catalog, to the card of the pressed model.
+      // The address rule writes the place again from its parts and keeps a card for the catalog only.
+      location.assign(entryUrl("login", { area:"account", page, ids:[], back:location.pathname + location.search + "#" + cardAnchor(id) }));
       return;
     }
     wait(true);
@@ -278,10 +280,16 @@ export const oneMore = (tr: boolean) => tr ? "Bir model daha seç" : "Choose one
 /** What the comparison choice of a model says on a card, in the quick view and on a product page: its action, or that the model is chosen. */
 export const pickName = (picked: boolean, tr: boolean) => picked ? tr ? "Seçildi" : "Selected" : tr ? "Karşılaştır" : "Compare";
 
-/** The comparison choice of one model in the quick view and on a product page. A card has its own tick box. */
-export function Compare({ picked, toggle, tr, full = false }: { picked: boolean; toggle: () => void; tr: boolean; full?: boolean }) {
-  return <button aria-pressed={picked} disabled={full} onClick={toggle}>
-    <Icon name={picked ? "check" : "compare"}/>{pickName(picked,tr)}
+/** The name that a screen reader hears for the comparison choice of a model: the action and the model. */
+export const pickLabel = (model: string, tr: boolean) => (tr ? "Karşılaştır " : "Compare ") + model;
+
+/** The comparison choice of one model in the quick view and on a product page. A card has its own tick box.
+    A screen reader hears the shown word first and then the unseen rest: the model, or the action and the model once the word says that it is chosen.
+    The name is built from two pieces inside the button, as the buttons of the selection tray build theirs. */
+export function Compare({ picked, toggle, tr, name, full = false, lead = false }: { picked: boolean; toggle: () => void; tr: boolean; name: string; full?: boolean; lead?: boolean }) {
+  const id = useId();
+  return <button className={lead && !picked && !full ? s.tune : undefined} aria-pressed={picked} aria-labelledby={id + " " + id + "-rest"} disabled={full} onClick={toggle}>
+    <Icon name={picked ? "check" : "compare"}/><span id={id}>{pickName(picked,tr)}</span><span id={id + "-rest"} hidden>{picked ? pickLabel(name,tr) : name}</span>
   </button>;
 }
 
@@ -411,6 +419,8 @@ export function CardInside({ id, name, query, versions, drafts, open, change, ex
     }}
     onBlur={event => { if (event.relatedTarget) last.current = null; }}
     onScroll={({ currentTarget:box }) => {
+      // On a phone the story takes both columns and the front takes one.
+      box.toggleAttribute("data-front",!box.scrollTop);
       if (box.scrollTop > 0) { if (!open) change(true); return; }
       // Back at the front. A field or a link in use keeps the story.
       const at = document.activeElement, used = at !== start.current && box.contains(at);

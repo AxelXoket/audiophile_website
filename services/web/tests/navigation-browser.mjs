@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
-import { address, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
-import { googleSelection, homeMarket, pageTitle, rememberGoogle, sections, topPlace, workspaceUrl } from "../app/journey.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { address, documentFor, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
+import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
 
 // Exercise the header in a real browser: position, states, the travelling mark, page transitions and sign-in returns.
 const started = performance.now(), site = await openSite();
-const names = { tr:["Ana sayfa","Katalog","Koleksiyon","Premium"], en:["Home","Catalog","Collection","Premium"] };
-const places = ["home","catalog","collection","premium"];
+const names = { tr:["Ana sayfa","Katalog","Koleksiyon","Derin araştırma"], en:["Home","Catalog","Collection","Deep research"] };
+const places = ["home","catalog","collection","research"];
+// The menu item that every section stands under.
+const under = { collection:"collection", premium:"research", research:"research", assistant:"research", watches:"research", notifications:"research",
+  account:"account", history:"account", privacy:"account", security:"account" };
 const checks = [];
 const check = (name,run) => checks.push({name,run});
 const open = async (role,options,path,answer) => {
@@ -16,6 +19,9 @@ const open = async (role,options,path,answer) => {
   await settled(page);
   return {ctx,page};
 };
+/** Put the page in the background, or bring it back. */
+const conceal = (page,value) => page.evaluate(value => {
+  Object.defineProperty(document,"hidden",{configurable:true,value}); document.dispatchEvent(new Event("visibilitychange")); },value);
 const current = page => page.locator("header [aria-current]").evaluateAll(nodes => nodes.map(node => [node.dataset.place,node.getAttribute("aria-current")]));
 const markBox = page => page.locator("header [aria-current] > i").evaluate(node => {
   const {left,top,width,height} = node.getBoundingClientRect(); return {left,top,width,height}; });
@@ -23,13 +29,13 @@ const near = (a,b,tolerance = 1) => Math.abs(a-b) <= tolerance;
 
 for (const lang of ["tr","en"]) check("one current item on every page, "+lang,async () => {
   const expected = { "/":["home","page"], "/catalog":["catalog","page"], "/products/one":["catalog","true"], "/compare":["catalog","true"],
-    ...Object.fromEntries(Object.keys(sections).map(area => ["/"+area,[topPlace(area),area === topPlace(area) ? "page" : "true"]])) };
+    ...Object.fromEntries(Object.keys(sections).map(area => ["/"+area,[under[area],area === under[area] ? "page" : "true"]])) };
   const {ctx,page} = await open("premium",{},"/"+lang);
   for (const [path,item] of Object.entries(expected)) {
     await page.goto(address("/"+lang+(path === "/" ? "" : path)));
     await settled(page);
     assert.deepEqual(await current(page),[item],lang+path);
-    // The tab carries the name of this page. A product page names its model once the page script has run.
+    // The tab carries the name of this page. A product page names its model.
     const general = pageTitle("/"+lang+(path === "/" ? "" : path));
     await page.waitForFunction(title => document.title === title,
       path === "/products/one" ? modelName("one")+" \u00b7 "+pageTitle("/") : general);
@@ -39,6 +45,58 @@ for (const lang of ["tr","en"]) check("one current item on every page, "+lang,as
     assert.ok(near(mark.left,link.x) && near(mark.width,link.width),lang+path+" mark");
     assert.equal(await page.locator("header i").count(),1);
   }
+  await ctx.close();
+});
+
+check("with registration closed no page offers an account, and its address carries the sign-in form",async () => {
+  const offers = page => page.locator("a[href*='/register']").count();
+  for (const lang of ["tr","en"]) {
+    const tr = lang === "tr", other = tr ? "en" : "tr", { origin } = new URL(address("/"+lang));
+    const said = page => page.getByRole("status").filter({hasText:tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." :
+      "Sign in with your account. Registration is closed right now."});
+    // The home page, both sign-in addresses and a member section as a guest sees it: one offer each unless the word is "closed".
+    for (const [registration,expected] of [[undefined,1],["open",1],["closed",0]]) {
+      const {ctx,page} = await open("guest",{registration},"/"+lang);
+      for (const path of ["/"+lang,"/"+lang+"/login","/account","/"+lang+"/collection"]) {
+        await page.goto(address(path));
+        // Each page first shows that it knows a guest. The offer is drawn with that answer or never.
+        await (/login|account/.test(path) ? page.locator("form input[name=password]") :
+          page.locator("header").getByRole("link",{name:tr ? "Giriş yap" : "Sign in",exact:true})).waitFor();
+        await settled(page);
+        // The sentence belongs to the registration address alone.
+        assert.deepEqual([await offers(page),await said(page).count()],[expected,0],[lang,registration,path].join(" "));
+      }
+      // Another step of the sign-in page keeps its way back to the form.
+      await page.goto(address("/"+lang+"/login"));
+      await page.getByRole("link",{name:tr ? "Parolamı unuttum" : "Forgot password",exact:true}).click();
+      await page.getByRole("link",{name:tr ? "Girişe dön" : "Back to sign in",exact:true}).waitFor();
+      await ctx.close();
+    }
+    // The registration address keeps its own words and its selection, carries the sign-in form and says why.
+    const chosen = { area:"watches",page:homeMarket(lang),ids:["one"] }, typed = origin+entryUrl("register",chosen);
+    const {ctx,page} = await open("guest",{registration:"closed"},"/"+lang,(request,url) =>
+      url.pathname === "/auth/login" ? {status:401,headers:quiet,contentType:"application/problem+json",body:"{}"} : undefined);
+    await page.goto(typed);
+    await page.locator("form input[name=identifier]").waitFor();
+    await settled(page);
+    const way = new URL(await page.locator("header a[hreflang]").getAttribute("href"),origin);
+    assert.deepEqual([page.url(),await page.title(),await page.locator("form input[name=username]").count(),await offers(page),
+      await said(page).count(),way.pathname+way.hash],
+      [typed,pageTitle("/"+lang+"/login"),0,0,1,entryUrl("login",{ ...chosen,page:homeMarket(other) })],lang);
+    // A refused attempt leaves the sentence where it was.
+    await signs(page);
+    await page.getByText(tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details.",{exact:true}).waitFor();
+    assert.equal(await said(page).count(),1,lang);
+    await ctx.close();
+    // A member who opens that address is taken to the account page, as from any sign-in address.
+    const member = await open("free",{registration:"closed"},"/"+lang+"/register");
+    await member.page.waitForURL(url => url.pathname === "/"+lang+"/account");
+    await member.ctx.close();
+  }
+  // While registration is open the same address carries its own form.
+  const {ctx,page} = await open("guest",{},"/tr/register");
+  await page.locator("form input[name=username]").waitFor();
+  assert.deepEqual([new URL(page.url()).pathname,await page.title()],["/tr/register",pageTitle("/tr/register")]);
   await ctx.close();
 });
 
@@ -99,6 +157,36 @@ check("an old catalog page restarts without an error screen",async () => {
   }
 });
 
+check("an address that names no market opens in the home market",async () => {
+  const {ctx,page} = await open("guest",{},"/tr");
+  const { origin } = new URL(address("/tr")), place = [...new URL(address("/tr/catalog")).searchParams];
+  const typed = [["/tr/catalog","#card-one"],["/en/catalog?q=one&sort=name","#card-one"],["/en/products/one","main h1"],["/tr/compare?id=one&id=two","main h1"]];
+  for (const [path,shown] of typed) {
+    // The page answers with a plain redirect to its own path, the only kind the gateway lets through.
+    const first = await documentFor(origin+path), asked = new URL(origin+path), sent = new URL(first.headers.location ?? "",origin);
+    assert.deepEqual([first.status,first.headers.location?.startsWith(asked.pathname+"?"),[...sent.searchParams].map(String).sort()],
+      [302,true,[...asked.searchParams,...place].map(String).sort()],path);
+    // The address it names opens the page.
+    const answer = await page.goto(sent.href);
+    await settled(page);
+    assert.deepEqual([answer.status(),page.url()],[200,sent.href],path);
+    await page.locator(shown).first().waitFor();
+  }
+  // A market named in part is refused as written, and nothing fills it in.
+  for (const path of ["/tr/catalog?market=TR","/en/catalog?shipTo=TR&currency=TRY","/tr/products/one?currency=TRY"]) {
+    const answer = await page.goto(origin+path);
+    assert.deepEqual([answer.status(),page.url()],[400,origin+path],path);
+  }
+  // The stand-in refuses a typed address that a page sends on and counts it, once and for nothing else.
+  // It is asked last and on a page of its own, so no later step meets the refused navigation.
+  const lost = await ctx.newPage();
+  await assert.rejects(lost.goto(origin+typed[0][0]),/ERR_FAILED/);
+  const mine = site.rejected.filter(([kind]) => kind === "SENT ON");
+  assert.deepEqual(mine.map(([,path]) => path),[typed[0][0]]);
+  for (const row of mine) site.rejected.splice(site.rejected.indexOf(row),1);
+  await ctx.close();
+});
+
 check("a catalog that stops answering offers its own address again, and a refused filter its way out",async () => {
   for (const [status,lang,said,name] of [[503,"tr","Katalog alınamadı.","Yeniden dene"],[422,"en","This filter is not valid.","Clear filters"]]) {
     const down = { now:false };
@@ -128,7 +216,13 @@ check("a product that leaves the catalog gives the tab its general name back",as
     left.now && url.pathname === "/api/v1/products/one" ? {status:404,contentType:"application/problem+json",body:"{}"} : undefined);
   await page.clock.install();
   await page.goto(address("/en/products/one")); await settled(page);
-  await page.waitForFunction(title => document.title === title,modelName("one")+" \u00b7 "+pageTitle("/"));
+  const named = modelName("one")+" \u00b7 "+pageTitle("/");
+  await page.waitForFunction(title => document.title === title,named);
+  // A tab in the background shows no product and carries the general name. The model is back with the reader.
+  for (const [hidden,title] of [[true,pageTitle("/en/products/one")],[false,named]]) {
+    await conceal(page,hidden);
+    await page.waitForFunction(title => document.title === title,title);
+  }
   left.now = true;
   await page.clock.fastForward(60_000);
   await page.waitForFunction(title => document.title === title,pageTitle("/en/products/one"));
@@ -189,7 +283,7 @@ check("a page shown again returns the mark, also within the task of the press",a
     window.moved = document.querySelector("header [aria-current] > i").hasAttribute("style");
     dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
   }));
-  await page.locator("header a[data-place=premium]").click();
+  await page.locator("header a[data-place=research]").click();
   assert.equal(await page.evaluate(() => window.moved),true,"the press moved the mark");
   // A mark that has only begun to move is still near its start. Its place counts once it is at rest.
   await page.waitForFunction(left => {
@@ -217,7 +311,7 @@ check("a press carries the mark to the chosen item",async () => {
         for (const move of moves) move.finish();
       });
     });
-    const target = page.locator("header a[data-place=premium]"), goal = await target.boundingBox();
+    const target = page.locator("header a[data-place=research]"), goal = await target.boundingBox();
     await target.click();
     const path = await page.evaluate(() => window.path), arrived = await markBox(page);
     assert.ok(near(arrived.left,goal.x) && near(arrived.width,goal.width) && near(arrived.top,goal.y),width+" arrived");
@@ -239,7 +333,7 @@ check("a press carries the mark to the chosen item",async () => {
 check("the mark follows a cancelled and a replaced navigation",async () => {
   let release; const answer = new Promise(done => { release = done; });
   const {ctx,page} = await open("guest",{},"/tr/catalog",async (request,url) => {
-    if (request.isNavigationRequest() && /premium|collection|products/.test(url.pathname)) await answer;
+    if (request.isNavigationRequest() && /research|collection|products/.test(url.pathname)) await answer;
   });
   // Playwright waits for a pending document, so the page itself makes and measures each step.
   const seen = await page.evaluate(async () => {
@@ -247,12 +341,12 @@ check("the mark follows a cancelled and a replaced navigation",async () => {
     const after = async delay => {
       await new Promise(done => setTimeout(done,delay));
       const left = document.querySelector("header [aria-current] > i").getBoundingClientRect().left;
-      return ["catalog","collection","premium"].find(place => Math.abs(link(place).getBoundingClientRect().left-left) < 1);
+      return ["catalog","collection","research"].find(place => Math.abs(link(place).getBoundingClientRect().left-left) < 1);
     };
     const steps = [];
-    link("premium").click(); steps.push(await after(500));
+    link("research").click(); steps.push(await after(500));
     window.stop(); steps.push(await after(500));
-    link("premium").click(); steps.push(await after(500));
+    link("research").click(); steps.push(await after(500));
     link("collection").click(); steps.push(await after(500), await after(300));
     window.stop(); steps.push(await after(500));
     // The first press may also be a link outside the header.
@@ -261,12 +355,12 @@ check("the mark follows a cancelled and a replaced navigation",async () => {
     window.stop(); steps.push(await after(500));
     return steps;
   });
-  assert.deepEqual(seen,["premium","catalog","premium","collection","collection","catalog","catalog","collection","collection","catalog"]);
+  assert.deepEqual(seen,["research","catalog","research","collection","collection","catalog","catalog","collection","collection","catalog"]);
   // The page itself may stop an attempt during the press.
   const own = await markBox(page), moved = page.locator("header[data-leaving]");
   await page.evaluate(() => navigation.addEventListener("navigate",event => {
     window.stopped = document.querySelector("header").dataset.leaving; event.preventDefault(); },{once:true}));
-  await page.locator("header a[data-place=premium]").click();
+  await page.locator("header a[data-place=research]").click();
   await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => window.stopped),"true");
   assert.equal(await moved.count(),0);
@@ -295,8 +389,8 @@ check("documents cross-fade, also when the later stylesheet is slow, and stay st
       if (!event.viewTransition) return void window.report([]);
       event.viewTransition.ready.then(() => window.report(document.getAnimations().filter(item => item.playState === "running")
         .map(item => item.effect.pseudoElement).filter(name => name?.startsWith("::view-transition")).sort()),() => window.report("failed")); }));
-    await page.locator("header a[data-place=premium]").click();
-    await page.waitForURL("**/tr/premium**");
+    await page.locator("header a[data-place=research]").click();
+    await page.waitForURL("**/tr/research**");
     await settled(page);
     await page.waitForTimeout(500);
     assert.equal(seen.length,1,[reducedMotion,slow].join());
@@ -395,8 +489,7 @@ check("the home page shows the saved models only while it is visible",async () =
   const band = page.locator("div:has(> div > h2):has(> a)").last(), neutral = "Beğendiklerini bir arada tut.", says = text => band.filter({hasText:text}).waitFor();
   const link = async () => new URL(await band.locator("a").last().getAttribute("href"),address("/tr")).pathname;
   const signal = name => page.evaluate(name => new BroadcastChannel(name).postMessage("refresh"),name);
-  const hide = value => page.evaluate(value => {
-    Object.defineProperty(document,"hidden",{configurable:true,value}); document.dispatchEvent(new Event("visibilitychange")); },value);
+  const hide = value => conceal(page,value);
   await says("2 model kayıtlı."); assert.equal(await link(),"/tr/collection");
   rows = [...rows,{variantId:"three",available:true}]; await signal("catalog-saved");
   await says("3 model kayıtlı.");
@@ -487,6 +580,82 @@ const signsIn = step => {
   }];
 };
 
+// One card of the catalog, as the place where Save was pressed.
+const cardPlace = "/tr/catalog"+new URL(address("/tr/catalog")).search+"#card-one";
+const homeEntry = back => entryUrl("login",{area:"account",page:homeMarket("tr"),ids:[],back});
+const signs = async page => {
+  await page.locator("input[name=identifier]").fill("listener");
+  await page.locator("input[name=password]").fill("synthetic password");
+  await page.locator("button[type=submit]:enabled").click();
+};
+// A guest who presses Save is asked to sign in. Afterwards the same card or product is there, in the language of the
+// sign-in page, and nothing was saved meanwhile.
+check("a guest who signs in to save returns to where the button stood",async () => {
+  const there = new URL(cardPlace,address("/tr")).href;
+  // The last row searches first. Search words are not carried, so the return leads to the page of the model.
+  for (const [lang,place,target,step,spoken,search] of [["tr","/tr/catalog",there,"/auth/login","tr"],["tr","/tr/catalog",there,"/auth/google","tr"],
+    ["en","/en/products/one",address("/en/products/one"),"/auth/login","en"],["en","/en/products/one",address("/en/products/one"),"/auth/google","en"],
+    ["tr","/tr/catalog",there.replace("/tr/","/en/"),"/auth/login","en"],["tr","/tr/catalog",address("/tr/products/one"),"/auth/login","tr","one"]]) {
+    const [state,answer] = signsIn(step), writes = [], where = [place,step,spoken,search].join(" ");
+    const {ctx,page} = await open("premium",{},place,(request,url) => {
+      if (!url.pathname.startsWith("/api/v1/collection/")) return answer(request,url);
+      writes.push(request.method());
+      return {status:204,headers:quiet,body:""};
+    });
+    if (search) { await page.goto(address(place)+"&q="+search); await settled(page); }
+    const save = (words,scope = place.endsWith("catalog") ? "#card-one" : "main") =>
+      page.locator(scope).getByRole("button",{name:new RegExp(" · "+words+"$")});
+    await save(lang === "tr" ? "Kaydetmek için giriş yap" : "Sign in to save").click();
+    await page.waitForURL(url => url.pathname === "/"+lang+"/login");
+    if (spoken !== lang) {
+      // The language link is drawn before the page reads its fragment. It carries the place once it has.
+      await page.locator("a[hreflang="+spoken+"][href*='back=']").first().click();
+      await page.waitForURL(url => url.pathname === "/"+spoken+"/login");
+    }
+    if (step === "/auth/login") await signs(page);
+    else await page.locator("form[action='/auth/google'] button:enabled").click();
+    await page.waitForURL(url => url.href === target);
+    // The member is asked again: the button offers the save and holds nothing yet.
+    const offer = save(spoken === "tr" ? "Koleksiyona ekle" : "Save to collection",new URL(target).pathname.endsWith("catalog") ? "#card-one" : "main");
+    await offer.waitFor();
+    assert.deepEqual([await offer.getAttribute("aria-pressed"),state.posts,writes],["false",1,[]],where);
+    // Pressed now, the same button does save, so the empty list above is not an empty answer.
+    const written = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/collection/one");
+    await offer.click();
+    await written;
+    assert.deepEqual(writes,["PUT"],where);
+    await ctx.close();
+  }
+});
+
+// The last row is a place of this site, so the page does read what the address names.
+check("a sign-in address leads back only to a place of this site",async () => {
+  const market = new URL(address("/tr/catalog")).search, [path,fragment] = homeEntry().split("#");
+  for (const [back,target] of [...["//example.org/tr/catalog"+market,"https://example.org/tr/catalog"+market,"/\\example.org/tr/catalog"+market,"/tr/premium"]
+    .map(outside => [outside,address("/tr")]),[cardPlace,new URL(cardPlace,address("/tr")).href]]) {
+    const [state,answer] = signsIn("/auth/login"), documents = [];
+    const {ctx,page} = await open("premium",{},"/tr",answer);
+    page.on("request",request => { if (request.isNavigationRequest()) documents.push(request.url()); });
+    await page.goto(address(path)+"#"+fragment+"&back="+encodeURIComponent(back));
+    await signs(page);
+    await page.waitForURL(url => url.href === target);
+    await settled(page);
+    // Both documents were asked of this site, and no other was.
+    assert.deepEqual([state.posts,documents.length,documents.filter(link => !link.startsWith(address("/")))],[1,2,[]],back);
+    await ctx.close();
+  }
+});
+
+check("a place kept before a Google registration stays with the sign-in page",async () => {
+  const {ctx,page} = await open("guest",{},"/tr");
+  await keep(page,JSON.stringify({area:"account",...homeMarket("tr"),ids:[],time:Date.now(),back:cardPlace}));
+  await page.goto(address("/tr/login")+"#registered");
+  const expected = new URL(homeEntry(cardPlace),address("/tr")).href;
+  await page.waitForURL(url => url.href === expected);
+  assert.equal(await kept(page),null);
+  await ctx.close();
+});
+
 check("a member leaves /account for the account page",async () => {
   for (const [role,entry] of [["premium","/account"],["free","/account"],["premium","/account?verify=google"],
     ["premium","/account?factor=required"],["premium","/account?verify=google#signed-in"],
@@ -566,14 +735,16 @@ check("a member leaves /account for the account page",async () => {
 check("a member who opens a sign-in address is taken to the page behind it",async () => {
   const {link} = watchPlace();
   // The plain address leads to the account page. An address that names a section leads to that section.
-  for (const [entry,target] of [["/tr/login","/tr/account"],["/en/register","/en/account"],["/tr/login#section=watches&"+link.split("#")[1],link]]) {
-    const documents = [];
+  // An address that names a card of the catalog leads to that card. One that names a place outside the site leads to the account page.
+  for (const [entry,target] of [["/tr/login","/tr/account"],["/en/register","/en/account"],["/tr/login#section=watches&"+link.split("#")[1],link],
+    [homeEntry(cardPlace),cardPlace],[homeEntry()+"&back="+encodeURIComponent("//example.org"+cardPlace),"/tr/account"]]) {
+    const documents = [], path = target.split(/[?#]/)[0];
     const {ctx,page} = await open("premium",{},"/tr",(request,url) => { if (request.isNavigationRequest()) documents.push(url.pathname); });
     await page.goto(address(entry),{waitUntil:"commit"});
-    await page.waitForURL(url => url.pathname === target.split("#")[0]);
+    await page.waitForURL(url => url.pathname === path);
     if (target.includes("#")) assert.equal(page.url(),new URL(target,address("/tr")).href);
     await settled(page);
-    assert.deepEqual(documents,["/tr",entry.split("#")[0],target.split("#")[0]],entry);
+    assert.deepEqual(documents,["/tr",entry.split("#")[0],path],entry);
     // The sign-in address has left the history, so Back leads to the page before it.
     await page.goBack();
     assert.equal(new URL(page.url()).pathname,"/tr",entry);
@@ -584,14 +755,17 @@ check("a member who opens a sign-in address is taken to the page behind it",asyn
 check("a Google return on /account follows the saved selection",async () => {
   const {link,saved} = watchPlace(), market = homeMarket("tr");
   // The callback returns to one fixed address. The saved public selection decides where it leads.
-  for (const [value,target] of [[JSON.stringify({area:"account",...market,ids:[],time:Date.now()}),"/tr"],[saved(),link],[null,"/"]]) {
+  // A card kept before Google is where the return leads. A place outside the site is dropped with the record that held it.
+  const record = back => JSON.stringify({area:"account",...market,ids:[],time:Date.now(),back});
+  for (const [value,target] of [[JSON.stringify({area:"account",...market,ids:[],time:Date.now()}),"/tr"],[saved(),link],[null,"/"],
+    [record(cardPlace),cardPlace],[record("//example.org"+cardPlace),"/"]]) {
     const documents = [];
     const {ctx,page} = await open("premium",{},"/tr",(request,url) => { if (request.isNavigationRequest()) documents.push(url.pathname); });
     await keep(page,value);
     await page.goto(address("/account")+"#signed-in",{waitUntil:"commit"});
     await reaches(page,target);
     assert.equal(await kept(page),null);
-    assert.deepEqual(documents,["/tr","/account",target.split("#")[0]],target);
+    assert.deepEqual(documents,["/tr","/account",target.split(/[?#]/)[0]],target);
     await ctx.close();
   }
   // The way to the saved place is slow here. An account change heard meanwhile must not choose another address.
@@ -779,6 +953,194 @@ check("every page shows its own content when the stylesheet fails",async () => {
   }
 });
 
+// A catalog list of invented models. `rows(url)` gives the models for one read.
+const listed = rows => (request,url) => {
+  if (url.pathname.startsWith("/api/v1/comments/")) return {headers:quiet,json:{items:[],next:null}};
+  if (url.pathname !== "/api/v1/products") return undefined;
+  const reply = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
+  return {...reply,json:{...reply.json,data:rows(url)}};
+};
+const invented = (id,model,more) => ({variant:{id,brand:"Studio",model,form:"over-ear"},formLabel:"Over-ear",lowestTotal:null,...more});
+check("a dark drawing keeps a light edge on the dark ground and takes none in the light theme",async () => {
+  for (const theme of ["light","dark"]) {
+    const {ctx,page} = await open("guest",{viewport:{width:390,height:844},theme},"/tr",listed(() => [invented("gtin-04961310152406","Drawn")]));
+    await page.goto(address("/tr/catalog")); await settled(page);
+    const art = page.locator("article [data-artwork=drawing] img");
+    await art.waitFor();
+    assert.equal(((await art.evaluate(el => getComputedStyle(el).filter)).match(/drop-shadow/g) ?? []).length,theme === "dark" ? 2 : 0,theme);
+    await ctx.close();
+  }
+});
+check("a model without a photograph shows the drawing of exactly its variant",async () => {
+  // The first code is the exact variant that one of the drawings shows. The second differs from it in its last digit.
+  const drawn = "gtin-04961310152406", close = "gtin-04961310152407", folder = "app/assets/collection/";
+  const own = readFileSync(folder+"wp9001/hero.webp"), other = readFileSync(folder+"poet/hero.webp");
+  // Two drawings differ, so equal bytes name one drawing.
+  assert.ok(!own.equals(other));
+  for (const lang of ["tr","en"]) for (const width of [1280,390]) {
+    const tr = lang === "tr", where = lang+" "+width;
+    const {ctx,page} = await open("guest",{viewport:{width,height:844}},"/"+lang,listed(() => [invented(drawn,"Drawn"),invented(close,"Close")]));
+    await page.goto(address("/"+lang+"/catalog")); await settled(page);
+    await page.locator("article").nth(1).waitFor();
+    await page.waitForFunction(() => { const art = document.querySelector("article [data-artwork=drawing] img"); return art?.complete && art.naturalWidth > 0; });
+    const cards = await page.locator("article").evaluateAll(list => list.map(card => {
+      const frame = card.querySelector("[data-artwork]"), art = frame.querySelector("img");
+      const box = node => node.getBoundingClientRect(), inside = art && box(art).width > 40 && box(art).right <= box(frame).right+1 && box(art).bottom <= box(frame).bottom+1;
+      return {name:card.querySelector("h2").innerText.trim(),kind:frame.dataset.artwork,alt:art?.getAttribute("alt") ?? null,inside,src:art?.getAttribute("src") ?? null,
+        caption:frame.nextElementSibling.innerText.trim(),frame:[Math.round(box(frame).width),Math.round(box(frame).height)],
+        mount:Math.round(box(frame.parentElement).height)};
+    }));
+    assert.deepEqual(cards.map(({frame,mount,src,...card}) => card),[
+      {name:"Drawn",kind:"drawing",alt:"",inside:true,caption:tr ? "Temsili görsel · Yapay zekâ" : "AI illustration"},
+      {name:"Close",kind:"empty",alt:null,inside:null,caption:tr ? "Görsel yok" : "No image"}],where);
+    // The drawing and the empty frame take the same room, caption included, so a row of cards keeps one height.
+    assert.deepEqual([cards[0].frame,cards[0].mount],[cards[1].frame,cards[1].mount],where+" one size");
+    const file = src => readFileSync("build/client"+new URL(src,address("/"+lang)).pathname);
+    assert.ok(file(cards[0].src).equals(own),where+" the drawing of this variant");
+    // The quick view of that card, its product page and its comparison show the same drawing. It lies whole in its frame, and
+    // the frame is no thin strip: a page without any picture keeps such a strip for the words "No image".
+    const picture = async (scope,name) => {
+      const frame = page.locator(scope+" [data-artwork=drawing]");
+      await frame.locator("img").waitFor();
+      await page.waitForFunction(node => { const art = node.querySelector("img"); return art.complete && art.naturalWidth > 0; },await frame.elementHandle());
+      const [size,src,said,sideways] = await frame.evaluate(node => { const art = node.querySelector("img"), a = art.getBoundingClientRect(), b = node.getBoundingClientRect();
+        return [[b.width,b.height,a.width,a.height,a.left-b.left,a.top-b.top].map(Math.round),art.getAttribute("src"),node.nextElementSibling.innerText.trim(),
+          document.documentElement.scrollWidth > innerWidth]; });
+      assert.ok(size[0] >= 120 && size[1] >= 120 && size[2] > 100 && size[3] > 100 && size[4] >= 0 && size[5] >= 0 && size[2] <= size[0]+1 && size[3] <= size[1]+1,
+        [where,name,...size].join(" "));
+      assert.ok(file(src).equals(own),where+" "+name);
+      assert.deepEqual([said,sideways],[tr ? "Temsili görsel · Yapay zekâ" : "AI illustration",false],where+" "+name);
+      return (await frame.boundingBox()).y+size[1];
+    };
+    await page.goto(address("/"+lang+"/products/"+drawn)); await settled(page);
+    const under = await picture("article","product");
+    // On a phone the drawing stands above the price, as a photograph does.
+    if (width === 390) assert.ok(under <= (await page.locator("article a[href*='/watches']").boundingBox()).y,where+" above the price");
+    await page.goto(address("/"+lang+"/compare").replace("id=two","id="+drawn)); await settled(page);
+    await picture("article:nth-of-type(2)","comparison");
+    // The model beside it has no drawing and keeps the words.
+    const bare = page.locator("article:nth-of-type(1) [data-artwork=empty]"), beside = page.locator("article:nth-of-type(2) [data-artwork=drawing]");
+    assert.equal(await bare.count(),1,where+" comparison");
+    // Its frame is as large as the one of the drawing.
+    const [empty,full] = await Promise.all([bare,beside].map(place => place.boundingBox()));
+    assert.ok(Math.abs(empty.width-full.width) <= 1 && Math.abs(empty.height-full.height) <= 1,where+" "+[empty.width,empty.height,full.width,full.height].join(" "));
+    await page.goto(address("/"+lang+"/catalog")); await settled(page);
+    await page.getByRole("button",{name:(tr ? "Hızlı incele " : "Quick view ")+"Drawn",exact:true}).click();
+    await picture("dialog[open]","quick view");
+    await ctx.close();
+  }
+});
+check("a photograph stands before the drawing, and one that does not load says so",async () => {
+  const drawn = "gtin-04961310152406", sha = "c".repeat(64), file = "/media/products/"+drawn+"/"+sha+".jpg";
+  const photo = {kind:"original",url:file,width:640,height:480,original:{width:640,height:480,sha256:sha},source:"https://camera.example/photo",credit:"Studio",license:"https://camera.example/license"};
+  for (const loads of [true,false]) {
+    const {ctx,page} = await open("guest",{},"/en",(request,url) => {
+      if (url.pathname === "/api/v1/comments/"+drawn) return {headers:quiet,json:{items:[],next:null}};
+      if (url.pathname === file) return loads ? {contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"/>'} : {status:404,body:""};
+      if (url.pathname !== "/api/v1/products/"+drawn) return undefined;
+      const reply = productReply(url,{id:drawn,brand:"Studio",model:"Drawn",form:"over-ear"});
+      return {...reply,json:{...reply.json,data:{...reply.json.data,photo}}};
+    });
+    await page.goto(address("/en/products/"+drawn)); await settled(page);
+    await page.locator("article [data-artwork="+(loads ? "ready" : "unavailable")+"]").waitFor();
+    // One picture place, and never the drawing in the room of a photograph that exists.
+    assert.deepEqual([await page.locator("article [data-artwork]").count(),await page.locator("article [data-artwork=drawing]").count(),
+      await page.getByText("Unavailable",{exact:true}).count()],[1,0,loads ? 0 : 1],loads ? "loads" : "does not load");
+    await ctx.close();
+  }
+});
+check("a catalog page without any price says so once, above the list",async () => {
+  const seen = "2026-12-20T11:00:00Z";
+  for (const lang of ["tr","en"]) for (const width of [1280,390]) {
+    const tr = lang === "tr", where = lang+" "+width, state = {};
+    const none = tr ? "Teslimat dahil fiyat yok." : "No delivered price yet.";
+    const once = tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." : "No model on this page has a delivered price yet.";
+    const offer = url => ({lowestTotal:515,lowestOffer:{currency:url.searchParams.get("currency"),condition:"new",source:"Proof shop",observedAt:seen}});
+    // A total without the offer it came from is no price a card can show.
+    const {ctx,page} = await open("guest",{viewport:{width,height:844}},"/"+lang,listed(url => state.empty ? [] :
+      [invented("first","First"),invented("second","Second",state.priced ? offer(url) : {}),invented("third","Third",{lowestTotal:515})]));
+    const line = page.locator("main p").filter({hasText:once});
+    const cards = async () => {
+      await page.goto(address("/"+lang+"/catalog")); await settled(page);
+      await page.locator("article").nth(2).waitFor();
+      return page.locator("article").evaluateAll((list,none) => list.map(card =>
+        [card.innerText.includes(none),[...card.querySelectorAll("strong")].some(node => /\d/.test(node.innerText))]),none);
+    };
+    // No price anywhere: the page says so once, above the first card, and no card repeats it.
+    assert.deepEqual(await cards(),[[false,false],[false,false],[false,false]],where);
+    assert.deepEqual(await line.allInnerTexts(),[once],where);
+    const [said,first] = [await line.boundingBox(),await page.locator("article").first().boundingBox()];
+    assert.ok(said.height > 0 && said.y+said.height <= first.y,where+" above the list");
+    // One price on the page: every card carries its own price line again and the page line leaves.
+    state.priced = true;
+    assert.deepEqual(await cards(),[[true,false],[false,true],[true,false]],where);
+    assert.equal(await line.count(),0,where);
+    // A catalog without a model has its own words and no line about prices.
+    state.empty = true;
+    await page.goto(address("/"+lang+"/catalog")); await settled(page);
+    await page.waitForFunction(() => !document.querySelector("article"));
+    assert.deepEqual([await page.locator("article").count(),await line.count()],[0,0],where+" empty");
+    await ctx.close();
+  }
+});
+check("a comparison sets the parts of the summaries side by side, and a model without one leaves its place empty",async () => {
+  const names = { tr:["Karakter","Ses","Konfor","Kime uyar","Ölçülen"], en:["Character","Sound","Comfort","Suits","Measured"] };
+  const later = new Date(Date.now()+86400000).toISOString(), seen = "2026-12-20T11:00:00Z";
+  // The parts of the two summaries differ in length, so level rows cannot be a coincidence.
+  const long = (n,at) => "Words "+n+at+" of a part that needs several lines in a narrow column.".repeat(1+(n+at)%3);
+  const whole = "A text in one piece, without the names of the parts.";
+  for (const lang of ["tr","en"]) for (const width of [1280,390,320]) {
+    const tr = lang === "tr", where = lang+" "+width, state = {words:[0,null,1]};
+    const text = (id,body,kind = "description") => ({variantId:id,revision:"r1",lang,kind,body,source:"maker.example",url:"https://maker.example/"+id,license:"original",digest:"a".repeat(64),reviewedAt:seen,expiresAt:later});
+    const inParts = n => names[lang].map((name,at) => name+": "+long(n,at)).join(" ");
+    const {ctx,page} = await open("guest",{viewport:{width,height:844}},"/"+lang,(request,url) => {
+      const reply = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
+      if (url.pathname === "/api/v1/products/one") return {...reply,json:{...reply.json,data:{...invented("one","Reference 01"),editorial:[text("one",inParts(0))]}}};
+      if (url.pathname !== "/api/v1/comparisons") return undefined;
+      return {...reply,json:{...reply.json,data:["one","two","three"].map((id,column) => { const words = state.words[column];
+        return {...invented(id,modelName(id).replace("Studio ","")),...(words === null ? {} : {editorial:[words === "excerpt" ? text(id,inParts(column),"review-excerpt") : text(id,typeof words === "string" ? words : inParts(words))]})}; })}};
+    });
+    const region = page.getByRole("region",{name:tr ? "Ürün karşılaştırması" : "Product comparison"});
+    const columns = async () => {
+      await page.goto(address("/"+lang+"/compare")+"&id=three"); await settled(page);
+      await region.locator(":scope > article").nth(2).waitFor();
+      await page.waitForFunction(expected => [...document.querySelectorAll("article")].filter(node => node.innerText.includes("maker.example")).length === expected,
+        state.words.filter(words => words !== null).length);
+      return region.locator(":scope > article").evaluateAll((list,names) => list.map(column => {
+        const top = node => Math.round(node.getBoundingClientRect().top), titles = [...column.querySelectorAll("strong")].filter(node => names.includes(node.innerText));
+        return {titles:titles.map(node => node.innerText),tops:titles.map(top),words:titles.map(node => node.parentElement.innerText.split("\n").at(-1)),
+          under:titles.length ? Math.round(column.querySelector("[data-artwork]").parentElement.getBoundingClientRect().bottom) <= top(titles[0]) : null,
+          after:top([...column.querySelectorAll("h3")].find(node => ["Ölçümler","Measurements"].includes(node.innerText))),
+          buttons:top(column.querySelector("a[href*='/products/']")) < (titles.length ? top(titles[0]) : Infinity),links:[...column.querySelectorAll("a[href^='https://maker.example/']")].length,pieces:column.children.length};
+      }),names[lang]);
+    };
+    const [first,empty,third] = await columns();
+    for (const [n,column] of [[0,first],[1,third]]) {
+      // The five names once and in order, each with the words of its own model, under the picture and its buttons, and one line for the source.
+      assert.deepEqual([column.titles,column.words,column.under,column.buttons,column.links],[names[lang],names[lang].map((_,at) => long(n,at)),true,true,1],where);
+    }
+    // Each part stands level with the same part of the other model, and what follows the parts is level in all three columns.
+    assert.ok(first.tops.every((top,at) => Math.abs(top-third.tops[at]) <= 1 && (!at || top > first.tops[at-1])),where+" "+JSON.stringify([first.tops,third.tops]));
+    // Five names and the source are six pieces. The model without a summary has none of them, not even an empty one.
+    assert.deepEqual([empty.titles,empty.links,first.pieces-empty.pieces],[[],0,6],where+" no summary");
+    assert.ok([empty,third].every(column => Math.abs(column.after-first.after) <= 1),where+" "+[first.after,empty.after,third.after].join(" "));
+    assert.equal(await page.evaluate(() => { scrollTo({left:1e6,behavior:"instant"}); return scrollX; }),0,where+" sideways");
+    // A summary in one piece and somebody else's words stay whole, once, and open no rows of parts.
+    state.words = [whole,null,"excerpt"];
+    const plain = await columns();
+    assert.deepEqual([plain.map(column => column.titles.length),await page.getByText(whole).count(),await page.getByText(long(2,4)).count(),await region.getAttribute("data-told")],[[0,0,0],1,1,null],where+" one piece");
+    // Beside a summary in parts, one in a single piece still stands on the page.
+    state.words = [0,whole,null];
+    assert.deepEqual([(await columns()).map(column => column.titles.length),await page.getByText(whole).count()],[[5,0,0],1],where+" mixed");
+    // The page of the model shows the same six pieces, once.
+    await page.goto(address("/"+lang+"/products/one")); await settled(page);
+    await page.locator("article a[href^='https://maker.example/']").first().waitFor();
+    assert.deepEqual([await page.locator("article strong").evaluateAll((list,names) => list.map(node => node.innerText).filter(name => names.includes(name)),names[lang]),
+      await page.locator("article a[href^='https://maker.example/']").count()],[names[lang],1],where+" product page");
+    await ctx.close();
+  }
+});
+
 check("the fit row marks the chosen fit and removes it",async () => {
   for (const width of [320,1280]) {
     const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/catalog");
@@ -815,9 +1177,9 @@ check("the stock choice opens the filter form",async () => {
 
 check("the selection tray keeps 44 px wide targets and moves the reference",async () => {
   const short = ["one","two","three","four","five"], long = short.map((id,i) => "gtin-0426075221053"+i);
-  for (const [width,height,all] of [[320,568,short],[390,844,short],[768,1024,short],[1440,900,short],[320,568,long],[360,640,long],[768,1024,long]])
+  for (const [width,height,all] of [[320,568,short],[390,844,short],[768,1024,short],[1440,900,short],[320,568,long],[360,640,long],[768,1024,long],[1440,900,long]])
     for (const lang of ["tr","en"]) {
-    const phone = width <= 600, where = [width,lang,all[0]].join(" "), {ctx,page} = await open("guest",{viewport:{width,height}},"/"+lang);
+    const folded = width <= 1180, where = [width,lang,all[0]].join(" "), {ctx,page} = await open("guest",{viewport:{width,height}},"/"+lang);
     // A model of this catalog shows its name. A code that the catalog cannot read stays a code.
     // The long codes belong to models that the catalog does not name, so each stands with its reason.
     const shown = id => all === short ? modelName(id) : id+(lang === "tr" ? " Okunamadı" : " Could not be read");
@@ -833,7 +1195,7 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
     const tray = page.locator("form[action$='/compare']");
     const area = part => part.evaluate(node => { const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; });
     const count = tray.locator("button[aria-expanded]"), names = tray.locator(":scope > div");
-    if (phone) {
+    if (folded) {
       // Closed, the tray is one row that says how many models are chosen. A press opens every name.
       assert.equal((await count.innerText()).trim(),lang === "tr" ? "5 model seçili" : "5 selected",where);
       const closed = await area(tray);
@@ -844,8 +1206,8 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
     } else assert.equal(await count.isVisible(),false,where);
     const boxes = await tray.locator("button:visible").evaluateAll(nodes => nodes.map(node => {
       const {left,right,top,bottom} = node.getBoundingClientRect(); return {left,right,top,bottom}; }));
-    // Four reference arrows, five removals and the compare button, on a phone also the count.
-    assert.equal(boxes.length,phone ? 11 : 10,where);
+    // Four reference arrows, five removals and the compare button, in the one-row form also the count.
+    assert.equal(boxes.length,folded ? 11 : 10,where);
     for (const box of boxes) assert.ok(box.right-box.left >= 44 && box.bottom-box.top >= 44,where+" "+JSON.stringify(box));
     for (const [i,a] of boxes.entries()) for (const b of boxes.slice(i+1))
       assert.ok(a.right <= b.left+.5 || b.right <= a.left+.5 || a.bottom <= b.top+.5 || b.bottom <= a.top+.5,
@@ -855,7 +1217,7 @@ check("the selection tray keeps 44 px wide targets and moves the reference",asyn
       assert.ok(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height,where+" outside "+JSON.stringify(box));
     assert.deepEqual(await names.locator("[id^=tray-pick-]").evaluateAll(nodes => nodes.map(node => { const {left,right,top,bottom} = node.getBoundingClientRect();
       return [left+1,right-1].every(x => node.contains(document.elementFromPoint(x,(top+bottom)/2))); })),all.map(() => true),where+" cut");
-    if (phone && all === long) {
+    if (folded && all === long) {
       // A sixth model asks which one to replace. The names open by themselves, whole.
       await count.click();
       await names.waitFor({state:"hidden"});
@@ -941,7 +1303,7 @@ check("the sign-in page shows its five drawings in order",async () => {
     await leaving.waitFor({state:"detached"});
     await page.clock.resume();
   }
-  assert.deepEqual(seen,["HiFiMAN SUSVARA UNVEILED","Meze Audio Elite","Sennheiser HD 660S2","Focal Stellia","Audeze LCD-3","HiFiMAN SUSVARA UNVEILED"]);
+  assert.deepEqual(seen,["HIFIMAN SUSVARA UNVEILED","Meze Audio Elite","Sennheiser HD 660S2","Focal Stellia","Audeze LCD-3","HIFIMAN SUSVARA UNVEILED"]);
   await ctx.close();
 });
 
@@ -1081,7 +1443,7 @@ check("brand names keep their letters on Turkish pages",async () => {
 
 check("the offer form keeps its field and its button level",async () => {
   for (const width of [320,390,768,1440]) {
-    const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/products/one");
+    const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/products/one?sourceCurrency=USD");
     const [field,button] = await page.locator("form:has([name=sourceCurrency]) :is(input:not([type=hidden]),button)").evaluateAll(list =>
       list.map(node => { const {top,bottom} = node.getBoundingClientRect(); return [top,bottom]; }));
     // The narrowest phone puts the button on its own row.

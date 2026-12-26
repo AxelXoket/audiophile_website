@@ -4,8 +4,8 @@ import { useLocation } from "react-router";
 import { Masthead } from "./CatalogViews";
 import { ProductLink } from "./Reading";
 import { browseUrl } from "./catalogDesign";
-import { drawingNote, models } from "./illustrations";
-import { arrival, entryTarget, entryUrl, googleSelection, mailConfirmed, rememberGoogle, sections, topPlace, workspace, workspaceUrl, type Area, type Entry } from "./journey";
+import { drawingNote, drawingOf } from "./illustrations";
+import { arrival, entryTarget, entryUrl, googleSelection, linkTarget, mailConfirmed, rememberGoogle, sections, topPlace, workspace, workspaceUrl, type Area, type Entry } from "./journey";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
@@ -15,7 +15,7 @@ import { usedChallenge } from "./challenge";
 import { SignIn } from "./sign-in";
 import { actions } from "./actions";
 import { Pending, retryName } from "./Pending";
-import { Driver, Guest, Plans, Preview } from "./Studio";
+import { Driver, Guest, Plans, Preview, useRegistration } from "./Studio";
 import { AccountTools, saveFile } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
 
@@ -30,7 +30,10 @@ const periodLabels = {
 
 export default function Member() {
   const path = useLocation().pathname;
-  const mode: Entry | undefined = path.endsWith("/login") ? "login" : path.endsWith("/register") ? "register" : undefined;
+  // With registration closed its address carries the sign-in form, and the form says why. The address stays as typed,
+  // so a reload asks again and shows the registration form once it is open.
+  const shut = !useRegistration() && path.endsWith("/register");
+  const mode: Entry | undefined = path.endsWith("/login") || shut ? "login" : path.endsWith("/register") ? "register" : undefined;
   const [target, setTarget] = useState(() => workspace(path,""));
   const [unread, setUnread] = useState<number | null>(null);
   const [offset, move] = useState(0);
@@ -54,8 +57,7 @@ export default function Member() {
     reading.current = null;
     if (mode === "login" && location.hash === "#registered") {
       const destination = googleSelection("consume",location);
-      const selected = destination && new URL(destination,location.origin);
-      const next = selected ? workspace(selected.pathname,selected.hash) : workspace(path,"");
+      const next = destination ? linkTarget(destination) : workspace(path,"");
       history.replaceState({ ...history.state, registered:true }, "", entryUrl("login",next));
     }
     if (mode === "login" && mailConfirmed("consume")) history.replaceState({ ...history.state, registered:"mail" }, "");
@@ -105,9 +107,10 @@ export default function Member() {
             return;
           }
           if (mode) {
-            // A member has no use for a sign-in address. The section named with it, or the account page, opens at its own address.
-            const { area, page, ids } = selection();
-            location.replace(workspaceUrl(area, page, ids)!);
+            // A member has no use for a sign-in address. The catalog or product address named with it opens, or else
+            // the section, or the account page, at its own address.
+            const { area, page, ids, back } = selection();
+            location.replace(back ?? workspaceUrl(area, page, ids)!);
             return;
           }
           if (state.collection) move(n => n < state.collection!.length ? n : 0);
@@ -231,7 +234,7 @@ export default function Member() {
   const period = view.kind === "member" && view.period;
   // The saved models on this page of the list, each with the drawing of exactly that variant where one exists.
   const saved = (view.kind === "member" && view.collection || []).slice(offset,offset+6)
-    .map(item => ({ item, art: models.find(model => model.cards?.includes(item.variantId)) }));
+    .map(item => ({ item, art: drawingOf(item.variantId) }));
 
   const level = period ? premium ? "Premium" : tr ? "Ücretsiz" : "Free" : tr ? "Üyelik alınamadı" : "Membership unavailable";
   const access = mode || area === "account";
@@ -266,7 +269,7 @@ export default function Member() {
         <p>{tr ? "Beğendiğin kulaklıkları kaydet, özelliklerini yan yana incele." :
           "Save headphones and compare their specifications side by side."}</p>
       </div>}
-      {signIn ? <SignIn target={target} mode={mode || "login"} legacy={path === "/account"}
+      {signIn ? <SignIn target={target} mode={mode || "login"} shut={shut} legacy={path === "/account"}
         playback={mode ? playback : undefined} identity={identity} reason={over} leave={() => { departing.current = true; }}/> : <>
         <div aria-hidden="true" className={entry.reserve}/>
         <div className={c.sheet}>
@@ -289,14 +292,14 @@ export default function Member() {
       <div className={c.body}>
         <span className={c.eyebrow} lang={restricted || preview ? "en" : undefined}>{restricted || preview ? "Premium" : tr ? "Dinleme alanı" : "Listening space"}</span>
         <h1>{title}{area === "collection" && view.kind === "member" && !!view.collection?.length && <span aria-hidden="true">{view.collection.length}</span>}</h1>
-        {preview && <Preview target={target}/>}
+        {guest && (!preview || over) && <Guest target={target} reason={over}/>}
+        {preview && <Preview target={target} premium={view.kind === "loading" ? undefined : premium} guest={guest && !over}/>}
         {view.kind === "loading" ? <Pending tr={tr} compact={preview}/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
           <output>{access ? identity : gap || identity}</output>
           {view.kind === "member" && access && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
           {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{retryName(tr)}</button>}
         </div>}
         {busy && view.kind !== "loading" && <Pending tr={tr} compact/>}
-        {guest && <Guest target={target} reason={over}/>}
         {area === "premium" && guest && <p>{tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed."}</p>}
         {view.kind === "member" && <>
           {shown("account","premium") && <div className={c.block}>
@@ -339,9 +342,6 @@ export default function Member() {
             restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
               <a href={workspaceUrl("premium",page)!}>{tr ? "Üyeliği incele" : "View membership"}</a></p> :
             !preview && tools && <AccountTools key={generation} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
-          {preview && <div className={c.links+" "+s.row}><a href={workspaceUrl(premium ? "history" : "premium",page)!}>
-            {premium ? tr ? "Önceki raporlar" : "Previous reports" : tr ? "Üyeliği incele" : "View membership"}
-          </a></div>}
         </>}
         {area === "premium" && <Plans target={target}/>}
         <p role="status">{told}</p>

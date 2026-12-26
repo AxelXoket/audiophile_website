@@ -46,6 +46,10 @@
   padding: 5%;
 }
 
+.frame[data-artwork=drawing] img {
+  filter: var(--lit, none);
+}
+
 .frame[aria-busy=true] > :is(img,canvas) {
   visibility: hidden;
 }

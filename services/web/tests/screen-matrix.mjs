@@ -141,7 +141,7 @@ export async function checkAccount(page,path,role) {
   // Only the account page reports the session, and a guest sees that line on the shared /account address alone.
   if(signed) await memberReady(page,tr);
   else if(entry) await page.locator("input[name=password]").waitFor();
-  else await page.getByRole("link",{name:tr?"Hesap oluştur":"Create account",exact:true}).waitFor();
+  else await page.locator("main [class*=_guest_]").getByRole("link",{name:tr?"Giriş yap":"Sign in",exact:true}).waitFor();
   assert.equal(await identity.count(),(signed ? section==="account" : path==="/account")?1:0,"session line");
   if(signed && ["account","premium"].includes(section))
     await page.locator("h2 + p").filter({hasText:new RegExp("^"+plan+"$")}).waitFor();
@@ -149,7 +149,7 @@ export async function checkAccount(page,path,role) {
   const restricted=["watches","notifications"].includes(section);
   if (preview || restricted) {
     const link=name=>page.getByRole("link",{name,exact:true});
-    assert.equal(await link(tr?"Üyeliği incele":"View membership").isVisible(),role==="free","membership gate");
+    assert.equal(await link(tr?"Üyeliği incele":"View membership").isVisible(),role==="free" || preview && role==="guest","membership gate");
     if(preview)
       assert.equal(await link(tr?"Önceki raporlar":"Previous reports").isVisible(),role==="premium","archive link");
     if(section==="watches")

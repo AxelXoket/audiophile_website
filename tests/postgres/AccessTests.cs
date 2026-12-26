@@ -31,6 +31,9 @@ public sealed partial class CatalogTests
         internal Task<string> ReadCode() => codes.Reader.ReadAsync(Cancel).AsTask().WaitAsync(TimeSpan.FromSeconds(5), Cancel);
         internal readonly System.Collections.Concurrent.ConcurrentQueue<JsonNode> Mails = new();
         internal bool Edge;
+        // A service that opens no new account.
+        internal bool Closed;
+        internal string IndexKey => Convert.ToBase64String(key);
         // Counts the messages that the provider turned down.
         internal readonly SemaphoreSlim Refused = new(0);
         internal readonly TaskCompletionSource Attempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -54,7 +57,7 @@ public sealed partial class CatalogTests
                         .UnprotectKeysWithAnyCertificate(Certificate!)));
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton(new AccessOptions(key, Silent ? null : "test", "test@example.invalid", "test", "test",
-                Risk ? [System.Net.IPNetwork.Parse("127.0.0.0/8")] : [], Edge ? IPAddress.Loopback : null));
+                Risk ? [System.Net.IPNetwork.Parse("127.0.0.0/8")] : [], Edge ? IPAddress.Loopback : null, !Closed));
             services.AddHttpClient("access").ConfigurePrimaryHttpMessageHandler(() => this);
         }
 

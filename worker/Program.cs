@@ -36,6 +36,28 @@ if (args is ["preview", DiscoverySources.Phone or DiscoverySources.Opra])
     return result.Status == "received" ? 0 : 1;
 }
 
+if (args is ["content", var folder, ..] && (args.Length == 2 || args is [_, _, "--watch"]))
+{
+    // Three logins, because no role may both read the pages and write every part of them.
+    NpgsqlDataSource[] logins = [.. new[] { "CATALOG_READER_DATABASE", "CATALOG_DATABASE", "CATALOG_RIGHTS_DATABASE" }
+        .Select(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 } text ? ReaderDatabase.Configure(text, readOnly: name == "CATALOG_READER_DATABASE") : null)
+        .OfType<NpgsqlDataSource>()];
+    if (logins.Length != 3)
+    {
+        Console.Error.WriteLine("Set CATALOG_READER_DATABASE, CATALOG_DATABASE and CATALOG_RIGHTS_DATABASE. Remote PostgreSQL requires SSL Mode=VerifyFull.");
+        return 2;
+    }
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    using var web = FeedClient.CreateTransport();
+    try
+    {
+        return await new CuratedContent(logins[0], logins[1], logins[2], web, TimeProvider.System, Console.WriteLine)
+            .RunAsync(folder, watch: args.Length == 3, Console.Error.WriteLine, stop.Token);
+    }
+    finally { foreach (var login in logins) await login.DisposeAsync(); }
+}
+
 if (args is not (["collect" or "publish" or "serve" or "discover" or "expire" or "notify" or "verify" or "opinion" or "compatibility" or "intake" or "project" or "media"] or
     ["collect" or "publish" or "discover" or "expire" or "notify" or "media", "--once"] or ["photos" or "enhance", _] or ["enhance", _, "--search"]) ||
     Environment.GetEnvironmentVariable("CATALOG_DATABASE") is not { Length: > 0 } connection)

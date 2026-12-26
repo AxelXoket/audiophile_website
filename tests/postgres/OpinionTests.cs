@@ -15,15 +15,14 @@ public sealed partial class CatalogTests
 {
     private const Usage OpinionUse = FeedRights | Usage.Summarize;
 
-    private async Task<string> WithOpinions(bool sharedSource = false)
+    private async Task<string> WithOpinions()
     {
         var db=await WithEvidence();
         await using var rights=await fixture.Connect(db,"test_rights");
         foreach (var name in new[] { "panel","board","journal","forum" })
         {
             await ChangeGrantAsync(rights,name,new(1,OpinionUse,Now.AddDays(1)),Cancel);
-            await Permit(rights,name,name=="journal" ? "expert" : "community",flags:OpinionUse,
-                root:sharedSource && name=="board" ? "panel" : name);
+            await Permit(rights,name,name=="journal" ? "expert" : "community",flags:OpinionUse,root:name);
         }
         return db;
     }
@@ -83,7 +82,8 @@ public sealed partial class CatalogTests
         var result=Observations(await AdviceResult(db,client,await Advice(client,auth.Token,new("Comfort",[Unit.Id]))));
         Assert.Equal(truncated,(bool)result["truncated"]!);
         var group=Assert.Single(result["groups"]!.AsArray())!;
-        Assert.Equal(1,(int)group["observations"]!);
+        // Every post of a forum has its own voice, up to the size of the window.
+        Assert.Equal(Math.Min(size,120),(int)group["observations"]!);
         Assert.Equal(1,(int)group["positive"]!);
         Assert.Equal(0L,await Scalar(writer,"SELECT projection.expire_fields()"));
         await Execute(admin,"UPDATE projection.opinion SET observed_at=now()-interval '366 days'");
@@ -150,11 +150,10 @@ public sealed partial class CatalogTests
     [InlineData("author")]
     [InlineData("document")]
     [InlineData("digest")]
-    [InlineData("root")]
     [InlineData("chain")]
     public async Task ResearchSeparatesOpinionsWithoutCountingCopies(string duplicate)
     {
-        var db=await WithOpinions(duplicate=="root");
+        var db=await WithOpinions();
         await using var writer=await fixture.Connect(db,"test_projection");
         await using var rights=await fixture.Connect(db,"test_rights");
         var person=Guid.NewGuid();
@@ -342,20 +341,21 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
-    public async Task TwoForumsNameAPostInTheirOwnFormAndReadersGetTheAddressWhole()
+    public async Task FiveForumsNameAPostInTheirOwnFormAndReadersGetTheAddressWhole()
     {
         var db=await WithEvidence();
         await using var rights=await fixture.Connect(db,"test_rights");
         await using var writer=await fixture.Connect(db,"test_projection");
         await using var admin=await fixture.Connect(db);
         foreach (var (name,host) in new[] {("listeners","forum.headphones.com"),("bench","www.audiosciencereview.com"),("other","board.invalid"),
-            ("near","sub.forum.headphones.com"),("bare","audiosciencereview.com")})
+            ("near","sub.forum.headphones.com"),("bare","audiosciencereview.com"),
+            ("german","www.computerbase.de"),("deals","www.ozbargain.com.au"),("polish","forum.mp3store.pl")})
         {
             await ChangeGrantAsync(rights,name,new(1,OpinionUse,Now.AddDays(1)),Cancel);
             await Permit(rights,name,"community",flags:OpinionUse,root:name,host:host);
         }
         Task<Guid?> Post(string name,string link,char digest) => Opinion(writer,name,digest,link:"https://"+link);
-        // The short forms belong to their two hosts. A profile, a thread, a missing slash or a longer query is refused.
+        // The short forms belong to their own hosts. A profile, a thread, a missing slash or a longer query is refused.
         foreach (var (name,link) in new[] {("listeners","forum.headphones.com/p/0"),("listeners","forum.headphones.com/p/35081/2"),
             ("listeners","forum.headphones.com/u/reader"),("listeners","forum.headphones.com/p/35081?u=reader"),
             ("bench","www.audiosciencereview.com/forum/index.php?posts/340550"),("bench","www.audiosciencereview.com/forum/index.php?members/340550/"),
@@ -363,14 +363,24 @@ public sealed partial class CatalogTests
             ("other","board.invalid/p/35081"),("other","board.invalid/forum/index.php?posts/340550/"),
             // Neither forum may use the form of the other, and a host that only resembles one may use neither.
             ("listeners","forum.headphones.com/forum/index.php?posts/340550/"),("bench","www.audiosciencereview.com/p/35081"),
-            ("near","sub.forum.headphones.com/p/35081"),("bare","audiosciencereview.com/forum/index.php?posts/340550/")}) Assert.Null(await Post(name,link,'a'));
+            ("near","sub.forum.headphones.com/p/35081"),("bare","audiosciencereview.com/forum/index.php?posts/340550/"),
+            ("german","www.computerbase.de/forum/threads/12/"),("german","www.computerbase.de/forum/members/12/"),("other","board.invalid/forum/posts/12/"),
+            ("deals","www.ozbargain.com.au/user/12"),("deals","www.ozbargain.com.au/node/12"),("other","board.invalid/node/12#comment-34"),
+            ("polish","forum.mp3store.pl/topic/98-a-name/"),("polish","forum.mp3store.pl/profile/98-a-name/"),
+            ("polish","forum.mp3store.pl/topic/98-a-name/?do=findComment&comment=12&page=2"),
+            ("other","board.invalid/topic/98-a-name/?do=findComment&comment=12")}) Assert.Null(await Post(name,link,'a'));
         // The hosts that were refused above may record an opinion in the general form, so the refusals came from the address.
         foreach (var (name,link,digest) in new[] {("other","board.invalid/posts/12",'c'),("near","sub.forum.headphones.com/posts/12",'d'),("bare","audiosciencereview.com/posts/12",'e')})
             Assert.NotNull(await Post(name,link,digest));
-        const string listener="https://forum.headphones.com/p/35081",bench="https://www.audiosciencereview.com/forum/index.php?posts/340550/";
-        Assert.True(await Approve(rights,await Post("listeners",listener[8..],'a'),'a'));
-        Assert.True(await Approve(rights,await Post("bench",bench[8..],'b'),'b'));
-        Assert.Equal(5L,await Scalar(admin,"SELECT count(*) FROM projection.opinion"));
+        string[] posts=["https://forum.headphones.com/p/35081","https://www.audiosciencereview.com/forum/index.php?posts/340550/",
+            "https://www.computerbase.de/forum/posts/12/","https://www.ozbargain.com.au/node/12#comment-34",
+            "https://forum.mp3store.pl/topic/98-a-name/?do=findComment&comment=12"];
+        foreach (var (name,link,digest) in new[] {("listeners",posts[0],'a'),("bench",posts[1],'b'),("german",posts[2],'f'),("deals",posts[3],'1')})
+            Assert.True(await Approve(rights,await Post(name,link[8..],digest),digest));
+        // A listener may judge the whole tone. An unknown topic is refused.
+        Assert.Null(await Opinion(writer,"polish",'2',link:posts[4],topic:"mood"));
+        Assert.True(await Approve(rights,await Opinion(writer,"polish",'2',link:posts[4],topic:"tone"),'2'));
+        Assert.Equal(8L,await Scalar(admin,"SELECT count(*) FROM projection.opinion"));
 
         await using var reader=NpgsqlDataSource.Create(fixture.Connection(db,"test_reader"));
         await using var app=DemoServer.Create(0,TimeProvider.System,database:reader);
@@ -380,7 +390,7 @@ public sealed partial class CatalogTests
         response.EnsureSuccessStatusCode();
         var links=(await response.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!["opinions"]!.AsArray()
             .SelectMany(group=>group!["references"]!.AsArray()).Select(item=>(string?)item!["url"]).Order(StringComparer.Ordinal);
-        Assert.Equal(new[]{listener,bench}.Order(StringComparer.Ordinal),links);
+        Assert.Equal(posts.Order(StringComparer.Ordinal),links);
     }
 
     [Fact]
@@ -420,14 +430,20 @@ public sealed partial class CatalogTests
         Assert.True(await Approve(rights,await Opinion(writer,"forum",'c',days:3),'c',person));
         Assert.True(await Approve(rights,await Opinion(writer,"journal",'d',"mixed"),'d',english:new string('é',255)+"a",turkish:new string('ş',255)+"a"));
 
+        // Another writer in a forum counts. A second review of one site does not, even under another name.
+        Assert.True(await Approve(rights,await Opinion(writer,"panel",'e',"negative",days:5),'e'));
+        await ChangeGrantAsync(rights,"mirror",new(1,OpinionUse,Now.AddDays(1)),Cancel);
+        await Permit(rights,"mirror","expert",flags:OpinionUse,root:"journal");
+        Assert.True(await Approve(rights,await Opinion(writer,"mirror",'f',"negative",days:4,category:"expert"),'f'));
+
         var product=await Read($"products/{Unit.Id}?lang=en");
         var groups=product["opinions"]!.AsArray();
-        Assert.Equal(["community/bass/office:0/0/1","community/comfort/office:2/0/0","expert/comfort/office:0/1/0"],
+        Assert.Equal(["community/bass/office:0/0/1","community/comfort/office:2/0/1","expert/comfort/office:0/1/0"],
             groups.Select(g=>$"{g!["category"]}/{g["topic"]}/{g["setting"]}:{g["positive"]}/{g["mixed"]}/{g["negative"]}"));
         Assert.Equal(new[]{"category","mixed","negative","positive","references","revision","setting","topic","variantId"},
             groups[0]!.AsObject().Select(p=>p.Key).Order(StringComparer.Ordinal));
         var documents=groups[1]!["references"]!.AsArray();
-        Assert.Equal(["panel","board"],documents.Select(d=>(string?)d!["source"]));
+        Assert.Equal(["panel","board","panel"],documents.Select(d=>(string?)d!["source"]));
         Assert.Equal(english,(string?)documents[0]!["summary"]);
         Assert.Equal(new[]{"expiresAt","license","observedAt","source","url"},documents[1]!.AsObject().Select(p=>p.Key).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(person.ToString(),product.ToJsonString());

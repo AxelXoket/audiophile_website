@@ -27,13 +27,14 @@ internal static class AccessEndpoints
 
     internal static void Map(WebApplication app, RouteGroupBuilder closing, bool google)
     {
+        bool registration = app.Services.GetRequiredService<AccessOptions>().Registration;
         app.MapGet("/auth/session", (HttpContext http, IAntiforgery csrf, AccessOptions options) =>
         {
             var csrfToken = csrf.GetAndStoreTokens(http).RequestToken;
             if (google && http.Items.ContainsKey(typeof(WebGateway)) &&
                 !string.IsNullOrWhiteSpace(options.SiteKey) && !string.IsNullOrWhiteSpace(options.ChallengeKey))
-                return Results.Ok(new { csrfToken, google, challengeSiteKey = options.SiteKey });
-            return Results.Ok(new { csrfToken, google });
+                return Results.Ok(new { csrfToken, google, registration, challengeSiteKey = options.SiteKey });
+            return Results.Ok(new { csrfToken, google, registration });
         });
         var guest = app.MapGroup("/auth");
         guest.AddEndpointFilter(async (context, next) =>
@@ -49,9 +50,13 @@ internal static class AccessEndpoints
             catch (AntiforgeryValidationException) { return Results.Problem(statusCode: 403); }
             return await next(context);
         });
-        guest.MapPost("/register", Register);
-        guest.MapPost("/register/resend", Resend);
-        guest.MapPost("/verify-email", Confirm);
+        // A closed service has no route that opens an account, so a form or a mailed code from before gets 404.
+        if (registration)
+        {
+            guest.MapPost("/register", Register);
+            guest.MapPost("/register/resend", Resend);
+            guest.MapPost("/verify-email", Confirm);
+        }
         guest.MapPost("/password/forgot", Forgot);
         guest.MapPost("/password/reset", ChangePassword);
         guest.MapPost("/login", SignIn);
@@ -172,14 +177,17 @@ internal static class AccessEndpoints
         !password.Equals(mail, StringComparison.OrdinalIgnoreCase) &&
         password.ToLowerInvariant() is not ("123456789012345" or "password123456789" or "qwertyuiop123456");
 
+    /// <summary>The rules of a new account: its name, its address and its password, the first two in lower case.</summary>
+    internal static bool ValidAccount(string name, string mail, string password) =>
+        Regex.IsMatch(name, @"\A[a-z0-9][a-z0-9_.-]{2,31}\z") && ValidMail(mail) && ValidPassword(password, name, mail);
+
     private static async Task<IResult> Register(Signup input, HttpContext http, AccessSecurity access,
         RegistrationMail delivery, CancellationToken ct)
     {
         var name = input.Username?.Trim().ToLowerInvariant() ?? "";
         var mail = input.Email?.Trim().ToLowerInvariant() ?? "";
-        if (!Regex.IsMatch(name, @"\A[a-z0-9][a-z0-9_.-]{2,31}\z") || !ValidMail(mail) ||
-            input.Password is not { } password || password != input.Confirmation ||
-            !ValidPassword(password, name, mail) || input.Language is not (null or "tr" or "en"))
+        if (input.Password is not { } password || password != input.Confirmation ||
+            !ValidAccount(name, mail, password) || input.Language is not (null or "tr" or "en"))
             return Results.Problem(statusCode: 422);
         if (delivery.RegisterWait(http.Request.Cookies[Registration], name, mail) is > 0 and var seconds)
             return AccessSecurity.Limited(http, seconds);

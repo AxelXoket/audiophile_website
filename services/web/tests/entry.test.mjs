@@ -51,7 +51,7 @@ test("Resume only an unexpired verification step", () => {
     assert.equal(lapsedCheckpoint(invalid,time+86_400_000),undefined);
   }
 });
-test("Keep public selection across login and registration without a return URL", () => {
+test("Keep public selection across login and registration and refuse every other return", () => {
   for (const lang of ["tr","en"]) for (const mode of ["login","register"]) {
     const target = workspace("/"+lang+"/research","#market=DE&shipTo=FR&currency=EUR&id=a&id=b");
     const link = new URL(entryUrl(mode,target),"https://example.invalid");

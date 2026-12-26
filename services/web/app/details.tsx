@@ -1,5 +1,6 @@
 import { LocalTime } from "./Reading";
 import { useEffect, useRef, useState } from "react";
+import { drawingOf } from "./illustrations";
 import { Compare, Gallery, LibraryAlert, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
 import { label, money, photos, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
@@ -7,12 +8,13 @@ import { browseUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
 import { Pending, retryName } from "./Pending";
 import { useDeparture } from "./Studio";
-import { homeMarket, pageTitle, workspaceUrl } from "./journey";
+import { homeAddress, homeMarket, modelTitle, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Comments, useDrafts } from "./Comments";
-import { Story, VideoReview } from "./Story";
-import { data, useLoaderData } from "react-router";
+import { Story, summary, VideoReview } from "./Story";
+import { data, redirect, useLoaderData, useRouteLoaderData } from "react-router";
+import type { loader as documentLoader } from "./root";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
 import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery } from "./catalog";
@@ -35,6 +37,9 @@ const translated = (url: URL, lang?: string, id?: string) =>
   (lang === "tr" ? "/en" : "/tr") + (id ? "/products/" + encodeURIComponent(id) : "/compare") + url.search;
 
 /** Why a page has nothing to show. A missing product is not an outage, so it is told apart. */
+/** The sentence of an empty offer list. It names the currency that was asked for, since another one may have offers. */
+const noOffers = (currency: string, tr: boolean) => tr ? currency + " ile satış teklifi yok." : "No offers in " + currency + ".";
+
 function reason(error: unknown) {
   const status = error instanceof CatalogError ? error.status : 503;
   return { invalid: status === 422 || status === 400, missing: status === 404, rest: error instanceof Departed ? error.rest : undefined,
@@ -84,6 +89,9 @@ async function readDetails(origin: string, url: URL, { lang, id }: { lang?: stri
 }
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
+  // An address that names no market opens in the home market.
+  const placed = homeAddress(new URL(request.url));
+  if (placed) throw redirect(placed);
   try {
     return await readDetails(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
   } catch (error) {
@@ -111,13 +119,11 @@ function DetailPage({ params }: DetailProps) {
   useEffect(() => {
     if (hasPhoto) reserve(true);
   }, [hasPhoto]);
-  // The document arrives with the general title. The tab names the model once the page knows it.
+  // The document arrives with the name of its model. While the page shows none, in the background too, the tab has the general name.
+  const general = useRouteLoaderData<typeof documentLoader>("root")?.title;
   const model = params.id && page?.rows.length === 1 ? page.rows[0].variant.brand + " " + page.rows[0].variant.model : "";
   useEffect(() => {
-    if (!model) return;
-    const general = document.title;
-    document.title = model + " \u00b7 " + pageTitle("/");
-    return () => { document.title = general; };
+    if (params.id && general) document.title = model ? modelTitle(model) : general;
   }, [model]);
   const [leaving, leave] = useDeparture();
   const library = useLibrary();
@@ -128,6 +134,13 @@ function DetailPage({ params }: DetailProps) {
   if (page) market.current = page.back;
   const back = market.current ?? browseUrl(homeMarket(tr ? "tr" : "en"),{});
   const query = page?.query;
+  // The currency form comes with an offer, or once another currency was asked for. In the same document it stays, so a later read takes no words from a hand.
+  const quoted = !!page && (!!page.offers?.length || !!page.source), [asked, ask] = useState(false), bare = !quoted && !asked;
+  useEffect(() => {
+    if (quoted) ask(true);
+  }, [quoted]);
+  // Compared models read their summaries part by part, each part in one row across the columns.
+  const told = params.id ? [] : page?.rows.map(row => summary(row,tr)) ?? [], inParts = told.some(Boolean);
   const ids = page?.rows.map(row => row.variant.id) ?? [];
   const comparison = (codes:string[], lang = query?.lang) => {
     const args = new URLSearchParams(query ? publicQuery(query) : "");
@@ -173,15 +186,18 @@ function DetailPage({ params }: DetailProps) {
     {!params.id && <h1>{tr ? "Karşılaştırma" : "Comparison"} <span>({ids.length})</span></h1>}
     {page.synthetic && <p className={c.warning} role="note">{tr ? "Örnek ürün ve fiyat verileri." : "Sample products and prices."}</p>}
     {!params.id && previews}
-    <div className={params.id ? s.single+" "+c.product : s.compare} tabIndex={params.id ? undefined : 0}
+    <div className={params.id ? s.single+" "+c.product : s.compare} tabIndex={params.id ? undefined : 0} data-told={inParts || undefined}
       role={params.id ? undefined : "region"} aria-label={params.id ? undefined : tr ? "Ürün karşılaştırması" : "Product comparison"}>
     {page.rows.map((row, index) => <article key={row.variant.id}
-      className={params.id && !reserved && !hasPhoto ? c.compact : undefined}>
+      className={params.id && !reserved && !hasPhoto && !drawingOf(row.variant.id) ? c.compact : undefined}>
       {params.id ? <h1 tabIndex={-1}><span lang="en">{row.variant.brand}</span> {row.variant.model}</h1> :
         <h2 tabIndex={-1}><span lang="en">{row.variant.brand}</span> {row.variant.model}</h2>}
       {params.id && !hidden && <Gallery product={row} tr={tr}/>}
       <div className={c.specifications}>
-        <Specs product={row} tr={tr}/>
+        {/* A product page opens with its price and its actions, above the list of measures: without a photo the smallest phone
+            shows the watch link before any scroll. A photo still stands above them.
+            A compared model keeps its measures on top: its column is read against the others. */}
+        {!params.id && <Specs product={row} tr={tr}/>}
         {row.lowestOffer && <div className={c.total}>{tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total"} {row.lowestTotal != null && money(row.lowestTotal,row.lowestOffer.currency,tr)} ({label("condition",row.lowestOffer.condition,tr)})
           <div>{tr ? "Kaynak" : "Source"} {row.lowestOffer.url ? <a href={row.lowestOffer.url} rel="noreferrer">{row.lowestOffer.source}</a>
             : row.lowestOffer.source} <LocalTime value={row.lowestOffer.observedAt} tr={tr}/></div>
@@ -190,22 +206,25 @@ function DetailPage({ params }: DetailProps) {
         {!params.id && row.lowestTotal == null && <div className={c.total}>{noPrice(tr)}</div>}
         {params.id && <div className={c.offerSummary}>
           {row.lowestTotal == null && <span>{noPrice(tr)}</span>}
-          {/* The watch page opens for Premium members only, and the link says so before the press. One span keeps the words in one piece of the link's row. */}
-          <a className={c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>
+          {/* The watch page opens for Premium members only, and the link says so before the press. One span keeps the words in one piece of the link's row.
+              A model without a price has nothing to watch yet: its link steps back and the comparison leads. */}
+          <a className={row.lowestTotal == null ? undefined : c.watch+" "+s.tune} href={workspaceUrl("watches",page.query,[params.id])!}>
             <span>{tr ? "Fiyatı takip et" : "Watch price"} · <span lang={tr ? "en" : undefined}>Premium</span></span></a>
-          <a href="#offers">{tr ? "Tekliflere git" : "Go to offers"} <Icon name="arrow" size={15}/></a>
+          {/* The link leads to the list of offers, so it stands only while that list has one. */}
+          {!!page.offers?.length && <a href="#offers">{tr ? "Tekliflere git" : "Go to offers"} <Icon name="arrow" size={15}/></a>}
         </div>}
-        {/* The bookmark and the comparison choice of a card, under the offers: a small phone keeps the watch link in its first screen.
+        {/* The bookmark and the comparison choice of a card, under the offers.
             A choice leads on: to the comparison once two are chosen, to the catalog for a second model. */}
         {params.id && <div className={s.controls}>
           <Save library={library} id={params.id} name={row.variant.model} page={page.query} tr={tr}/>
-          <Compare picked={chosen.includes(params.id)} full={choice.full(params.id)} tr={tr} toggle={() => choice.toggle(params.id!)}/>
+          <Compare lead={row.lowestTotal == null} picked={chosen.includes(params.id)} full={choice.full(params.id)} tr={tr} name={row.variant.model} toggle={() => choice.toggle(params.id!)}/>
           {chosen.includes(params.id) ? chosen.length > 1 ? <a href={comparison(chosen)}>{tr ? "Karşılaştırmayı aç" : "Open comparison"} ({chosen.length})</a> :
             <a href={back}>{oneMore(tr)}</a> :
             choice.full(params.id) && <a href={comparison(chosen)}>{tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison"}</a>}
         </div>}
         {/* A refused bookmark says so under the button that was pressed, and comes into view. */}
         {params.id && <LibraryAlert library={library} tr={tr} near/>}
+        {params.id && <Specs product={row} tr={tr}/>}
       </div>
       {!params.id && !hidden && <Gallery product={row} tr={tr}/>}
       {page.readings && <>
@@ -220,6 +239,7 @@ function DetailPage({ params }: DetailProps) {
             }}>{tr ? "Kaldır" : "Remove"}<Icon name="close" size={15}/></button>
         </div>
       </>}
+      {told[index]}
       <div>
       {page.readings && <>
         <h3>{tr ? "Ölçümler" : "Measurements"}</h3>
@@ -228,7 +248,7 @@ function DetailPage({ params }: DetailProps) {
           page.readings[index]?.map((field,i) => <Measurement key={i} field={field} tr={tr} />)}
       </>}
       <p>{tr ? "Katalog kodu" : "Catalog ID"} {row.variant.id}</p>
-      <Story product={row} tr={tr}/>
+      <Story product={row} tr={tr} apart={!params.id}/>
       {params.id && !hidden && <VideoReview tr={tr} clip={row.reviewVideo}
         key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
           row.reviewVideo.checkedAt].join(":")}/>}
@@ -241,17 +261,17 @@ function DetailPage({ params }: DetailProps) {
     </div>
     {params.id && previews}
     {page.offers !== undefined && <>
-      <section>
+      <section className={bare ? c.noReadings : undefined}>
           <h2 id="offers" tabIndex={-1}>{tr ? "Satış teklifleri" : "Offers"}</h2>
-          <form method="get" className={c.links} onSubmit={leave}>
+          {!bare && <form method="get" className={c.links} onSubmit={leave}>
             {(["market","shipTo","currency"] as const).map(key => <input type="hidden" key={key} name={key} value={page.query[key]}/>)}
             <label>{tr ? "Teklif para birimi" : "Offer currency"}
               <input required name="sourceCurrency" pattern="[A-Z]{3}" maxLength={3} defaultValue={page.source || page.query.currency}/>
             </label>
             <button className={s.primary}>{tr ? "Teklifleri getir" : "View offers"}</button>
-          </form>
+          </form>}
           {page.source && page.source !== page.query.currency && <p>{tr ? "Kur tahminleri fiyat takibinde kullanılmaz." : "Price watches exclude currency estimates."}</p>}
-          {!page.offers ? <p role="status">{tr ? "Teklifler alınamadı." : "Offers unavailable."}</p> : !page.offers.length ? <p>{tr ? "Sonuç bulunamadı." : "No results."}</p> :
+          {!page.offers ? <p role="status">{tr ? "Teklifler alınamadı." : "Offers unavailable."}</p> : !page.offers.length ? <p>{noOffers(page.source || page.query.currency,tr)}</p> :
           page.offers.map(({ source, section, quote, total, estimate, alertEligible }, i) => {
             const unknown = tr ? "belirtilmemiş" : "not stated";
             const fee = (amount?: number | null) => amount == null ? unknown : money(amount,quote.destination.currency,tr);
@@ -275,7 +295,7 @@ function DetailPage({ params }: DetailProps) {
       </section>
       <section className={page.measurements?.length===0 ? c.noReadings : undefined}><h2>{tr ? "Ölçümler" : "Measurements"}</h2>
       {!page.measurements ? <p role="status">{tr ? "Ölçümler alınamadı." : "Measurements unavailable."}</p> :
-        !page.measurements.length ? <p>{tr ? "Sonuç bulunamadı." : "No results."}</p> : page.measurements.map((field,i) =>
+        !page.measurements.length ? <p>{tr ? "Ölçüm yok." : "No measurements."}</p> : page.measurements.map((field,i) =>
           <Measurement key={i} field={field} tr={tr}/>)}
       </section>
     </>}

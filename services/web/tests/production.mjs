@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, writeFile, appendFile } from "node:fs/promises";
+import { readFile, readdir, writeFile, appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { catalog } from "../app/catalog.ts";
 import { watchJob } from "../app/research.ts";
@@ -11,7 +11,7 @@ const { a, b, discussionSession, c, d, screens, job, pass, factor } = JSON.parse
 const site = startRenderer();
 let stage = "renderer startup";
 let browser;
-// What broke in a page, in fixed words and with the path alone. None of it carries page content or a request.
+// What broke in a page, in fixed words and with the path alone, or the name, status and type of a built file. None of it carries page content or a request.
 const failures = [];
 /** Returns a wait for the reads of one address: until none is on its way and the page has acted on the last answer. */
 function pendingReads(tab, read) {
@@ -163,8 +163,31 @@ try {
   page.on("response", response => {
     if (response.request().resourceType() === "script" && !response.ok()) failures.push("asset");
   });
+  stage = "address without a market";
+  // The page sends a catalog address that names no market on to the home market, and the gateway lets that one redirect through.
+  const typed = await page.goto(origin + "/en/catalog?q=he1000se"), sentOn = await typed.request().redirectedFrom()?.response();
+  assert.deepEqual([sentOn?.status(), sentOn?.url(), page.url(), typed.status()],
+    [302, origin + "/en/catalog?q=he1000se", origin + "/en/catalog?q=he1000se&market=TR&shipTo=TR&currency=TRY", 200]);
+  assert.equal((await page.goto(origin + "/en/catalog?market=TR")).status(), 400);
   stage = "anonymous";
   await page.goto(origin + "/account");
+  stage = "site files";
+  // The gateway serves a file only under a name and a type it knows, so a new kind of file in the build shows here first.
+  const kinds = { js:/^(text|application)\/javascript\b/, css:/^text\/css\b/, webp:/^image\/webp$/, ttf:/^font\/ttf$/, svg:/^image\/svg\+xml$/ };
+  const files = await readdir(new URL("../build/client/assets/", import.meta.url));
+  assert.ok(files.length > 0);
+  const served = await page.evaluate(async files => {
+    const seen = [];
+    for (const file of files) {
+      const answer = await fetch("/assets/" + file, { cache: "no-store" });
+      seen.push([file, answer.status, answer.headers.get("Content-Type") ?? ""]);
+    }
+    return seen;
+  }, files);
+  // The line that reports a failure carries the names, so it says which file is missing.
+  failures.push(...served.filter(([file, status, type]) => status !== 200 || !kinds[file.split(".").at(-1)]?.test(type)).map(row => row.join(" ")));
+  assert.equal(failures.length, 0);
+  stage = "anonymous";
   const text = value => page.getByText(value, { exact: true }).waitFor();
   await text("Signed out");
   const button = name => page.getByRole("button", { name, exact: true });
@@ -582,7 +605,7 @@ try {
   }
   await restorePage("li", await page.locator("li").count());
   stage = "catalog quick view";
-  assert.deepEqual(await page.locator("header nav a").allTextContents(), ["Ana sayfa","Katalog","Koleksiyon","Premium"]);
+  assert.deepEqual(await page.locator("header nav a").allTextContents(), ["Ana sayfa","Katalog","Koleksiyon","Derin araştırma"]);
   assert.equal(await page.evaluate(async () => {
     await document.fonts.ready;
     return ["Space Grotesk", "IBM Plex Sans"].every(name =>
@@ -1883,15 +1906,16 @@ try {
     });
     observer.observe(article,{childList:true,subtree:true});
   });
-  const jumpToOffers=single.locator('a[href="#offers"]');
-  await jumpToOffers.focus();
-  assert.ok(await jumpToOffers.evaluate(node=>node===document.activeElement));
+  // Every product page has the watch link. The link to the offers stands only while there are some.
+  const focused=single.locator('a[href*="/watches"]');
+  await focused.focus();
+  assert.ok(await focused.evaluate(node=>node===document.activeElement));
   assert.equal(await exchange("WITHDRAW_PHOTO"), "withdrawn");
   await nextRead(page, productRead, productReads);
   await page.locator("figure").waitFor({ state: "detached" });
   await page.locator("article:has(> h1)").waitFor();
   const withdrawnSize=await missing(single,"empty");
-  const active=await jumpToOffers.evaluate(node=>node===document.activeElement);
+  const active=await focused.evaluate(node=>node===document.activeElement);
   const mediaGone=await single.locator("figcaption,figure,img,canvas").count()===0;
   const removed=await page.evaluate(()=>window.withdrawal);
   const sample={unavailable:offlineSize,before:displayed,after:withdrawnSize,active,mediaGone,removed};

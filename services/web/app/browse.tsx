@@ -1,16 +1,16 @@
 import { Pending, retryName } from "./Pending";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { data, useLoaderData, useLocation } from "react-router";
+import { data, redirect, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/browse";
 import { useCatalog } from "./useCatalog";
-import { homeMarket } from "./journey";
+import { homeAddress, homeMarket } from "./journey";
 import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
-import { CardInside, Compare, Connections, LibraryAlert, Lowest, Masthead, Modal, oneMore, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
+import { CardInside, Compare, Connections, LibraryAlert, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { SelectedModel } from "./Reading";
@@ -40,6 +40,9 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
+  // An address that names no market opens in the home market.
+  const placed = homeAddress(new URL(request.url));
+  if (placed) throw redirect(placed);
   try {
     return await readBrowse(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
   } catch (error) {
@@ -175,6 +178,8 @@ export default function Browse({ params }: Route.ComponentProps) {
       </div>}</div>;
   }
   const { items, selection: query, destination } = page;
+  // A page where no model has a price says so once, above the list. Its cards then carry no price line.
+  const priced = items.some(item => item.lowestOffer && item.lowestTotal != null);
   const base = { ...destination, lang: query.lang };
   // A chosen model on this page has its name at hand. One from another page is read by its code.
   const names = new Map(items.map(row => [row.variant.id, row.variant.brand + " " + row.variant.model]));
@@ -256,6 +261,8 @@ export default function Browse({ params }: Route.ComponentProps) {
         {showReset && <a href={clean}>{tr ? "Temizle" : "Clear"}</a>}
       </div>}
       {page.synthetic && <p className={s.notice}>{tr ? "Örnek katalog · Teklifler temsilidir." : "Demo catalog · Sample offers."}</p>}
+      {!priced && items.length > 0 && <p className={s.notice}>{tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." :
+        "No model on this page has a delivered price yet."}</p>}
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
       <LibraryAlert library={library} tr={tr}/>
       {/* Nothing matches a filter or a search, or the catalog itself holds no model. Each has its own way on. */}
@@ -280,11 +287,11 @@ export default function Browse({ params }: Route.ComponentProps) {
             <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
           </a>
           <div className={s.photo}>
-            {item.photo && !hidden ? <Photograph photo={item.photo} model={model} tr={tr} compare/> : <NoPhoto tr={tr}/>}
+            {item.photo && !hidden ? <Photograph photo={item.photo} model={model} tr={tr} compare/> : <NoPhoto tr={tr} id={id}/>}
             <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => inspect(id)}/>
           </div>
           <div className={s.facts}>
-            <Lowest item={item} tr={tr}/>
+            {priced && <Lowest item={item} tr={tr}/>}
             <Connections item={item} tr={tr}/>
             <ModelSources sources={item.identitySources} tr={tr}/>
           </div>
@@ -297,7 +304,7 @@ export default function Browse({ params }: Route.ComponentProps) {
                 onClick={() => inside ? fold(id) : open(id)}>
                 {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
-              aria-label={(tr ? "Karşılaştır " : "Compare ") + model}/>
+              aria-label={pickLabel(model,tr)}/>
               <Icon name={picked ? "check" : "compare"} size={17}/><span>{pickName(picked,tr)}</span>
             </label>
           </div>
@@ -336,7 +343,7 @@ export default function Browse({ params }: Route.ComponentProps) {
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>
           {save(current,items[index].variant.model)}
-          <Compare picked={chosen.includes(current)} toggle={() => toggle(current)} tr={tr}/>
+          <Compare picked={chosen.includes(current)} toggle={() => toggle(current)} tr={tr} name={items[index].variant.model}/>
         </QuickView>
         {items.length > 1 && <div className={s.pager}>
           <button aria-label={tr ? "Önceki model" : "Previous model"} onClick={() => change(-1)}><Icon name="back"/></button>

@@ -9,7 +9,8 @@ The Audiophile Catalog verifies headphone listings against manufacturer and inde
 
 - [Browse and search](services/public-api/README.md#paging-and-filters) verified variants by form, driver, enclosure, weight, stock and delivered price. Compare specifications and compatible measurements for up to five products.
 - [Preview two live directories](worker/README.md#directory-discovery) or refresh a private review list. Directory matches alone cannot publish products or prices.
-- Sign in with Google or verify an email address and sign in with a username or email and password. Add an authenticator app and generate one-time recovery codes.
+- Read a description, forum opinions with a link to each post, and a video review for 28 models in Turkish and English. Every text comes from one [reviewed file](services/ingestion/README.md).
+- Sign in with Google or verify an email address and sign in with a username or email and password. New accounts stay closed until the [account service](services/accounts/README.md) is told to open them. Add an authenticator app and generate one-time recovery codes.
 - Read offers by seller market, shipping destination, and currency. Offers disappear from current results when they expire.
 - Prefer native Full HD photos, credit each source and label any approved enhancement. See [Product Photos](services/ingestion/README.md#product-photos).
 - Save a personal collection with a free or Premium account. The web app previews chat and research without accepting requests. The account API can still process Premium requests when enabled. The [local worker](services/intelligence/README.md) uses catalog data only.
@@ -68,6 +69,7 @@ C# and .NET 10, ASP.NET Core, and PostgreSQL 18.7. The public and account APIs h
 | [contracts](contracts/Catalog.cs) | Shared types and [API contracts](contracts/) |
 | [database](database/) | Schemas, roles, publication, and catalog reads. See [migration order](worker/README.md#processes) |
 | [demo](demo/Program.cs) | Local catalog entry point for synthetic data |
+| [local](local/Program.cs) | Runs the site on one computer with a [database that stays](docs/deployment.md#on-one-computer) |
 | [ingestion](services/ingestion/README.md) | Sample observations and review of original photos |
 | [publication](services/publication/README.md) | Variant, price, sequence, and source-rights checks |
 | [public-api](services/public-api/README.md) | Catalog, offers, and comparisons |
@@ -124,6 +126,8 @@ dotnet tests/postgres/bin/Debug/net10.0/PostgresTests.dll -noColor -reporter ver
 ```
 
 ## Known Limitations
+
+The 28 reviewed models carry no price, because no store feed is connected yet.
 
 PostgreSQL selects [catalog pages and filter options](services/public-api/README.md#database-reads). Broad searches can still scan many candidates. See [operation summaries](worker/README.md#operation-summaries) for queue and source health.
 

@@ -313,7 +313,12 @@ for (const lang of ["tr","en"]) {
     assert.equal(await button(w.alerts).count(),0);
     const link = page.getByRole("link",{name:w.catalog,exact:true});
     assert.equal(new URL(await link.getAttribute("href"),address("/tr")).pathname,"/"+lang+"/catalog");
-  });
+    // The way to the catalog is a button in a row of its own under the sentence, and nothing but its words is drawn in it.
+    const [apart,height,rim,extra] = await link.evaluate(node => { const look = getComputedStyle(node), said = node.closest("div").previousElementSibling;
+      return [node.getBoundingClientRect().top >= said.getBoundingClientRect().bottom && said.tagName === "P",node.getBoundingClientRect().height,
+        look.backgroundImage !== "none",node.children.length]; });
+    assert.ok(apart && height >= 44 && rim && extra === 0,[apart,height,rim,extra].join(" "));
+  },undefined,{viewport:{width:1440,height:900}});
   const saved = [];
   check("the watch form asks only for a topic and a price","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
     const form = page.locator("form"), visible = () => form.locator("input:visible,select:visible").evaluateAll(nodes => nodes.map(node => node.name));
@@ -463,7 +468,8 @@ for (const lang of ["tr","en"]) {
       for (const item of [text(w.open),button(w.out),button(w.refresh)]) assert.equal(await item.count(),0);
     });
     check(section+" gives a guest one invitation","guest","/"+section,async ({page,button,text}) => {
-      await text(w.invite).waitFor();
+      // A closed section has its own card, and the invitation is one of its links.
+      await (["research","assistant"].includes(section) ? page.locator("[class*=_closed_] a[href*='/login']") : text(w.invite)).waitFor();
       assert.equal(await text(w.closed).count()+await button(w.refresh).count(),0);
       // The page invites once. The top bar offers sign-in too, except on the pages of the account place, where its item marks the place.
       assert.deepEqual([await invitations(page),await page.locator("header a[href*='/login']").count()],
@@ -489,7 +495,7 @@ for (const lang of ["tr","en"]) {
     assert.equal(await page.getByText(tr ? "İstek tamamlanamadı." : "Request failed.").count(),0);
     assert.equal(await text(w.invite).count(),0);
   },(request,url) => url.pathname === "/api/v1/export" ? {status:401,headers,body:""} : undefined);
-  for (const section of ["account","security"]) {
+  for (const section of ["account","security","research"]) {
     const door = {shut:false};
     check("a session closed by the server says why on "+section,"premium","/"+section,async ({page,text}) => {
       door.shut = true;
@@ -503,6 +509,13 @@ for (const lang of ["tr","en"]) {
       });
       await page.getByRole("status").filter({hasText:over}).waitFor();
       assert.equal(await text(w.open).count(),0);
+      // One way to sign in: the line that gives the reason brings its own.
+      if (section === "research") {
+        assert.equal(await invitations(page),1);
+        // The reason stands above the preview, where the reader was.
+        const top = async place => (await place.boundingBox()).y;
+        assert.ok(await top(page.getByRole("status").filter({hasText:over})) < await top(page.locator("[class*=_closed_]")));
+      }
     },(request,url) => door.shut && url.pathname === "/api/v1/me" ? {status:401,headers,body:""} : undefined);
   }
   const place = {market:"TR",shipTo:"TR",currency:"TRY"};
@@ -589,6 +602,52 @@ for (const lang of ["tr","en"]) {
       assert.doesNotMatch(words,tr ? /Önizleme|kapalı|kullanılamıyor/i : /Preview|unavailable|not available/i);
       assert.equal(await panel.locator("textarea").getAttribute("placeholder"),null);
     });
+  // The card of a closed section says what it will need and leads there. A guest may also sign in and comes back to this section.
+  for (const area of ["research","assistant"]) for (const [role,links] of [
+    ["guest",tr ? [["Üyeliği incele","/tr/premium"],["Giriş yap","/tr/login"]] : [["View membership","/en/premium"],["Sign in","/en/login"]]],
+    ["free",tr ? [["Üyeliği incele","/tr/premium"]] : [["View membership","/en/premium"]]],
+    ["lost",tr ? [["Üyeliği incele","/tr/premium"]] : [["View membership","/en/premium"]]],
+    ["premium",tr ? [["Önceki raporlar","/tr/history"]] : [["Previous reports","/en/history"]]]]) {
+    const slow = {}, closed = area === "research" ? tr ? "Derin araştırma henüz kullanılamıyor." : "Deep research is not available yet." :
+      tr ? "Asistan henüz kullanılamıyor." : "The assistant is not available yet.";
+    check("a closed section names Premium and the way to it, "+area+" "+role,role,"/"+area+"#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,text}) => {
+      const card = page.locator("[class*=_closed_]"), row = card.locator("a");
+      const read = () => row.evaluateAll(list => list.map(link => [link.innerText.trim(),new URL(link.href).pathname]));
+      await row.first().waitFor();
+      assert.equal(await card.getByRole("status").innerText(),closed);
+      assert.equal(await card.getByText(tr ? "Açıldığında Premium üyelik gerekecek." : "It will require Premium when it opens.",{exact:true}).count(),1);
+      assert.deepEqual(await read(),links);
+      assert.equal(await text(w.invite).count(),0);
+      if (role === "guest") {
+        // The section and the chosen model wait on the other side of the sign-in.
+        const kept = new URLSearchParams(new URL(await row.nth(1).evaluate(link => link.href)).hash.slice(1));
+        assert.deepEqual([kept.get("section"),kept.getAll("id")],[area,["one"]]);
+      }
+      // While the account is read again no link is guessed, and the page keeps its height.
+      const height = async () => (await card.boundingBox()).height, before = await height();
+      let answer; slow.me = new Promise(done => { answer = done; });
+      await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+      await row.first().waitFor({state:"detached"});
+      const during = await height();
+      answer();
+      await row.first().waitFor();
+      assert.deepEqual([during,await height(),await read()],[before,before,links]);
+      await row.first().click();
+      await page.waitForURL(url => url.pathname === links[0][1]);
+      await settled(page);
+    },async (request,url) => {
+      if (url.pathname !== "/api/v1/me") return;
+      if (slow.me) await slow.me;
+      if (role === "lost") return {status:503,headers,body:""};
+    },role === "guest" ? {viewport:{width:320,height:800},isMobile:true} : {});
+  }
+  check("the membership page says that research and the assistant are closed","guest","/premium",async ({page,text}) => {
+    await text(tr ? "Derin araştırma ve asistan henüz kullanılamıyor. Açıldıklarında Premium üyelik gerekecek." :
+      "Deep research and the assistant are not available yet. They will require Premium when they open.").waitFor();
+    await page.getByRole("link",{name:tr ? "Derin araştırma \u00b7 Önizleme" : "Deep research \u00b7 Preview",exact:true}).click();
+    await page.waitForURL(url => url.pathname === "/"+lang+"/research");
+    await settled(page);
+  });
   check("an open research shows its budget and no closed line","premium","/history",async ({page,text}) => {
     await text(tr ? "Günlük bakiye" : "Daily balance").waitFor();
     assert.equal(await text(tr ? "Yeni araştırma şu an kapalı." : "New research is closed right now.").count(),0);
@@ -613,10 +672,41 @@ for (const lang of ["tr","en"]) {
     const [words,press] = await Promise.all([said,button(w.history)].map(part => part.boundingBox()));
     assert.ok(words.y+words.height <= press.y,JSON.stringify([words,press]));
   });
+  const priced = [];
+  check("the watch price takes two decimals at most","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
+    const price = page.locator("form [name=maximum]"), told = () => price.evaluate(node => node.validationMessage);
+    const refusal = tr ? "Fiyatı en çok iki ondalık haneyle yaz." : "Enter the price with at most two decimals.";
+    const unfit = tr ? "Bu değer geçersiz." : "This value is not valid.", empty = tr ? "Bu alanı doldur." : "Fill in this field.";
+    // "1e" is text that is no number yet. The field holds it, so it is not asked for again.
+    for (const [typed,said] of [["12.345",refusal],["0.001",refusal],["1e",unfit],["-5",unfit],["",empty]]) {
+      await price.fill("");
+      await price.pressSequentially(typed);
+      await button(w.save).click();
+      assert.deepEqual([await told(),priced.length],[said,0],typed || "empty");
+    }
+    // Zero and a price above the limit are refused before any request, in the words of a refused price.
+    for (const typed of ["0","1000000001"]) {
+      await price.fill(typed);
+      assert.equal(await told(),"",typed);
+      await button(w.save).click();
+      await page.getByRole("status").filter({hasText:tr ? "Fiyatı kontrol et." : "Check the price."}).waitFor();
+      assert.deepEqual([priced.length,await page.evaluate(() => document.activeElement.name)],[0,"maximum"],typed);
+    }
+    await price.fill("12.34");
+    assert.equal(await told(),"");
+    await button(w.save).click();
+    await button(w.remove).waitFor();
+    assert.deepEqual(priced.map(sent => sent.maximum),[12.34]);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") { priced.push(request.postDataJSON()); return {status:201,headers,json:{id:uuid(6)}}; }
+    return {headers,json:priced.map(sent => ({id:uuid(6),...sent,paused:false}))};
+  });
   const stopped = {now:true,sent:[]};
   check("a paused watch resumes with its own price and destination","premium","/watches",async ({page,button}) => {
     const rows = page.locator("li").filter({has:button(w.remove)}), resume = button(tr ? "Devam ettir" : "Resume");
-    const states = () => rows.evaluateAll(list => list.map(row => row.firstElementChild.innerText.split(" · ").at(-1)));
+    // The state stands right after the model, before the topic and the place.
+    const states = () => rows.evaluateAll(list => list.map(row => row.firstElementChild.innerText.split(" · ")[1]));
     await rows.nth(1).waitFor();
     assert.deepEqual(await states(),tr ? ["Duraklatıldı","Etkin"] : ["Paused","Active"]);
     // Only the paused watch offers to go on, and it stands on its own row.
@@ -624,12 +714,12 @@ for (const lang of ["tr","en"]) {
     await resume.click();
     await page.waitForFunction(() => !document.querySelector("li button + button"));
     assert.deepEqual([await states(),await resume.count()],[tr ? ["Etkin","Etkin"] : ["Active","Active"],0]);
-    // What was saved is the watch itself: no row number and no state.
-    assert.deepEqual(stopped.sent,[{variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place}]);
+    // What was saved is the watch itself: no row number and no state. A target saved with four decimals goes back whole.
+    assert.deepEqual(stopped.sent,[{variantId:"one",topic:"price",maximum:1234.5678,alternative:null,seller:null,destination:place}]);
   },(request,url) => {
     if (url.pathname !== "/api/v1/watchlist") return;
     if (request.method() === "POST") { stopped.sent.push(request.postDataJSON()); stopped.now = false; return {status:200,headers,json:{id:uuid(4)}}; }
-    return {headers,json:[{id:uuid(4),variantId:"one",topic:"price",maximum:1234.5,alternative:null,seller:null,destination:place,paused:stopped.now},
+    return {headers,json:[{id:uuid(4),variantId:"one",topic:"price",maximum:1234.5678,alternative:null,seller:null,destination:place,paused:stopped.now},
       {id:uuid(5),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]};
   });
   check("a watch names its model and keeps its button on the row","premium","/watches",async ({page,button}) => {

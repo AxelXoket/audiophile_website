@@ -3,9 +3,9 @@ import { useOutletContext, useParams } from "react-router";
 import { Masthead } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { browseUrl } from "./catalogDesign";
-import { homeMarket, workspaceUrl } from "./journey";
+import { homeMarket, siteLead, workspaceUrl } from "./journey";
 import { Pending, refusals } from "./Pending";
-import { useDeparture, useMember } from "./Studio";
+import { useDeparture, useMember, useRegistration } from "./Studio";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
 import { Artwork, Cylinder } from "./Cylinder";
@@ -25,7 +25,7 @@ export default function Home() {
   const lang = tr ? "tr" : "en";
   const market = homeMarket(lang);
   const [leaving, leave] = useDeparture();
-  const { member, saved } = useMember();
+  const { member, saved } = useMember(), open = useRegistration();
   const filters = useRef<HTMLDetailsElement>(null);
   const catalog = browseUrl(market, {});
   const routes = [
@@ -36,24 +36,27 @@ export default function Home() {
   ];
   const stories = [
     [drawing("clearmg"), catalog, tr ? "Keşif" : "Discovery", tr ? "Önce ne duyduğuna bak." : "Start with what you hear.",
-      tr ? "Bir vokalin yakınlığı, bir bas notasının derinliği. Sürücüleri ve ölçümleri kaynaklarıyla birlikte incele." :
-        "A voice up close. The depth of a bass note. Explore drivers and measurements alongside their sources.",
+      tr ? "Bir vokalin yakınlığı, bir bas notasının derinliği. Bir modelin nasıl duyulduğunu açıklamasında oku." :
+        "A voice up close. The depth of a bass note. Read how a model sounds in its description.",
       tr ? "Kataloğu keşfet" : "Explore the catalog"],
     [drawing("sky-lcd3"), catalog, tr ? "Karşılaştırma" : "Comparison", tr ? "Farkı yan yana gör." : "Hear the difference on paper.",
-      tr ? "Beş modele kadar seçim yap. Ağırlık, bağlantı ve teslimat dahil fiyatları karşılaştır." :
-        "Choose up to five models. Compare weight, connections and prices including delivery.",
+      tr ? "Beş modele kadar seçim yap. Açıklamalarını yan yana oku." :
+        "Choose up to five models. Read their descriptions side by side.",
       tr ? "Modelleri seç" : "Choose models"],
     [drawing("meze"), routes[0][0], tr ? "Koleksiyon" : "Collection", tr ? "Dinleme listeni oluştur." : "Make a listening list.",
       tr ? "Merak ettiğin kulaklıkları kaydet. Karar verirken kısa listene geri dön." :
         "Save the headphones that catch your ear. Come back to your shortlist when you’re ready.",
       tr ? "Koleksiyonuma git" : "Go to my collection"],
-    [drawing("sky-hd660s2"), workspaceUrl("watches",market)!, "Premium", tr ? "Fiyatı takip et." : "Follow the price.",
-      tr ? "Teslimat dahil hedef fiyatını belirle. Teklifin kaynağına doğrudan ulaş." :
-        "Set a target including delivery. Go straight to the source of each offer.",
-      tr ? "Fiyat takibini incele" : "Explore price watches"]
+    [drawing("sky-hd660s2"), catalog, tr ? "Görüşler" : "Opinions", tr ? "Dinleyenlere kulak ver." : "Hear from listeners.",
+      tr ? "Forumlarda neyin beğenildiğini, neyin eleştirildiğini kaynağıyla oku." :
+        "Read what forum listeners praise and criticise, each with its source.",
+      tr ? "Bir model seç" : "Pick a model"]
   ] as const;
   // Title, text, link and address. Until the session is known, the words fit a guest and a member.
-  const invitation = member === false ? tr ?
+  // While registration is closed a guest is shown the catalog, which needs no account.
+  const invitation = member === false ? !open ? tr ?
+      ["Modelleri yan yana incele.","Katalogda özellikleri ve kaynakları karşılaştır.","Kataloğu keşfet",catalog] :
+      ["Compare models side by side.","The catalog shows specifications and sources.","Explore the catalog",catalog] : tr ?
       ["İlk seçkini oluştur.","Ücretsiz hesabınla sevdiğin modelleri bir araya getir.","Hesap oluştur","/tr/register"] :
       ["Build your first shortlist.","Save your favourites with a free account.","Create account","/en/register"] :
     saved === 0 ? tr ?
@@ -95,8 +98,7 @@ export default function Home() {
               })}
             </svg>
           </em></h1>
-          <p>{tr ? "Kulaklıkları keşfet. Ölçümleri, bağlantıları ve fiyatları tek yerde karşılaştır." :
-            "Explore headphones. Compare measurements, connections and prices in one place."}</p>
+          <p>{siteLead(tr)}</p>
           <form method="get" action={"/"+lang+"/catalog"} className={c.find+" "+u.search} role="search"
             {...refusals(tr, name => name === "currency" ? tr ? "Üç harfli para birimi yaz, örnek TRY." : "Enter a three-letter currency, such as TRY." :
               tr ? "İki harfli ülke kodu yaz, örnek TR." : "Enter a two-letter country code, such as TR.")}
@@ -136,7 +138,7 @@ export default function Home() {
         <section key={model.key} className={u.story}>
           <Artwork model={model} tr={tr}/>
           <div>
-            <span className={c.eyebrow} lang={subject === "Premium" ? "en" : undefined}>0{i+1} / {subject}</span>
+            <span className={c.eyebrow}>0{i+1} / {subject}</span>
             <h2>{title}</h2>
             <p>{body}</p>
             <a href={href}>{link}<Icon name="arrow"/></a>

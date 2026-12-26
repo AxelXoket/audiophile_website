@@ -50,8 +50,9 @@ internal sealed class AccountHost : IAsyncDisposable
         return generated.Export(X509ContentType.Pfx,password);
     }
 
+    // A test service opens new accounts unless a test closes them. The service itself keeps them closed until it is told.
     public AccountHost(string connection, int pool = 1, Action<IServiceCollection>? configure = null,
-        bool googleEnabled = true, int port = 0, Action<WebApplication>? routes = null)
+        bool googleEnabled = true, int port = 0, Action<WebApplication>? routes = null, bool registration = true)
     {
         if (port != 0) origin = new Uri($"https://127.0.0.1:{port}");
         certificate = Certificate();
@@ -65,6 +66,7 @@ internal sealed class AccountHost : IAsyncDisposable
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port, l => l.UseHttps(certificate)));
         AccountServer.Configure(builder, origin, database.ConnectionString,
             googleEnabled ? "local-client" : null, googleEnabled ? "local-secret" : null);
+        builder.Services.AddSingleton(new AccessOptions(RandomNumberGenerator.GetBytes(32), Registration: registration));
         configure?.Invoke(builder.Services);
         builder.Services.Configure<OpenIdConnectOptions>("Google", google.Configure);
         app = AccountServer.Build(builder);
@@ -87,6 +89,9 @@ internal sealed class AccountHost : IAsyncDisposable
         var callback = await GoogleRedirect(client, subject, fault, form);
         return await client.GetAsync(callback, Cancel);
     }
+
+    /// <summary>The return address of a sign-in that another service of the same origin sent to Google.</summary>
+    public string Callback(Uri redirect, string subject) => LocalCallback(redirect.Query, subject, "");
 
     public async Task<string> GoogleRedirect(HttpClient client, string subject, string fault = "", HttpContent? form = null)
     {

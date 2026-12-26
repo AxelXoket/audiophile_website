@@ -98,7 +98,7 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
     }
     if (url.pathname === "/api/v1/products/one") {
       await talk.wait;
-      const answer = send(item("one","Reference 01",{ ...story(context,talk.words), photo:talk.picture }));
+      const answer = send(item("one","Reference 01",{ ...story(context,talk.words), photo:talk.picture, ...talk.price?.(context) }));
       if (talk.clip) Object.assign(answer.json.data.reviewVideo,talk.clip);
       if (talk.early) delete answer.json.data.opinions;
       answer.json.publicationVersion += talk.ahead;
@@ -106,7 +106,8 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
     }
     // A scenario may bring the offers and the measured curves of the model.
     const part = /^\/api\/v1\/products\/\w+\/(offers|measurements)$/.exec(url.pathname)?.[1];
-    if (part && talk[part]) return send(talk[part](context));
+    const listed = part && talk[part]?.(context);
+    if (part && talk[part]) return listed ? send(listed) : { status:503, headers, body:"" };
     // A scenario may bring the compared models, and keep a collection that the member's writes change.
     if (talk.rows && url.pathname === "/api/v1/comparisons") return send(talk.rows(context));
     const kept = talk.kept && /^\/api\/v1\/collection(?:\/(\w+))?$/.exec(url.pathname);
@@ -163,6 +164,8 @@ const note = (page,n) => page.locator("#comment-" + uuid(n));
 const press = (place,name) => place.locator(":scope > div > button").filter({hasText:name}).click();
 const text = place => place.locator(":scope > p").first();
 const settle = page => page.waitForTimeout(350);
+/** End the window of a phone right under a place, so what follows the place starts out of view. */
+const endUnder = async (page,place) => { const { y, height } = await place.boundingBox(); await page.setViewportSize({ width:320, height:Math.ceil(y+height) }); };
 async function talkPage(rows,options) {
   const opened = await visit("/en/products/one",{ talk:conversation(rows), ...options });
   await opened.page.locator("section[aria-label='Product comments'] article").first().waitFor();
@@ -170,6 +173,16 @@ async function talkPage(rows,options) {
 }
 /** Let the page live through one refresh without waiting for it. */
 async function refresh(page) { await page.clock.fastForward(15100); await settle(page); }
+/** The next list leaves the member five seconds, and every later one the usual time. The answer itself is awaited: a slow
+    machine reads the list long after the pause of a refresh, and would then be told the usual time. */
+async function shorten(page,talk) {
+  const answer = page.waitForResponse(reply => reply.url().includes("/api/v1/member-comments/"));
+  talk.remaining = 5000;
+  await refresh(page);
+  await (await answer).finished();
+  talk.remaining = 55000;
+  await settle(page);
+}
 /** Stop the clock of the page, so a deadline passes only when the scenario says so, however slow the machine is. */
 async function freeze(page) { await page.clock.pauseAt(await page.evaluate(() => Date.now())+3000); }
 /** Wait until the server got a request of this kind and, if asked, the read that follows its answer. */
@@ -183,10 +196,10 @@ async function arrived(page,talk,method,read = false) {
 }
 const chain = [["Ada"],["Bo",1],["Cy",2],["Di",3],["Ed",4],["Flo",5]];
 
-/** Positions of every catalog card and the height of the document. */
+/** Positions of every catalog card and the height of the document. On a phone an open card leaves its place in the grid, so the place is measured. */
 const sizes = page => page.evaluate(() => ({ height:document.documentElement.scrollHeight, wide:document.documentElement.scrollWidth-innerWidth,
   cards:[...document.querySelectorAll("li[id^=card-]")].map(li => {
-    const { x, y, width, height } = li.firstElementChild.getBoundingClientRect();
+    const { x, y, width, height } = (innerWidth > 600 ? li.firstElementChild : li).getBoundingClientRect();
     return [x,y+scrollY,width,height].map(value => Math.round(value*10)/10);
   }) }));
 // A white picture is the hardest background for an outline.
@@ -201,6 +214,10 @@ const pixels = async (page,x,y,width,height) => page.evaluate(async png => {
 },(await page.screenshot({ clip:{ x, y, width, height } })).toString("base64"));
 const focusColour = (theme,spread = 12) => pixel => pixel.every((value,i) => Math.abs(value-(theme === "dark" ? [166,220,238] : [46,114,136])[i]) < spread);
 const first = page => page.locator("li[id=card-one]");
+// A lowest price for the synthetic model, the words of a page for a price and for the lack of one, and where the lists of measures in a place start.
+const priced = context => ({ lowestTotal:515, lowestOffer:{ currency:context.currency, condition:"new", source:"Proof shop", observedAt:seen } });
+const priceWords = tr => tr ? ["Teslimat dahil en düşük fiyat","Teslimat dahil fiyat yok."] : ["Lowest delivered total","No delivered price yet."];
+const measureTops = (place,tr) => place.locator("dl").filter({ hasText:tr ? "Yerleşim" : "Fit" }).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
 const more = (page,name = "More Studio Reference 01") => page.getByRole("button",{ name, exact:true });
 const opened = (page,id = "one") => page.locator("#story-"+id+"[data-open]");
 async function openCard(page) {
@@ -246,6 +263,40 @@ const misses = button => button.evaluate(el => {
 });
 
 const scenarios = {
+  async "on a phone an open card takes the whole row and leaves its front and its neighbour in place"() {
+    for (const width of [320,390,600]) for (const [id,name,beside] of [["one","Reference 01","two"],["two","Monitor 02","one"]]) {
+      const at = name+" at "+width, { page } = await visit("/en/catalog",{ viewport:{width,height:844}, hasTouch:false, talk:conversation() }), open = more(page,"More Studio "+name);
+      const card = page.locator("#card-"+id), inside = opened(page,id), seen = () => page.locator("#card-"+beside).evaluate(li => li.checkVisibility({checkVisibilityCSS:true}));
+      await open.waitFor();
+      // A press scrolls its button into view first. The places are read after that.
+      await open.scrollIntoViewIfNeeded();
+      const before = await sizes(page), from = await page.evaluate(() => scrollY);
+      // The left edge and the width of what the front shows: the picture, the name and the bookmark.
+      const front = () => card.evaluate(li => [...li.querySelectorAll("[class*=_photo_],[class*=_title_],[class*=_facts_],[class*=_save_]")].map(el => { const {x,width} = el.getBoundingClientRect(); return [x,width].map(Math.round); }));
+      const parts = await front(), wide = async () => { const [box,row] = await Promise.all([card.locator("article"),page.locator("ul:has(> #card-one)")].map(place => place.boundingBox())); return Math.round(box.x) === Math.round(row.x) && Math.round(box.width) === Math.round(row.width); };
+      assert.ok(parts.length >= 4,at+" front "+parts.length);
+      await open.click();
+      await inside.waitFor();
+      await settle(page);
+      assert.deepEqual([await wide(),await seen(),await page.evaluate(() => scrollY)],[true,false,from],at+" opens over its neighbour");
+      assert.deepEqual([await front(),await sizes(page)],[parts,before],at+" moves nothing");
+      // The ring under a pointer goes around the whole card.
+      await card.locator("article").hover();
+      assert.deepEqual(await card.evaluate(li => { const css = getComputedStyle(li,"::after"), box = li.getBoundingClientRect(), tile = li.firstElementChild.getBoundingClientRect();
+        return [box.left+parseFloat(css.left)-tile.left,tile.right-box.right+parseFloat(css.right)].map(Math.round); }),[-1,-1],at+" ring");
+      // A field in use keeps the card open at its front. The front takes one column, so the neighbour shows again until the story returns.
+      await inside.getByRole("textbox").first().focus();
+      for (const [top,state] of [[0,[false,true]],[9999,[true,false]]]) {
+        await inside.evaluate((box,top) => { box.scrollTop = top; },top);
+        await settle(page);
+        assert.deepEqual([await wide(),await seen()],state,at+" scrolled to "+top);
+      }
+      await page.getByRole("button",{ name:"Close Studio "+name, exact:true }).click();
+      await inside.waitFor({ state:"detached" });
+      assert.deepEqual([await seen(),await front(),await sizes(page)],[true,parts,before],at+" closes");
+      await page.context().close();
+    }
+  },
   async "card keeps every outer size and holds the whole story in order"() {
     for (const [width,height] of [[1280,800],[768,1024],[390,844],[320,568]]) {
       const { page } = await visit("/en/catalog",{ viewport:{width,height}, talk:conversation(chain) });
@@ -259,6 +310,10 @@ const scenarios = {
       const inside = await openCard(page);
       assert.deepEqual(await sizes(page),before,"outer size at "+width);
       assert.ok(before.wide <= 0);
+      // On a phone the open card lies over the one beside it, so its text gets the whole row.
+      const row = await inside.evaluate(el => { const wide = node => Math.round(node.getBoundingClientRect().width);
+        return [wide(el.closest("article")) === wide(el.closest("ul")),el.closest("li").nextElementSibling.checkVisibility({checkVisibilityCSS:true})]; });
+      assert.deepEqual(row,width <= 600 ? [true,false] : [false,true],"open card at "+width);
       const read = await inside.evaluate((el,body) => {
         const top = node => node.getBoundingClientRect().top;
         const find = value => [...el.querySelectorAll("p,h2,h3")].find(node => node.textContent.includes(value));
@@ -747,7 +802,7 @@ const scenarios = {
     const blocks = inside => inside.locator("p:has(> strong:first-child)").evaluateAll(list => list.map(el => el.innerText));
     let inside;
     // Each language splits at its own names.
-    for (const [lang,names,source,button] of [["en",en,"Source","More"],["tr",tr,"Kaynak","Devamı"]]) {
+    for (const [lang,names,source,button] of [["en",en,"Our summary. Technical data:","More"],["tr",tr,"Özetimiz. Teknik veri:","Devamı"]]) {
       const listed = names.split(", "), talk = conversation(chain);
       talk.words = listed.map((name,i) => name+": "+words[i]).join(" ");
       const { page } = await visit("/"+lang+"/catalog",{ talk });
@@ -761,7 +816,7 @@ const scenarios = {
     const plain = await visit("/en/catalog",{ talk:conversation(chain) });
     inside = await openCard(plain.page);
     assert.deepEqual(await blocks(inside),[]);
-    assert.ok((await inside.getByText(describe).innerText()).startsWith(describe+"\nSource Fixture Test"));
+    assert.ok((await inside.getByText(describe).innerText()).startsWith(describe+"\nOur summary. Technical data: Fixture Test"));
   },
   async "a card of a product that left the catalog offers no second try"() {
     const talk = conversation(chain);
@@ -1286,9 +1341,7 @@ const scenarios = {
       const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
       // The next read leaves the member view five more seconds.
       await freeze(page);
-      talk.remaining = 5000;
-      await refresh(page);
-      talk.remaining = 55000;
+      await shorten(page,talk);
       // The server saves the comment. Its answer does not arrive in time.
       talk.late = new Promise(() => {});
       await page.getByLabel("Comment",{exact:true}).fill("Too late");
@@ -1318,9 +1371,7 @@ const scenarios = {
   async "a like cut off by the member deadline asks to check the session and gives the field back"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
     await freeze(page);
-    talk.remaining = 5000;
-    await refresh(page);
-    talk.remaining = 55000;
+    await shorten(page,talk);
     talk.hold = new Promise(() => {});
     await press(note(page,1),"Like");
     // The reader writes on while the like is on its way.
@@ -1342,9 +1393,7 @@ const scenarios = {
     for (const way of ["Like","Show replies"]) {
       const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy",2]],{ clock:true });
       await freeze(page);
-      talk.remaining = 5000;
-      await refresh(page);
-      talk.remaining = 55000;
+      await shorten(page,talk);
       // The comment leaves with its reply. The like or the look at its replies learns it, and the list that follows misses the deadline.
       talk.remove(uuid(3));
       talk.remove(uuid(2));
@@ -1387,9 +1436,7 @@ const scenarios = {
   async "a saved comment whose list misses the deadline is called saved"() {
     const { page, talk } = await talkPage(chain.slice(0,1),{ clock:true });
     await freeze(page);
-    talk.remaining = 5000;
-    await refresh(page);
-    talk.remaining = 55000;
+    await shorten(page,talk);
     // The comment is saved and answered. The list that follows does not arrive in time.
     let release;
     talk.pause = new Promise(done => { release = done; });
@@ -1437,9 +1484,7 @@ const scenarios = {
     await page.getByRole("button",{name:"Post comment"}).click();
     await warning.waitFor();
     await freeze(page);
-    talk.remaining = 5000;
-    await refresh(page);
-    talk.remaining = 55000;
+    await shorten(page,talk);
     let release;
     talk.pause = new Promise(done => { release = done; });
     await page.clock.fastForward(5100);
@@ -1497,9 +1542,7 @@ const scenarios = {
       if (where === "idle") await page.evaluate(() => document.activeElement.blur());
       // The next read leaves the member view five more seconds, and nothing confirms it in time.
       await freeze(page);
-      talk.remaining = 5000;
-      await refresh(page);
-      talk.remaining = 55000;
+      await shorten(page,talk);
       let release;
       talk.pause = new Promise(done => { release = done; });
       await page.clock.fastForward(5100);
@@ -1557,9 +1600,8 @@ const scenarios = {
     talk.refuse = undefined;
     // The cookie changes hands and no page says so. The member deadline makes this page ask who reads.
     await freeze(page);
-    talk.remaining = 5000;
-    await refresh(page);
-    Object.assign(talk,{ remaining:55000, other:true });
+    await shorten(page,talk);
+    talk.other = true;
     let release;
     talk.pause = new Promise(done => { release = done; });
     await page.clock.fastForward(5100);
@@ -1711,9 +1753,7 @@ const scenarios = {
       await press(note(page,1),"Reply");
       await form.locator("textarea").fill("An answer");
       await freeze(page);
-      talk.remaining = 5000;
-      await refresh(page);
-      talk.remaining = 55000;
+      await shorten(page,talk);
       // The server saves the reply. Its answer does not arrive in time.
       talk.late = new Promise(() => {});
       await form.getByRole("button",{name:"Post reply"}).click();
@@ -1884,12 +1924,12 @@ const scenarios = {
         await told.waitFor();
         const apart = (await told.boundingBox()).y-await send.evaluate(el => el.getBoundingClientRect().bottom);
         assert.ok(apart >= 8,"card message "+apart);
-        // The session ends at the next try. In so narrow a column the two ways back stand one under the other, apart.
+        // The session ends at the next try. The open card takes the whole row, so the two ways back stand side by side, apart.
         talk.refuse = 401;
         await send.click();
         await inside.getByText("Your session ended.",{exact:true}).waitFor();
         const [link,reopen] = [await inside.getByRole("link",{name:"Sign in again",exact:true}).boundingBox(),await inside.getByRole("button",{name:"Reopen comments"}).boundingBox()];
-        assert.ok(link.height >= 44 && Math.abs(reopen.x-link.x) <= 1 && reopen.y-(link.y+link.height) >= 8,"card ways "+JSON.stringify([link,reopen]));
+        assert.ok(link.height >= 44 && Math.abs(reopen.y-link.y) <= 1 && reopen.x-(link.x+link.width) >= 8,"card ways "+JSON.stringify([link,reopen]));
       }
       await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
       const dialog = page.getByRole("dialog");
@@ -1996,6 +2036,10 @@ const scenarios = {
       const offers = page.locator("#offers").locator("xpath=..").locator("p:has(strong)");
       await offers.first().waitFor();
       assert.deepEqual(await Promise.all((await offers.all()).map(async offer => (await lines(offer)).length)),[5],fail("own currency"));
+      // A list with an offer has its link at the top of the page and no sentence of an empty list.
+      const jump = page.getByRole("link",{ name:tr ? "Tekliflere git" : "Go to offers" });
+      assert.deepEqual([await jump.count(),await jump.first().getAttribute("href"),await page.getByText(tr ? "TRY ile satış teklifi yok." : "No offers in TRY.").count()],
+        [1,"#offers",0],fail("link to the offers"));
       await page.getByLabel(tr ? "Teklif para birimi" : "Offer currency").fill("USD");
       await page.getByRole("button",{ name:tr ? "Teklifleri getir" : "View offers" }).click();
       await page.waitForURL(url => url.searchParams.get("sourceCurrency") === "USD");
@@ -2110,9 +2154,9 @@ const scenarios = {
   },
   async "a video review says how its maker stands to the product and adds no line for an independent one"() {
     const ties = { sponsored:["Sponsorlu","Sponsored"], affiliate:["Satış ortaklığı var","Affiliate links"],
-      sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["İlişki bilinmiyor","Relationship unknown"], independent:[] };
-    // A card shows the same block with a link in the place of the player. One relationship is read there too.
-    for (const [disclosure,words] of Object.entries(ties)) for (const tr of [true,false]) for (const place of disclosure === "sponsored" ? ["product","card"] : ["product"]) {
+      sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["Kanalın üreticiyle ilişkisi bilinmiyor","The channel's ties to the maker are unknown"], independent:[] };
+    // A card shows the same block with a link in the place of the player, and says every relationship too.
+    for (const [disclosure,words] of Object.entries(ties)) for (const tr of [true,false]) for (const place of ["product","card"]) {
       const fail = part => [tr ? "tr" : "en",part].join(" | ");
       const { page } = await visit((tr ? "/tr" : "/en")+(place === "product" ? "/products/one" : "/catalog"),{ talk:Object.assign(conversation(),{ clip:{ disclosure } }), viewport:{width:320,height:800} });
       if (place === "card") await more(page,(tr ? "Devamı" : "More")+" Studio Reference 01").click().catch(() => {});
@@ -2122,7 +2166,8 @@ const scenarios = {
       const lines = await video.evaluateAll(nodes => nodes.flatMap(node => node.innerText.split("\n").map(line => line.trim()).filter(Boolean)));
       // The words stand right under the maker, the day and the kind. An independent review has the player there, and one line fewer.
       const player = tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
-      if (place === "card") assert.deepEqual([lines.length,lines[2]],[5,words[+!tr]],fail("a card says sponsored"));
+      if (place === "card") assert.deepEqual([lines.length,lines[2]],words.length ? [5,words[+!tr]] : [4,tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"],
+        fail(words.length ? "a card says "+disclosure : "a card stays silent when independent"));
       else assert.deepEqual([lines.length,lines[2]],words.length ? [6,words[+!tr]] : [5,player],fail(words.length ? "says "+disclosure : "silent when independent"));
       await page.context().close();
     }
@@ -2148,11 +2193,10 @@ const scenarios = {
     await page.context().close();
   },
   async "a compared model without a price says so where the price of the others stands"() {
-    const rows = context => [{ ...item("one","Reference 01"), lowestTotal:515,
-      lowestOffer:{ currency:context.currency, condition:"new", source:"Proof shop", observedAt:seen } },item("two","Monitor 02")];
-    const none = tr => tr ? "Teslimat dahil fiyat yok." : "No delivered price yet.";
+    const rows = context => [{ ...item("one","Reference 01"), ...priced(context) },item("two","Monitor 02")];
+    const none = tr => priceWords(tr)[1];
     await screens("/compare",Object.assign(conversation(),{ rows }),async (page,fail,tr) => {
-      const total = tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total", price = page.getByText(total);
+      const total = priceWords(tr)[0], price = page.getByText(total);
       await price.waitFor().catch(() => {});
       const columns = page.getByRole("region",{ name:tr ? "Ürün karşılaştırması" : "Product comparison" }).locator(":scope > article");
       assert.deepEqual(await columns.evaluateAll((nodes,[none,total]) => nodes.map(node => [node.innerText.split(none).length-1,node.innerText.includes(total)]),[none(tr),total]),
@@ -2161,19 +2205,93 @@ const scenarios = {
       const line = columns.nth(1).getByText(none(tr),{ exact:true });
       const slot = place => place.evaluate(node => [[...node.parentElement.children].indexOf(node),node.parentElement.className,node.className,node.getBoundingClientRect().height > 0]);
       assert.deepEqual(await slot(line),[...(await slot(price)).slice(0,3),true],fail("in the place of the price"));
+      // A compared column keeps its measures on top of its price, so the columns read against each other.
+      const tops = await measureTops(columns,tr);
+      assert.deepEqual([tops.length,tops[0] < (await price.boundingBox()).y,tops[1] < (await line.boundingBox()).y],[2,true,true],fail("measures above the price"));
       assert.ok(await legible(line) >= 4.5,fail("legible"));
     });
-    // A product keeps the sentence once, next to its offer links. A card says the same sentence.
+    // A product keeps the sentence once, next to its watch link. No link leads to an empty list of offers. A catalog page
+    // where no model has a price says it once for the whole page, and no card repeats it.
     for (const tr of [true,false]) {
       const { page } = await visit((tr ? "/tr" : "/en")+"/products/one");
       await settled(page);
       const line = page.getByText(none(tr),{ exact:true });
-      assert.deepEqual([await line.count(),await line.locator("xpath=..").getByRole("link").count()],[1,2],(tr ? "tr" : "en")+" | product | once, by the offer links");
+      assert.deepEqual([await line.count(),await line.locator("xpath=..").getByRole("link").count()],[1,1],(tr ? "tr" : "en")+" | product | once, by the watch link");
       await page.goto(address((tr ? "/tr" : "/en")+"/catalog"));
       await settled(page);
-      assert.equal(await first(page).getByText(none(tr),{ exact:true }).count(),1,(tr ? "tr" : "en")+" | card | the same sentence");
+      assert.deepEqual([await page.getByText(none(tr),{ exact:true }).count(),await page.getByText(tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." :
+        "No model on this page has a delivered price yet.",{ exact:true }).count()],[0,1],(tr ? "tr" : "en")+" | catalog | once for the page");
       await page.context().close();
     }
+  },
+  // The first screen is promised to a model without a photo: a photo stands above the price and moves the link below it.
+  async "a product page opens with its price and its actions, and without a photo the smallest phone shows its watch link and its main button in the first screen"() {
+    for (const tr of [true,false]) for (const [arm,more] of [["no price",{}],["priced",{ price:priced }],["photo",{ picture:photo }],["photo, priced",{ picture:photo, price:priced }]]) {
+      const fail = part => [tr ? "tr" : "en",arm,part].join(" | ");
+      const { page } = await visit((tr ? "/tr" : "/en")+"/products/one",{ talk:Object.assign(conversation(),more), viewport:{width:320,height:568} });
+      await settled(page);
+      // Each visit is the page it stands for: one of the two price lines and never both.
+      const total = page.getByText(priceWords(tr)[0]), none = page.getByText(priceWords(tr)[1],{ exact:true });
+      assert.deepEqual([await none.count(),await total.count()],more.price ? [0,1] : [1,0],fail("its own price line"));
+      // The link is found by the start of its name. Its whole wording is the business of another scenario.
+      const link = page.getByRole("link",{ name:new RegExp("^"+(tr ? "Fiyatı takip et" : "Watch price")) });
+      assert.equal(await link.count(),1,fail("one watch link"));
+      // One button acts. A price can be watched, so its link is the main button. Without a price the comparison leads until the model is chosen.
+      const compare = page.locator("article button[aria-pressed]:not([aria-label])"), acts = place => place.evaluate(node => getComputedStyle(node).boxShadow !== "none");
+      assert.deepEqual([await acts(link),await acts(compare)],more.price ? [true,false] : [false,true],fail("one main button"));
+      // The model has no offer and no measurement here. Each section says so in its own words, and no link leads to the empty list.
+      const said = text => page.getByText(text,{ exact:true }).count();
+      assert.deepEqual(await Promise.all([tr ? "TRY ile satış teklifi yok." : "No offers in TRY.",tr ? "Ölçüm yok." : "No measurements.",
+        tr ? "Sonuç bulunamadı." : "No results."].map(said)),[1,1,0],fail("empty sections in their own words"));
+      assert.equal(await page.getByRole("link",{ name:tr ? "Tekliflere git" : "Go to offers" }).count(),0,fail("no link to an empty list"));
+      // Nothing has scrolled. The whole link stands above the bottom edge, and a press on its first and its last pixel row reaches it.
+      const stands = place => place.evaluate(node => {
+        const box = node.getBoundingClientRect(), hit = y => node.contains(document.elementFromPoint(box.left+box.width/2,y));
+        return [scrollY,Math.round(box.top),Math.round(box.bottom),innerHeight,hit(box.top+1),hit(box.bottom-1)];
+      });
+      const stand = await stands(link);
+      if (!more.picture) for (const seen of more.price ? [stand] : [stand,await stands(compare)]) assert.ok(seen[0] === 0 && seen[1] >= 0 && seen[2] <= seen[3] && seen[4] && seen[5],
+        fail("first screen "+(more.price ? "with a price " : "without a price ")+JSON.stringify(seen)));
+      // The price line leads, be it a price or the sentence that there is none: the link to watch the price stands under it.
+      assert.ok((await (more.price ? total : none).boundingBox()).y < stand[1],fail("its price line above the watch link"));
+      // The measures of the model follow the row of the bookmark and the comparison choice, once, with a photo too.
+      const tops = await measureTops(page.locator("article"),tr);
+      const row = await page.getByRole("button",{ name:/^Reference 01 · / }).first().locator("xpath=..").boundingBox().catch(() => null);
+      assert.deepEqual([tops.length,!!row && tops[0] >= row.y+row.height],[1,true],fail("measures under the actions"));
+      assert.equal(await sideways(page),0,fail("sideways scroll"));
+      // A chosen model is no longer the next step.
+      if (!more.price) { await compare.click(); assert.deepEqual([await compare.getAttribute("aria-pressed"),await acts(compare)],["true",false],fail("chosen")); }
+      await page.context().close();
+    }
+  },
+  async "an empty list of offers is one sentence without a form, and the form stays once another currency was asked for"() {
+    await screens("/products/one",conversation(),async (page,fail,tr) => {
+      const field = page.getByLabel(tr ? "Teklif para birimi" : "Offer currency"), line = code => page.getByText(tr ? code+" ile satış teklifi yok." : "No offers in "+code+".",{ exact:true });
+      const [title,words] = await Promise.all([page.locator("#offers"),line("TRY")].map(place => place.boundingBox()));
+      assert.equal(await field.count(),0,fail("no form over an empty list"));
+      if (page.viewportSize().width > 600) assert.ok(title.y < words.y+words.height && words.y < title.y+title.height,fail("one line "+JSON.stringify([title,words])));
+      const asked = new URL(page.url());
+      asked.searchParams.set("sourceCurrency","USD");
+      await page.goto(asked.href);
+      await settled(page);
+      assert.deepEqual([await field.inputValue().catch(() => null),await line("USD").count()],["USD",1],fail("the way back from another currency"));
+    });
+  },
+  async "offers that come and go leave the currency form in the hand"() {
+    const talk = conversation(), field = page => page.getByLabel("Offer currency"), said = (page,words) => page.getByText(words,{ exact:true }).count();
+    // An unread list names itself and brings no form.
+    talk.offers = () => null;
+    const { page } = await visit("/en/products/one",{ talk, clock:true });
+    await page.getByText("Offers unavailable.",{ exact:true }).waitFor();
+    assert.equal(await field(page).count(),0,"unread");
+    talk.offers = ({ market, shipTo, currency }) => [{ source:"Store", section:"import", grantVersion:1, expiresAt:later, total:120.5, alertEligible:false,
+      quote:{ variantId:"one", destination:{ market, shipTo, currency }, price:100, shipping:15, tax:5.5, stock:2, deliveryConfirmed:true, observedAt:seen, condition:"new", url:"https://store.example/one" } }];
+    await refresh(page);
+    await field(page).fill("USD");
+    talk.offers = () => [];
+    await refresh(page);
+    assert.deepEqual([await said(page,"No offers in TRY."),await field(page).inputValue().catch(() => null),await field(page).evaluate(node => node === document.activeElement).catch(() => null)],[1,"USD",true],"the last offer left");
+    await page.context().close();
   },
   async "the watch link of a product says before the press that watching the price is a Premium feature"() {
     await screens("/products/one",conversation(),async (page,fail,tr) => {
@@ -2205,13 +2323,20 @@ const scenarios = {
     for (const tr of [true,false]) {
       const say = words(tr), lang = tr ? "/tr" : "/en", fail = part => lang+" | "+part;
       const talk = Object.assign(conversation(),{ kept:[] });
-      const { page } = await visit(lang+"/products/one",{ talk, viewport:{width:320,height:800} });
+      const { page } = await visit(lang+"/products/one",{ talk, viewport:{width:320,height:568} });
       await settled(page);
       const market = sorted(new URL(page.url()).search.slice(1));
       const mark = (state,where = page) => where.getByRole("button",{ name:"Reference 01 · "+state, exact:true });
-      // The choice of a model is one button. It names its action, and once pressed it says that the model is chosen.
-      const pick = where => where.getByRole("button",{ name:new RegExp("^("+say.compare+"|"+say.picked+")$") }), said = place => place.evaluateAll(nodes => nodes.map(node => node.innerText.trim()));
-      const compare = pick(page), row = compare.locator("xpath=..");
+      // The choice of a model is one button. It shows its action, and once pressed it shows that the model is chosen.
+      // A screen reader hears the shown word first, then the action and the model, as it does for the tick box of a card.
+      const said = place => place.evaluateAll(nodes => nodes.map(node => node.innerText.trim()));
+      // What the browser itself hands to a screen reader: the names, in its accessibility tree, of the buttons that offer the comparison of a model.
+      const heard = async () => {
+        const session = await page.context().newCDPSession(page), { nodes } = await session.send("Accessibility.getFullAXTree");
+        await session.detach();
+        return nodes.filter(node => !node.ignored && node.role?.value === "button").map(node => node.name?.value ?? "").filter(name => new RegExp(say.compare+" (Reference 01|Monitor 02)$").test(name));
+      };
+      const row = page.getByRole("button",{ name:/^Reference 01 · / }).locator("xpath=.."), compare = row.locator("button[aria-labelledby]");
       // Each link that follows a choice: its words, its page, its market and its models.
       const links = () => row.getByRole("link").evaluateAll(nodes => nodes.map(node => {
         const to = new URL(node.href), ids = to.searchParams.getAll("id");
@@ -2237,6 +2362,7 @@ const scenarios = {
       assert.deepEqual([talk.kept,await mark(say.save).count()],[[],1],fail("taken back"));
       // A refused write says so right under the pressed button and scrolls into view. Asking again reads the collection and clears the words.
       talk.refuseSave = true;
+      await endUnder(page,row);
       await mark(say.save).click();
       const alert = page.getByRole("alert").filter({ hasText:say.failed });
       await shown(alert);
@@ -2244,6 +2370,7 @@ const scenarios = {
         const box = node.getBoundingClientRect(), gap = box.top-under.getBoundingClientRect().bottom;
         return [box.height > 0 && box.top >= 0 && box.bottom <= innerHeight,gap >= 0 && gap <= 24];
       }),await row.elementHandle()),[[true,true]],fail("failure by the button"));
+      await page.setViewportSize({ width:320, height:568 });
       talk.refuseSave = false;
       const reads = talk.reads;
       await alert.getByRole("button",{ name:say.retry, exact:true }).click();
@@ -2251,9 +2378,9 @@ const scenarios = {
       await shown(mark(say.save));
       assert.deepEqual([await alert.count(),talk.reads > reads,await mark(say.save).count()],[0,true,1],fail("retry"));
       // The choice is pressed, kept for the tab and leads on to a second model.
-      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await links()],["false",[say.compare],[]],fail("not chosen yet"));
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await heard(),await links()],["false",[say.compare],[say.compare+" Reference 01"],[]],fail("not chosen yet"));
       await compare.click();
-      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await chosen(page),await links()],["true",[say.picked],["one"],[[tr ? "Bir model daha seç" : "Choose one more",lang+"/catalog",market,[]]]],fail("chosen"));
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await heard(),await chosen(page),await links()],["true",[say.picked],[say.picked+" "+say.compare+" Reference 01"],["one"],[[tr ? "Bir model daha seç" : "Choose one more",lang+"/catalog",market,[]]]],fail("chosen"));
       await reach("one more");
       assert.equal(await sideways(page),0,fail("sideways scroll"));
       // The catalog reads the same choice: the card of the model is ticked.
@@ -2264,6 +2391,9 @@ const scenarios = {
       // A card says a choice in the words of the button.
       assert.deepEqual(await Promise.all(["one","two"].map(id => page.locator("li[id=card-"+id+"] label:has(input[type=checkbox]) span").evaluateAll(nodes => nodes.map(node => node.textContent.trim())))),
         [[say.picked],[say.compare]],fail("the card says the same"));
+      // The tick box of each card names the model of that card.
+      assert.deepEqual(await Promise.all([["one","Reference 01"],["two","Monitor 02"]].map(([id,model]) =>
+        page.locator("li[id=card-"+id+"]").getByRole("checkbox",{ name:say.compare+" "+model, exact:true }).count())),[1,1],fail("each card names its model"));
       // A catalog that the browser brings back whole reads the choice again.
       const restore = async ids => {
         await choose(page,ids);
@@ -2275,13 +2405,23 @@ const scenarios = {
       // The quick view presses the same piece.
       const look = async () => {
         await page.getByRole("button",{ name:say.quick+" Reference 01", exact:true }).click().catch(() => {});
-        const press = pick(page.getByRole("dialog"));
+        const press = page.getByRole("dialog").locator("button[aria-labelledby]");
         await shown(press);
         await press.click().catch(() => {});
         return press;
       };
       const inView = await look();
-      assert.deepEqual([await inView.evaluateAll(nodes => nodes.map(node => [node.getAttribute("aria-pressed"),node.innerText.trim()])),await chosen(page)],[[["true",say.picked]],["two","one"]],fail("quick view"));
+      assert.deepEqual([await inView.evaluateAll(nodes => nodes.map(node => [node.getAttribute("aria-pressed"),node.innerText.trim()])),await heard(),await chosen(page)],[[["true",say.picked]],[say.picked+" "+say.compare+" Reference 01"],["two","one"]],fail("quick view"));
+      // The quick view of another model names that model: the choice belongs to the model on view.
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state:"detached" }).catch(() => {});
+      await page.getByRole("button",{ name:say.quick+" Monitor 02", exact:true }).click().catch(() => {});
+      await shown(page.getByRole("dialog").locator("button[aria-labelledby]"));
+      assert.deepEqual(await heard(),[say.picked+" "+say.compare+" Monitor 02"],fail("second model in the quick view"));
+      // A press there takes that model out, and no other.
+      await page.getByRole("dialog").locator("button[aria-labelledby]").click().catch(() => {});
+      await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("catalog.compare") ?? "[]").length === 1).catch(() => {});
+      assert.deepEqual([await heard(),await chosen(page)],[[say.compare+" Monitor 02"],["one"]],fail("second model taken out"));
       await page.keyboard.press("Escape");
       // A sixth model finds no room: the quick view closes and the tray asks which model it replaces.
       const five = ["two","three","four","five","six"], asks = page.getByRole("button",{ name:tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel", exact:true });
@@ -2308,7 +2448,7 @@ const scenarios = {
       assert.deepEqual([await chosen(page),await links()],[["two","one"],[[say.open+" (2)",lang+"/compare",market,["two","one"]]]],fail("open comparison"));
       await reach("open comparison");
       await compare.click();
-      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await chosen(page),await links()],["false",[say.compare],["two"],[]],fail("taken out"));
+      assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await heard(),await chosen(page),await links()],["false",[say.compare],[say.compare+" Reference 01"],["two"],[]],fail("taken out"));
       // Four others leave room. As the fifth, the model can still leave.
       const four = ["two","three","four","five"], again = async ids => { await choose(page,ids); await page.reload(); await settled(page); await shown(compare); };
       await again(four);
@@ -2321,6 +2461,8 @@ const scenarios = {
       // Five others leave no room: the button rests and the link shows the five.
       await again(five);
       assert.deepEqual([await compare.isDisabled(),await links()],[true,[[say.five,lang+"/compare",market,five]]],fail("five"));
+      // A shut button is no main action. The link beside it leads on.
+      assert.equal(await compare.evaluate(node => getComputedStyle(node).boxShadow),"none",fail("no main button at five"));
       await reach("five");
       await page.context().close();
       // While the account is read, the top bar asks nobody to sign in and the bookmark says that it is reading.
@@ -2339,6 +2481,7 @@ const scenarios = {
       const gone = Object.assign(conversation(),{ kept:[], unread:true, me:new Promise(done => { open = done; }) });
       const lost = (await visit(lang+"/products/one",{ talk:gone, viewport:{width:320,height:568} })).page;
       await lost.locator("main h1:visible").first().waitFor().catch(() => {});
+      await endUnder(lost,mark(say.reading,lost).locator("xpath=.."));
       open();
       await shown(lost.getByRole("alert"));
       assert.deepEqual([await lost.getByRole("alert").evaluateAll(nodes => nodes.map(node => node.firstChild.textContent.trim())),
@@ -2351,14 +2494,27 @@ const scenarios = {
       assert.deepEqual([await mark(say.save,lost).count(),await lost.getByRole("alert").count()],[1,0],fail("read again"));
       await lost.context().close();
       // A guest is led to the sign-in, by the top bar and by the bookmark, with the market of the page.
+      // The page stands outside the home market and reads prices in another currency, so a place that lost either shows.
       const guest = (await visit(lang+"/products/one",{ role:"guest" })).page;
+      await guest.goto(address(lang+"/products/one").replace("currency=TRY","currency=EUR")+"&sourceCurrency=USD");
       await settled(guest);
+      const away = sorted(new URL(guest.url()).search.slice(1)), own = sorted(away.split("&").filter(part => !part.startsWith("sourceCurrency=")).join("&"));
       await shown(mark(say.guest,guest));
       assert.deepEqual([await guest.locator("header a[aria-label='"+say.signIn+"']").count(),await mark(say.guest,guest).count()],[1,1],fail("guest pieces"));
       await mark(say.guest,guest).click();
       await guest.waitForURL(url => url.pathname === lang+"/login").catch(() => {});
-      const door = new URL(guest.url());
-      assert.deepEqual([door.pathname,sorted(door.hash.slice(1))],[lang+"/login",sorted("section=account&"+market)],fail("guest sign-in"));
+      // The door carries the place to return to: this product page with its market, and no card.
+      const door = new URL(guest.url()), asked = new URLSearchParams(door.hash.slice(1)), back = new URL(asked.get("back") ?? "/nowhere",door);
+      asked.delete("back");
+      assert.deepEqual([door.pathname,sorted(asked.toString()),back.pathname,sorted(back.search.slice(1)),back.hash,away.includes("currency=EUR") && away.includes("sourceCurrency=USD")],
+        [lang+"/login",sorted("section=account&"+own),lang+"/products/one",away,"",true],fail("guest sign-in"));
+      // On the catalog the place is the card of the pressed model, here the second one.
+      await guest.goto(address(lang+"/catalog"));
+      await settled(guest);
+      await guest.locator("li[id=card-two]").getByRole("button",{ name:"Monitor 02 · "+say.guest, exact:true }).click().catch(() => {});
+      await guest.waitForURL(url => url.pathname === lang+"/login").catch(() => {});
+      const place = new URL(new URLSearchParams(new URL(guest.url()).hash.slice(1)).get("back") ?? "/nowhere",door);
+      assert.deepEqual([place.pathname,sorted(place.search.slice(1)),place.hash],[lang+"/catalog",market,"#card-two"],fail("guest card"));
       await guest.context().close();
     }
     // A comparison has neither piece and no word about the collection, even when it cannot be read.
@@ -2369,14 +2525,14 @@ const scenarios = {
     // The account has answered once the collection was asked for. Only then can a piece or an alert be missing for good.
     for (let i = 0; i < 160 && !apart.reads; i++) await page.waitForTimeout(50);
     await settle(page);
-    assert.deepEqual([apart.reads > 0,await out.count(),await page.getByRole("button",{ name:/^(Reference 01|Monitor 02) · / }).count(),await page.getByRole("button",{ name:/^(Compare|Selected)$/ }).count(),
+    assert.deepEqual([apart.reads > 0,await out.count(),await page.getByRole("button",{ name:/^(Reference 01|Monitor 02) · / }).count(),await page.getByRole("button",{ name:/Compare (Reference 01|Monitor 02)$/ }).count(),
       await page.getByRole("alert").count()],[true,1,0,0,0],"en | compare | no pieces");
     // Taking a model out keeps the rest chosen for the product page that follows.
     await out.click();
     await page.waitForURL(url => url.pathname === "/en/products/one").catch(() => {});
     await settled(page);
-    await shown(page.getByRole("button",{ name:"Selected", exact:true }));
-    assert.deepEqual([await chosen(page),await page.getByRole("button",{ name:"Selected", exact:true }).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")))],
+    await shown(page.getByRole("button",{ name:"Selected Compare Reference 01", exact:true }));
+    assert.deepEqual([await chosen(page),await page.getByRole("button",{ name:"Selected Compare Reference 01", exact:true }).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")))],
       [["one"],["true"]],"en | compare | the rest stays chosen");
     await page.context().close();
   }

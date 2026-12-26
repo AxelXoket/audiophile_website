@@ -584,7 +584,7 @@ async function inspectProduct() {
       for(const key of ["research","assistant","watches"]) {
         await page.goto(address(path));
         await settled();
-        const link=page.locator("a[href^='/"+lang+"/"+key+"#']");
+        const link=page.locator("a[href^='/"+lang+"/"+key+"#']:not(header a)");
         await link.focus();
         const target=await link.evaluate(el=>el.href);
         if(key==="watches") await page.keyboard.press("Enter");
@@ -2432,7 +2432,7 @@ async function behavior() {
   role="premium";
   const shifts=[];
   const views=[[1280,2],[320,2],[390,5],[768,5],[320,5],[1440,5]];
-  // The link below the preview keeps the focus while the model names arrive above it.
+  // The link above the preview keeps the focus while the model names arrive below it.
   const archive=page.getByRole("link",{name:"Önceki raporlar",exact:true});
   const geometry=point=>archive.evaluate((link,point)=>{
     const box=node=>{
@@ -2486,7 +2486,8 @@ async function behavior() {
       console.log("fresh selection document",width,size,doc.status(),held);
       assert.deepEqual(held,ids.map(()=>1));
       await page.evaluate(()=>document.fonts.ready);
-      await archive.evaluate(el=>{el.scrollIntoView({block:"center"});el.focus({preventScroll:true});});
+      await preview.evaluate(el=>el.scrollIntoView({block:"end"}));
+      await archive.evaluate(el=>el.focus({preventScroll:true}));
       const base=await geometry(null);
       assert.ok(base.focused && !base.unsafe);
       async function record(state) {

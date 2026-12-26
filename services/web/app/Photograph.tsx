@@ -3,6 +3,7 @@ import { Signal } from "./Signal";
 import type { components } from "./catalog.generated";
 import { useEffect, useRef, useState } from "react";
 import { frame, frameSize, type ImageRecord } from "./frame";
+import { drawingNote, drawingOf } from "./illustrations";
 import { LocalTime } from "./Reading";
 
 export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
@@ -19,8 +20,14 @@ type PhotoProps = {
   photo: ImageRecord; model: string; compare?: boolean; tr?: boolean; dark?: boolean
 };
 
-export function NoPhoto({ tr, unavailable = false }: { tr: boolean; unavailable?: boolean }) {
-  const label = tr ? "Görsel yok" : "No image";
+/** The place of a photograph that a model does not have. With `id` it holds the drawing of exactly that variant, where one exists. */
+export function NoPhoto({ tr, unavailable = false, id }: { tr: boolean; unavailable?: boolean; id?: string }) {
+  const label = tr ? "Görsel yok" : "No image", art = id ? drawingOf(id) : undefined;
+  // The name of the model stands beside the drawing. The line under it says what kind of picture this is.
+  if (art) return <div className={media.mount}>
+    <div className={media.frame} data-artwork="drawing"><img src={art.src} alt="" width="384" height="384" decoding="async" loading="lazy"/></div>
+    <span className={media.caption}>{drawingNote(tr)}</span>
+  </div>;
   return <div className={media.mount}>
     <div className={media.frame} data-artwork={unavailable ? "unavailable" : "empty"} role="img" aria-label={label}>
       <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"

@@ -1,8 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAccount } from "../app/account.ts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { fileURLToPath } from "node:url";
 import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts } from "../app/catalogDesign.ts";
+
+// A picture stands for its own address here, as it does in the build.
+registerHooks({ load:(url,context,next) => url.endsWith(".webp") ? { format:"module",shortCircuit:true,source:"export default "+JSON.stringify(url) } : next(url,context) });
+const { drawingOf, features, models } = await import("../app/illustrations.ts");
+
+test("Every model of the first catalog finds exactly its own drawing, and a code with one digit more or less finds none", () => {
+  const { records } = JSON.parse(readFileSync(new URL("../../ingestion/approved-content.json",import.meta.url),"utf8"));
+  assert.equal(records.length,28);
+  const drawings = [...models,...features], shown = new Set();
+  for (const { id, brand, model } of records) {
+    // One drawing alone carries the code, and it is a drawing of this very model.
+    assert.equal(drawings.filter(item => item.cards?.includes(id)).length,1,id);
+    const art = drawingOf(id);
+    assert.deepEqual([art.brand,art.model],[brand,model],id);
+    // The picture comes from the folder that carries the name of the drawing.
+    assert.ok(existsSync(fileURLToPath(art.src)) && art.src.endsWith("/"+art.key.replace("sky-","sky/")+"/hero.webp"),id+" "+art.src);
+    shown.add(art.src);
+    for (const near of [id+"0",id.slice(0,-1),id.toUpperCase()]) assert.equal(drawingOf(near),undefined,near);
+  }
+  // No two models share a picture.
+  assert.equal(shown.size,28);
+  assert.equal(drawingOf(""),undefined);
+});
 
 test("A description in five labelled parts splits at the names that the contract lists", () => {
   const contract = readFileSync(new URL("../../../contracts/public-api.yaml",import.meta.url),"utf8");

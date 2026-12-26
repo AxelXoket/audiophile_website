@@ -36,7 +36,8 @@ export function Broken({ tr }: { tr: boolean }) {
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
     } catch { /* Per document. */ }
   }, []);
-  return <div className={s.site}><Stray tr={tr} broken/></div>;
+  // A page that failed to draw is not for search, whatever its address says. The mark moves to the head by itself.
+  return <div className={s.site}><meta name="robots" content="noindex"/><Stray tr={tr} broken/></div>;
 }
 
 /** Pages under a known language pass through. */

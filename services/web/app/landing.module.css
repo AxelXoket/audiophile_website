@@ -87,7 +87,7 @@
 .drum .piece[data-named]:not([data-state="pending"]):after{content:"";position:absolute;left:50%;bottom:2%;--dot:calc(7px/var(--size));width:var(--dot);height:var(--dot);margin-left:calc(var(--dot)/-2);border-radius:50%;background:var(--signal);box-shadow:0 0 0 calc(2px/var(--size)) var(--ground);animation:mark .34s var(--rise)}
 .progress{grid-area:1/2;position:relative;z-index:4;justify-self:center;background:var(--ground);box-shadow:0 6px 40px var(--shade);border-radius:36px;padding:0 18px;pointer-events:none;text-align:center}
 .piece img,.print img{display:block;width:100%;height:auto;filter:drop-shadow(0 10px 9px #24170e20)}
-:global(html[data-theme=dark]) :is(.piece,.print) img{filter:drop-shadow(0 10px 9px #0005) drop-shadow(0 0 1px #fffbda35)}
+:global(html[data-theme=dark]) :is(.piece,.print) img{filter:var(--lit)}
 :is(.piece,.print):not([data-state="ready"]) img{visibility:hidden}
 .piece[data-state="pending"]:after{content:"";position:absolute;inset:32% 28%;border:1px solid var(--line);border-radius:50%;background:var(--soft)}
 .missing{position:absolute;inset:0;display:grid;justify-items:center;align-content:center;gap:6px;color:var(--sub)}

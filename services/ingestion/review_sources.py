@@ -155,7 +155,7 @@ DIRECTORIES = {
     "Audio-Technica": {"www.audio-technica.co.jp"},
     "FiiO": {"www.fiio.com"},
     "Focal": {"www.focal.com"},
-    "HIFIMAN": {"store.hifiman.com"},
+    "HIFIMAN": {"hifiman.com", "store.hifiman.com"},
     "Meze Audio": {"mezeaudio.com"},
     "Sennheiser": {"assets.sennheiser.com", "global.sennheiser-hearing.com", "my.sennheiser-hearing.com", "newsroom.sennheiser.com",
                    "spares.sennheiser.com", "uk.sennheiser-hearing.com", "us.sennheiser-hearing.com",
@@ -310,9 +310,9 @@ def content(book, known, entries, today, contract):
         for lang, text in zip(("en", "tr"), texts):
             parts(lang, text)
         for topic, url, _ in sources(measured) + sources(heard):
-            # The measurement forum names a thread or a post in the query of its index. No other source carries a query.
-            if not isinstance(url, str) or not re.fullmatch(
-                    r"https://www\.audiosciencereview\.com/forum/index\.php\?(threads|posts)/[1-9][0-9]{0,18}/", url):
+            # An opinion may be a source by its own address. The measurement forum also names a thread in a query. No other source carries one.
+            if not isinstance(url, str) or not re.fullmatch(address, url) and not re.fullmatch(
+                    r"https://www\.audiosciencereview\.com/forum/index\.php\?threads/[1-9][0-9]{0,18}/", url):
                 page(url)
             words(topic, 32)
         for topic, _, _ in sources(heard):

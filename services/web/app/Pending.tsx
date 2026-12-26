@@ -13,12 +13,13 @@ export function retryIn(seconds: number, tr: boolean) {
 export const retryName = (tr: boolean) => tr ? "Yeniden dene" : "Retry";
 
 /** A form's field refusals in the page's language. The browser would word them in its own. */
-export function refusals(tr: boolean, hint: (name: string) => string | undefined = () => undefined) {
+export function refusals(tr: boolean, hint: (name: string, why: ValidityState) => string | undefined = () => undefined) {
   return {
     onInvalid(event: FormEvent<HTMLFormElement>) {
       const field = event.target as HTMLInputElement;
-      field.setCustomValidity(field.validity.valueMissing ? tr ? "Bu alanı doldur." : "Fill in this field." :
-        hint(field.name) ?? (tr ? "Bu değer geçersiz." : "This value is not valid."));
+      // A number field holds no value while its text is no number. That text is there, so it is not asked for again.
+      field.setCustomValidity(field.validity.valueMissing && !field.validity.badInput ? tr ? "Bu alanı doldur." : "Fill in this field." :
+        hint(field.name, field.validity) ?? (tr ? "Bu değer geçersiz." : "This value is not valid."));
     },
     // The next submit judges the new value afresh.
     onInput(event: FormEvent<HTMLFormElement>) { (event.target as HTMLInputElement).setCustomValidity(""); }

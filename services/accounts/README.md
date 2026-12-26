@@ -147,10 +147,12 @@ Keep credentials in a secret store. Configure all instances with the same keys a
 | `ACCOUNT_INDEX_KEY` | A stable, random 32-byte key encoded as Base64. Changing it breaks credential lookups and recovery codes. |
 | `ACCOUNT_KEYRING`, `ACCOUNT_CERTIFICATE`, `ACCOUNT_CERTIFICATE_PASSWORD` | Existing private, shared, absolute directory outside the checkout and a PFX file with its private key and password. Back up the ring and keys separately. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) web client. Register the origin plus `/auth/google/callback`. When disabled, `GET /auth/google` returns 503 with `application/problem+json`. The unregistered callback returns 404 with an empty body. Neither response sets a cookie. |
+| `ACCOUNT_REGISTRATION` | Only the exact value `open` opens new accounts. Without it, or with any other value, `POST /auth/register`, `POST /auth/register/resend` and `POST /auth/verify-email` return 404, Google sign-in is off because its first sign-in opens an account, `GET /auth/session` reports `registration` and `google` as false, and every page request carries `X-Document-Registration: closed` to the renderer. Sign-in with a password, password reset and existing sessions stay. |
 | `RESEND_API_KEY`, `ACCOUNT_SENDER` | [Resend](https://resend.com/docs/api-reference/emails/send-email) key and verified sender for registration and password reset messages. Missing settings return 503. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | [Managed Turnstile](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) site and server keys. Required challenges fail closed without them. |
 | `ACCOUNT_EDGE`, `RISK_NETWORKS` | Optional exact proxy IP and comma-separated risk CIDRs. The trusted proxy must overwrite `X-Client-IP` and `X-Network-Risk`. Only `clear` lowers the edge risk. |
 | `WEB_COUNTRY_HEADER` | Optional. Only the exact value `X-Client-Country` enables country selection for `GET /`. Requires the existing `ACCOUNT_EDGE`. |
+| `WEB_INDEXING` | Optional. Only the exact value `open` lets search engines keep the home page, the catalog without a filter and a product that exists. Every other page keeps `X-Robots-Tag: noindex`. There is no `robots.txt`: a crawler that may not read a page does not see its header. |
 
 On the trusted edge, discard incoming `X-Client-Country`, `X-Client-IP` and `X-Network-Risk` before setting them from trusted data. Set one client IP and one two-letter country code from existing edge metadata or a local database. Omit the country on lookup failure. Do not forward the visitor IP to a lookup service. Keep the renderer on private loopback and bypass shared caches for HTML. Preserve the socket peer at the gateway. Do not enable this setting until header replacement has been verified on the actual ingress.
 
@@ -163,6 +165,27 @@ dotnet restore services/accounts/Accounts.csproj --locked-mode
 dotnet build services/accounts/Accounts.csproj --no-restore
 dotnet services/accounts/bin/Debug/net10.0/Accounts.dll
 ```
+
+### One account for a closed service
+
+[FirstAccount](FirstAccount.cs) opens an account without the registration form. It needs `ACCOUNT_DATABASE` and the `ACCOUNT_INDEX_KEY` of the service, and the login role of the service is enough. The password is the first line of standard input, in UTF-8, so it reaches no argument list and no log. It follows the rules of a registration.
+
+```powershell
+cmd /c "dotnet services/accounts/bin/Debug/net10.0/Accounts.dll account <username> <email> < password.txt"
+```
+
+Save the file as UTF-8. A pipe from Windows PowerShell replaces letters outside ASCII, so the command above gives the file itself.
+
+The command prints `Account opened: <id>` and exits with 0. A second run with the same name and address prints `The account exists already: <id>`, changes nothing and exits with 0. A name or an address of another account exits with 1, and a refused name, address, password or setting exits with 2. Delete the password file afterwards.
+
+The command gives no paid plan. Membership changes arrive through signed payment messages, and enrollment belongs to the role that owns the database. That role gives the account a paid year with one statement:
+
+```sql
+SELECT membership.apply_event(gen_random_uuid(), sha256('first account'), membership.enroll('<id>'), 1, 'paid', 'yearly',
+    date_trunc('second', now()) + interval '365 days', date_trunc('second', now()));
+```
+
+It answers 204. A later statement for the same account needs a higher fourth value.
 
 ## Request Flow
 

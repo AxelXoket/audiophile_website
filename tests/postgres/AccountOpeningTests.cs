@@ -46,7 +46,9 @@ public sealed partial class CatalogTests
                 Assert.Equal("Account service started.",await server.Output());
                 using var client = LoopbackClient.Create(origin,cert);
                 var options = (await Request(client,HttpMethod.Get,"/auth/session",200))!.AsObject();
-                Assert.Equal(new[] { "csrfToken", "google" },options.Select(x => x.Key).Order());
+                Assert.Equal(new[] { "csrfToken", "google", "registration" },options.Select(x => x.Key).Order());
+                // A program that is told nothing about new accounts opens none.
+                Assert.False((bool)options["registration"]!);
                 Assert.False((bool)options["google"]!);
                 Assert.False(string.IsNullOrWhiteSpace((string?)options["csrfToken"]));
             }

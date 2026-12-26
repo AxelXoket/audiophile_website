@@ -25,7 +25,8 @@ function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
 const topics: Record<string, [string, string]> = {
   bass:["Bas","Bass"], vocals:["Vokal","Vocals"], treble:["Tiz","Treble"], soundstage:["Sahne genişliği","Soundstage"],
   comfort:["Konfor","Comfort"], isolation:["Yalıtım","Isolation"], leakage:["Ses sızıntısı","Sound leakage"],
-  durability:["Dayanıklılık","Durability"], firmware:["Yazılım","Firmware"], fit:["Oturuş","Fit"], issue:["Sorun","Issue"]
+  durability:["Dayanıklılık","Durability"], firmware:["Yazılım","Firmware"], fit:["Oturuş","Fit"], issue:["Sorun","Issue"],
+  tone:["Genel ton","Overall tone"]
 };
 const settings: Record<string, [string, string]> = {
   commute:["yolda","commuting"], studio:["stüdyoda","in the studio"], office:["ofiste","at the office"], home:["evde","at home"],
@@ -45,21 +46,34 @@ function Tally({ groups, tr }: { groups: NonNullable<Product["opinions"]>; tr: b
   </li>)}</ul>;
 }
 
-/** The description and the linked opinions of one product. A document appears once, however many topics it covers. */
-export function Story({ product: { editorial, reviews, opinions }, tr }: { product: Product; tr: boolean }) {
+type Text = NonNullable<Product["editorial"]>[number];
+// A description is a summary of my own, so its link names the page with the technical data and not an author. An excerpt has one.
+const Origin = ({ item, tr }: { item: Text; tr: boolean }) => <>
+  {item.kind === "description" ? tr ? "Özetimiz. Teknik veri:" : "Our summary. Technical data:" : tr ? "Kaynak" : "Source"}{" "}
+  <a href={item.url} rel="noreferrer">{item.source} {item.license}</a></>;
+
+/** A description in five named parts, one paragraph each, and the line of its source: six pieces. Any other text has none. */
+function pieces(item: Text, tr: boolean) {
+  return item.kind === "description" && parts(item.body,item.lang)?.map(([name,words]) => <p className={c.reading} key={name}><strong>{name}</strong><br />{words}</p>)
+    .concat(<p className={c.reading} key="origin"><Origin item={item} tr={tr}/></p>);
+}
+
+/** The six pieces of a product's description, for a comparison that sets each part beside the same part of the other models. */
+export const summary = ({ editorial }: Product, tr: boolean) => editorial?.map(item => pieces(item,tr)).find(Boolean);
+
+/** The description and the linked opinions of one product. A document appears once, however many topics it covers.
+    With `apart` a description in parts stands elsewhere on the page. */
+export function Story({ product: { editorial, reviews, opinions }, tr, apart = false }: { product: Product; tr: boolean; apart?: boolean }) {
   // A copy is not counted, but it keeps its link.
   const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string }[] =
     [...reviews ?? [],...opinions?.flatMap(({ category, references }) => references.map(item => ({ ...item, category }))) ?? []];
   const documents = [...new Map(listed.map(item => [item.url,item])).values()];
   return <>
     {editorial?.map(item => {
-      const source = <>{tr ? "Kaynak" : "Source"} <a href={item.url} rel="noreferrer">{item.source} {item.license}</a></>;
-      const blocks = parts(item.body,item.lang);
       // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
-      return blocks ? <Fragment key={item.digest}>
-        {blocks.map(([name,words]) => <p className={c.reading} key={name}><strong>{name}</strong><br />{words}</p>)}
-        <p className={c.reading}>{source}</p>
-      </Fragment> : <p className={c.reading} key={item.digest}>{item.body}<br />{source}</p>;
+      const blocks = pieces(item,tr);
+      return blocks ? !apart && <Fragment key={item.digest}>{blocks}</Fragment> :
+        <p className={c.reading} key={item.digest}>{item.body}<br /><Origin item={item} tr={tr}/></p>;
     })}
     {!!documents.length && <section aria-label={tr ? "Dinleyici görüşleri" : "Listener opinions"}>
       <h3>{tr ? "Dinleyici görüşleri" : "Listener opinions"}</h3>
@@ -80,7 +94,7 @@ const kinds: Record<string, [string, string]> = {
 // How the maker of a video stands to the product, in the words of a reader. An independent review needs no line.
 const ties: Record<string, [string, string]> = {
   sponsored:["Sponsorlu","Sponsored"], affiliate:["Satış ortaklığı var","Affiliate links"],
-  sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["İlişki bilinmiyor","Relationship unknown"]
+  sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["Kanalın üreticiyle ilişkisi bilinmiyor","The channel's ties to the maker are unknown"]
 };
 
 /** Pass `watch` where the page cannot host the player. YouTube needs at least 200 by 200 pixels. */

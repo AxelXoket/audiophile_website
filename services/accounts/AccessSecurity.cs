@@ -14,7 +14,11 @@ namespace Catalog.Accounts;
 
 public sealed record AccessOptions(byte[] Key, string? MailKey = null, string? Sender = null,
     string? SiteKey = null, string? ChallengeKey = null, System.Net.IPNetwork[]? RiskNetworks = null,
-    IPAddress? Edge = null);
+    IPAddress? Edge = null, bool Registration = false)
+{
+    /// <summary>A setting opens something only with the exact word "open". A missing or any other value keeps it closed.</summary>
+    public static bool Open(string? setting) => setting == "open";
+}
 
 public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource database, TimeProvider clock,
     IDataProtectionProvider protection, IHttpClientFactory clients, Uri origin)
@@ -32,8 +36,10 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
     internal readonly ITimeLimitedDataProtector Setup =
         protection.CreateProtector("accounts.enrollment.v1").ToTimeLimitedDataProtector();
     internal static string RandomToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-    internal byte[] Index(string purpose, string text) =>
-        HMACSHA256.HashData(options.Key, Encoding.UTF8.GetBytes(purpose + "\n" + text));
+    internal byte[] Index(string purpose, string text) => Index(options.Key, purpose, text);
+    internal static byte[] Index(byte[] key, string purpose, string text) =>
+        HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(purpose + "\n" + text));
+    internal static string Hash(string password) => Passwords.HashPassword(new object(), password);
     internal byte[] Protect(byte[] secret) => factors.Protect(secret);
     internal long? Verify(byte[] encrypted, string? code) =>
         Authenticator.Match(factors.Unprotect(encrypted), code, clock.GetUtcNow());
@@ -43,7 +49,7 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         if (!await Hashing.WaitAsync(0, ct)) return null;
         try
         {
-            if (create) return Passwords.HashPassword(this, password);
+            if (create) return Hash(password);
             var checkedPassword = Passwords.VerifyHashedPassword(this, stored ?? dummy, password);
             return checkedPassword == PasswordVerificationResult.Failed || stored == null ? "" : stored;
         }

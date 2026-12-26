@@ -1950,11 +1950,13 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     });
     await returnHome(page);
     const pair=await preview.evaluateHandle(el=>{
+      // The preview is the last part of the page. A button after it shows that the keyboard passes the panel in both directions.
+      const end=document.body.appendChild(document.createElement("button"));
       const items=[...document.querySelectorAll("a[href],button,input,select,textarea,[tabindex]")].filter(node=>
         node.tabIndex>=0 && !node.matches(":disabled") && !node.closest("[inert],[hidden]") && node.checkVisibility());
       const from=items.findLast(node=>node.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
       const to=items.find(node=>node.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_PRECEDING);
-      return {from,to};
+      return {from,to,end};
     });
     try {
       await step("Tab",async()=>{
@@ -1967,6 +1969,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
         assert.ok(await pair.evaluate(({from})=>document.activeElement===from));
       });
     } finally {
+      await pair.evaluate(({end})=>end.remove());
       await pair.dispose();
       await events.evaluate(state=>state.stop());
       await events.dispose();

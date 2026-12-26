@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { actions } from "./actions";
 import { browseUrl, label, money } from "./catalogDesign";
-import { Pending, retryIn } from "./Pending";
+import { Pending, refusals, retryIn } from "./Pending";
 import { AccountError, watchTopics } from "./account";
 
 import { watchDisplay } from "./display";
@@ -10,7 +10,6 @@ import type { Workspace } from "./journey";
 import { LocalTime, ProductLink, Reading } from "./Reading";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
-import m from "./motion.module.css";
 
 function amount(micros: number, tr: boolean) {
   return (micros / 1_000_000).toLocaleString(tr ? "tr-TR" : "en-GB", {
@@ -403,8 +402,10 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       {missing && <button disabled={busy} onClick={() => void run(alerts)}>{
         watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</button>}
       {watch && <>
-      {!ids.length ? <p>{tr ? "Takip için katalogdan bir model seç." : "Choose a model in the catalog to watch it."}{" "}
-        <a className={m.plainLink} href={browseUrl(market,{})}>{tr ? "Kataloğa git" : "Open catalog"}</a></p> : <form onSubmit={event => {
+      {!ids.length ? <><p>{tr ? "Takip için katalogdan bir model seç." : "Choose a model in the catalog to watch it."}</p>
+        <div className={c.links+" "+s.row}><a href={browseUrl(market,{})}>{tr ? "Kataloğa git" : "Open catalog"}</a></div></> : <form {...refusals(tr, (name, why) =>
+          name !== "maximum" || !why.stepMismatch ? undefined : tr ? "Fiyatı en çok iki ondalık haneyle yaz." : "Enter the price with at most two decimals.")}
+        onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const field = (key: string) => String(form.get(key) ?? "").trim();
@@ -432,7 +433,9 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         {/* An alternative needs a second model. This form has only the chosen one. */}
         <label>{tr ? "Takip konusu" : "Watch topic"} <select name="topic" value={topic} onChange={event => setTopic(event.target.value as typeof topic)}>
           {watchTopics.filter(t => t !== "alternative").map(t => <option key={t} value={t}>{topicName(t)}</option>)}</select></label>
-        {topic === "price" && <label>{tr ? "Teslimat dahil en yüksek fiyat" : "Maximum delivered price"}{" · " + market.currency} <input name="maximum" type="number" min="0.0001" max="1000000000" step="0.0001" inputMode="decimal" required /></label>}
+        {/* A price is typed with two decimals. The service takes four, and a watch saved with four keeps them.
+            Zero and a price above the limit are refused before the request, with the words of a refused price. */}
+        {topic === "price" && <label>{tr ? "Teslimat dahil en yüksek fiyat" : "Maximum delivered price"}{" · " + market.currency} <input name="maximum" type="number" min="0" step="0.01" inputMode="decimal" required /></label>}
         <input type="hidden" name="market" value={market.market} />
         <input type="hidden" name="shipTo" value={market.shipTo} />
         <input type="hidden" name="currency" value={market.currency} />
@@ -440,7 +443,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       </form>}
       {watches && !watches.length && <p>{tr ? "Henüz takip yok." : "No watches yet."}</p>}
       {!!watches?.length && <ul>{watches.map(row => <li key={row.id}>
-        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {topicName(row.topic)}{row.maximum != null && <> · {tr ? "Hedef" : "Target"} {money(row.maximum, row.destination.currency, tr)}</>} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency} · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"}</span>
+        <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"} · {topicName(row.topic)}{row.maximum != null && <> · {tr ? "Hedef" : "Target"} {money(row.maximum, row.destination.currency, tr)}</>} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency}</span>
         {/* Saving a paused watch again resumes it, with its own topic, price and destination. */}
         {row.paused && <button disabled={busy} onClick={() => void run(async () => {
           const { id, paused, ...watch } = row;

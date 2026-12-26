@@ -1,0 +1,515 @@
+{
+  "approved": "2026-12-26",
+  "digest": "SHA-256 of the UTF-8 JSON object with sorted keys and no spaces after separators",
+  "records": [
+    {
+      "id": "gtin-04010118474743",
+      "brand": "beyerdynamic",
+      "model": "DT 770 PRO",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-770-pro-80-ohm",
+      "option": "80 ohm",
+      "description": "0d3a25342f034173c2e60a8aaebc32b07898ee81f9e4cb707d505afc1e1c5a58",
+      "opinions": {
+        "https://forum.headphones.com/p/35081 isolation": "1cb3fca934c2844f99186bf3cea8cfe7a5fe2288f71574d35909f75268284099",
+        "https://forum.headphones.com/p/51451 soundstage": "6c66ba95e69a6dd41afbe7a210eb0e27e94899b5e035dc73b516c01f4463bd30",
+        "https://forum.headphones.com/p/208630 bass": "5cbf4f5876f3f1533cdb732c534aa9d41f8120278b86aea0fffac1482394f95b",
+        "https://forum.headphones.com/p/193995 issue": "fed4b05e81a423a48f58d87334fb24a9bccb83583518dd070f54864bec0bdabc",
+        "https://forum.headphones.com/p/215428 durability": "39466e1200c86c21a0c2345ef7c96f12d1e2102c59061e1e627a3607a9854685",
+        "https://www.audiosciencereview.com/forum/index.php?posts/340550/ issue": "de9d88e404c297e9a4a8fb1605fb9acf46515562c5b1eb2f557c4a2a44c914a2"
+      },
+      "videos": {
+        "liOR3Ngzdvs": "7fe4cff692333de25a76d5ad795154379fb505229d51cf594d91d8852133ce94",
+        "lAv6fcfslCY": "74ca30711c2cbea384c52a7fa8ab001238742156c6b8098eb90eb81a52c67c42"
+      }
+    },
+    {
+      "id": "gtin-04260752330374",
+      "brand": "Sennheiser",
+      "model": "HD 660S2",
+      "form": "over-ear",
+      "page": "https://global.sennheiser-hearing.com/products/hd-660s2",
+      "option": "300 ohm",
+      "description": "f16522604cf000057a7bc4250567885375041a1e68ec986962f51f09edbd252b",
+      "opinions": {
+        "https://forum.headphones.com/p/182672 bass": "36b10f22d499ce1cc674484f10eb4a42cba27ddd63741a1193166e69a932b448",
+        "https://forum.headphones.com/p/182787 bass": "a26e47697704acbe6e907a3bd32c1f3d43ace32f69a09f86ecd282dc098c93f3",
+        "https://forum.headphones.com/p/191025 bass": "6454442ca35b1080b3c7c0dd89ab4c863b1613aba08dddd90aa946f0a6a36885",
+        "https://forum.headphones.com/p/192601 treble": "01e682111903f4c5de0b33a652fc5af3da104e9157f46ebd5db4b5691c849657",
+        "https://forum.headphones.com/p/192607 comfort": "6db53ce719f90bc174622f7d8b4525e38f01420335ff9a5816263765e6c2a73a",
+        "https://forum.headphones.com/p/218094 bass": "62cb0c633b6048118c41b97d72238d3bb0ab88c69e6e8f5ee14a90dfca8bed76",
+        "https://forum.headphones.com/p/218096 bass": "e5390b9d85dcffcd092830c134dccf804d543989664348b64e9ea23d6853e2f9",
+        "https://forum.headphones.com/p/218108 tone": "fc6232cc8be3e7b833ca61ac600d5e6d87da7f919eed3febc080bd5c6cd473f7"
+      },
+      "videos": {
+        "40lWCbv1xWg": "324c25a2057b4905548331a05c321b978b5b34284c43001dcb9eb30a5f889154"
+      }
+    },
+    {
+      "id": "gtin-04044155209280",
+      "brand": "Sennheiser",
+      "model": "HD 800 S",
+      "form": "over-ear",
+      "page": "https://global.sennheiser-hearing.com/products/hd-800-s",
+      "option": "300 ohm",
+      "description": "547d1c9006e347e16d121317c97b58781130e471954cf273aeca97d5b735ee32",
+      "opinions": {
+        "https://forum.headphones.com/p/150855 soundstage": "729098d637eea8c339c55d56117d138ba9653ebefbb95fb5136c4152b80bbf1a",
+        "https://forum.headphones.com/p/103007 treble": "eafe7cc8f56d838ba2f67e47487757ac11b943de4c939d3a84348f273a050edd",
+        "https://forum.headphones.com/p/94317 treble": "03daed47d14eb96160bbfc47777b81489267a371ceb89a75666ac2e07bdcaeee",
+        "https://www.audiosciencereview.com/forum/index.php?posts/601970/ treble": "a3cc7800cabef298395a138f0675d105862c0d6587a0fdad262c5b946f16d4b2",
+        "https://www.audiosciencereview.com/forum/index.php?posts/601891/ bass": "e9bf83c9c2eb0201a369415ba91c010f7c8c91c2a9396183180203d87f0234d1",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2098212/ bass": "300cfdd406ae8510b289151613cf82a81ed94cf71e10ec533094046639a78a05",
+        "https://forum.headphones.com/p/170804 vocals": "c282e68c63752c7905930090e1cf6bdeebfeab00f60d86b43c36bcf7610d09e1",
+        "https://forum.headphones.com/p/199277 vocals": "7593e980221d29977a99af6e7c92b4078ac0b4c211dc90d4356d73d99a36581c",
+        "https://www.audiosciencereview.com/forum/index.php?posts/796563/ comfort": "614566b1f5b1cae761e1ee6d8331298a1c0ec4eb5ada682a0803656817b38d23",
+        "https://forum.headphones.com/p/98870 issue": "1d2fcd2dd31d5ab71006bb1888ceda5d709d2e8086a09624294eb229dd1ba673",
+        "https://forum.headphones.com/p/17609 durability": "5f17adcabf97c20d2a74f98b15edf1a732493cfd8157500855ecefaf9f0b0e33"
+      },
+      "videos": {
+        "UxReqim3KpY": "86f98d9d31fa706f26612634ee75abba12dd46a4a5e01d25550a3dd06822f2ea"
+      }
+    },
+    {
+      "id": "gtin-04961310153212",
+      "brand": "Audio-Technica",
+      "model": "ATH-AWKT",
+      "form": "over-ear",
+      "page": "https://www.audio-technica.co.jp/product/ATH-AWKT",
+      "option": "standard",
+      "description": "0dba9c5ef948d03c4eee01ebbc8713913dea959d61d49ec73d2d06d9ef751882",
+      "opinions": {
+        "https://forum.mp3store.pl/topic/116407-fanklub-audio-technica/?do=findComment&comment=1722620 isolation": "a82a64263526fb82ef204c01f849b7740ff59b5557451e45663f104910537d9d",
+        "https://forum.mp3store.pl/topic/116407-fanklub-audio-technica/?do=findComment&comment=1832159 comfort": "bd2d56445920ffdcbbf7201045dfc0f2b8d0074c741670defec93382b07a41e5",
+        "https://forum.mp3store.pl/topic/116407-fanklub-audio-technica/?do=findComment&comment=1932036 soundstage": "bba63929c58cc6ea38be113f9c3ebda9d69969517389791ba6f3798cece56f47",
+        "https://forum.headphones.com/p/215488 bass": "a3faca295ab89856d923fc782a6b7f88371180e69ec50ff410902ec29bf1abd3",
+        "https://forum.headphones.com/p/216799 issue": "f3a7fd7150ecce085b956e30f0cea98af77db2b8ebbd24776e4d19a057dc5d32"
+      },
+      "videos": {
+        "jI6j6SGEaOs": "2a2de695d175cde1b75bf3f00f336ad6df8517484e710cd05d2a03fafa3f190f"
+      }
+    },
+    {
+      "id": "gtin-03544058727160",
+      "brand": "Focal",
+      "model": "Azurys",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/azurys",
+      "option": "standard",
+      "description": "a13cb07ce45e661f9468d3cb136e3e6dbba9caca522d5bdda1d60feb29b344c6",
+      "opinions": {
+        "https://forum.headphones.com/p/198479 comfort": "423e61de60fbd1bcf574ae03656461ed4d53a5da9b610bdce63a54feb99ffdef",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2274493/ comfort": "e79700abef467288892384c111bb5373635fa76e069f86f91a106c7d8e615a6a",
+        "https://forum.headphones.com/p/209518 comfort": "d0d79e441d2b039e888b9d3fbfe184d418bd88ad5c58a6296344f060c946f4d0",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2274484/ treble": "35639c50076d5cd8745a41f813ab09b68cd943a9c86249d33f82900d31ad7dbf",
+        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2"
+      },
+      "videos": {
+        "o9v5rpEMs8E": "ef91aabc258ecf94da0b366cc2bcabc62f13e1ad9c0a3bfa0aaff366ae5443b5"
+      }
+    },
+    {
+      "id": "focal-bathys",
+      "brand": "Focal",
+      "model": "Bathys",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/bathys",
+      "option": "standard",
+      "description": "026b59d6e921d4b3e74b416acd344e8b240e34c25a241cb301c24f168d607e53",
+      "opinions": {
+        "https://forum.headphones.com/p/175594 isolation": "3351635af3c55a73b5b651004812e4be30376a5c802ff1f6cb594727b5f80538",
+        "https://forum.headphones.com/p/175594 comfort": "9b9fc1a38bc8c958b1b195cf64d29a591bca0e45c2a22698959f2555142591ee",
+        "https://forum.headphones.com/p/176442 fit": "9a4bd101196271652f08df1c05a6b40cf069f4e8381fa4e98cc9c32fbc023412",
+        "https://forum.headphones.com/p/176442 bass": "3361dc9ce572e82120f1f98a086515b394272194e23cdca052c84044079b7d18",
+        "https://forum.headphones.com/p/194988 bass": "210006e9814e726c50d95bb2e4ce900ba7cae4aab0aa8b5078f45cf9224c78ac",
+        "https://forum.headphones.com/p/177292 soundstage": "4c2a55cab8b2f744c352c0e0d2eaead14b4101c946108efeca5920d7c856ad6c",
+        "https://forum.headphones.com/p/186878 isolation": "ffd90de8cbd3d186d255d05fc364b4beb24a18c96500fbb30391b9980373e786",
+        "https://forum.headphones.com/p/189819 comfort": "76fc26c86b143e548c61439c93cad9f0c328160237d2481fdf61c0aac3f2cc04",
+        "https://forum.headphones.com/p/193149 firmware": "ba8fa71528973c7421aaebf99e0cb07cf6c78ec4e97063a7223f33cc026f66f9",
+        "https://forum.headphones.com/p/205681 treble": "b11847499ef61fab075448e6661be4e8c875be8e4cf8c7d101374790a0bc5ef2"
+      },
+      "videos": {
+        "7yJF8VND8vg": "99c83512ba8c046059c8ac2cd163a282d119537d1849d4ef36692103ba9b33cd"
+      }
+    },
+    {
+      "id": "gtin-03544054727164",
+      "brand": "Focal",
+      "model": "Celestee",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/celestee",
+      "option": "standard",
+      "description": "9c097a274ffd6354966b46bef2a18c9526e9602f796612973196ff0505b91103",
+      "opinions": {
+        "https://forum.headphones.com/p/143381 comfort": "00a5bc347c720198607d0b681d1f3cf64cda873cb3c0a9ed4df6eab02c26fd51",
+        "https://forum.headphones.com/p/143381 bass": "fb2663a121ccbef6f0a1f4133951c6666b28153594e1cb8a2ebb5a16d7590011",
+        "https://forum.headphones.com/p/106887 soundstage": "80499265cfc0bce9f84056c08c8c77e83d9951dc81af1c8f538560a407aca0f7",
+        "https://forum.headphones.com/p/182456 durability": "49083328eafa0e6f2f3b9b62c0648ed5e7f4e390193cd2d116cbc4189a819ccd"
+      },
+      "videos": {
+        "17bnNQJv0Zo": "45841c35504d5be894f47b87a148c6ec9e3e7365ef8efba7660fef15e16148be"
+      }
+    },
+    {
+      "id": "gtin-04548736142411",
+      "brand": "Sony",
+      "model": "WH-CH720N",
+      "form": "over-ear",
+      "page": "https://www.sony.jp/headphone/products/WH-CH720N/",
+      "option": "standard",
+      "description": "561eb590fc123f77d9a28af153c60bf7dbcc55468b90e0e44fef4fae8c617137",
+      "opinions": {
+        "https://www.computerbase.de/forum/posts/30021028/ issue": "22a640636ca17dffa6e5d89ea9a597295ab4a7376edcf9a1f45c244a5cbfcefc",
+        "https://www.computerbase.de/forum/posts/29813538/ comfort": "74e28b04ff3d0a89b21dcabcd33b51e98c2a8f5a28e6223b263b3bacbd44026a",
+        "https://www.computerbase.de/forum/posts/31298210/ issue": "29b8d1b78cf49650f59c6050a7eb6163a92f0034ee46686407ac1d087c1638a5"
+      },
+      "videos": {
+        "PTRF-Y1zC4Q": "45b40077946fe7b3d12ad4842fcca5a55f57d5c2b553a748827effb3aaa92e92"
+      }
+    },
+    {
+      "id": "gtin-00698596028876",
+      "brand": "Meze Audio",
+      "model": "99 CLASSICS 2ND GEN",
+      "form": "over-ear",
+      "page": "https://mezeaudio.com/pages/99-classics-v2",
+      "option": "standard",
+      "description": "c5ddc07f67f111615c28179bd950604931f2622bbb646ae0aa10342975cb2103",
+      "opinions": {
+        "https://forum.headphones.com/p/213316 treble": "8bd6e7a7dadefda14115ab0b38cdb51e8402718cd6fce33458d3d574f6811207",
+        "https://forum.headphones.com/p/214406 durability": "6adb4ec8fc3344b47576e5e0da2e015e06b60152a678ac0bef8f8f1a262b1cfc"
+      },
+      "videos": {
+        "kUu8u0aomF8": "b4a7a66f3c1594b4c209f36f7b3767adf51db2b89ef9aa7cf3bc910f620a2ee7"
+      }
+    },
+    {
+      "id": "gtin-00698596028814",
+      "brand": "Meze Audio",
+      "model": "Elite",
+      "form": "over-ear",
+      "page": "https://mezeaudio.com/pages/elite",
+      "option": "Tungsten",
+      "description": "6e5e7f317fe205bd1be6cc9354da2e44e1e3476ab638d92e448de92f6b61eba1",
+      "opinions": {
+        "https://forum.headphones.com/p/143912 treble": "74cb8ade3949c1edf9080f434e8e0bf050be6ac035fdbd65c4004f928ee0f2d0",
+        "https://forum.headphones.com/p/189383 bass": "0b8c82600ab0a5dce62b3c9ad770856217ee14838086de41d7771c8e4d7f74d1",
+        "https://forum.headphones.com/p/141859 bass": "3943a57d1ff00348cff59a9d2412a0183b72dcafac67dd470f8412f11c061691",
+        "https://forum.headphones.com/p/152727 soundstage": "569c5360e6aedee8662139c6424db8cb6ea85df3e11fc6ce5bf6f847b26c270a"
+      },
+      "videos": {
+        "bst3lH6MNsE": "19eba0de8fc248e28476b9b0b4672654b6a7ac61ce2fff80f7b9fe5670e82054"
+      }
+    },
+    {
+      "id": "fiio-fa7",
+      "brand": "FiiO",
+      "model": "FA7",
+      "form": "in-ear",
+      "page": "https://www.fiio.com/fa7",
+      "option": "standard",
+      "description": "c1a8c331f1bd2f158901c2c44b7091cc1f738d01dc44e5357296ea1e672e3268",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/2287443/ issue": "d73abebca885a8efc8d6906a4b9f3012041610148e2935cbd22547ec1d14b7b3"
+      },
+      "videos": {
+        "Ttjkpo_Nht0": "34b74e33a40a0af4e61a2d28997e1c1fe041eedde489c787380d79395669dbd4"
+      }
+    },
+    {
+      "id": "fiio-ft13",
+      "brand": "FiiO",
+      "model": "FT13",
+      "form": "over-ear",
+      "page": "https://www.fiio.com/ft13",
+      "option": "standard",
+      "description": "3c0bb6495034e5d87bc5e39711b8507e797c189ac238df608e8cdd072f2f081d",
+      "opinions": {
+        "https://forum.headphones.com/p/216527 issue": "317c61be60bec2aa889e80dfec62029cad77403e39cbbb699e68478445a9b7dc"
+      },
+      "videos": {
+        "WcZoozDFYwE": "6c7d1b56866a413226612a7a75dacbd8171f7be79151e6fd41a1cfd0ee662717"
+      }
+    },
+    {
+      "id": "gtin-04044155207576",
+      "brand": "Sennheiser",
+      "model": "HD 599",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-599",
+      "option": "standard",
+      "description": "c36dac84b9b91d0f37836e0ba132992f1888796726cb55e8fde84f39e5be16ef",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/959994/ comfort": "3a8265bbb7979848f7024738775dc808f5190552653164073acc63a73f0f8e7a",
+        "https://forum.headphones.com/p/181046 bass": "581eb5958db4810ec71a1960c647d3105ec2b29c0ba9c4e4e18ab3fb3e45c6e3",
+        "https://forum.headphones.com/p/96891 treble": "606021a34757baf524ee41b29e447ff294aa70298f4671497f6c683fa64ffa44"
+      },
+      "videos": {
+        "nsyHmvRUK1k": "7506a0d22a4b84ba309d78ba6dea2e4c5b2882e574334da65534ab65c9e6b8e5"
+      }
+    },
+    {
+      "id": "gtin-04044155223194",
+      "brand": "Sennheiser",
+      "model": "HD 820",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-820",
+      "option": "standard",
+      "description": "c2e9171856d2040b664015b7bc29b3e4a68b577d1508bc2d05fc7c02ef9d4531",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/1713135/ comfort": "e11f26e05b8cb69099dc98c12f743f18b1853bfee43b92bdf33431ba8cd104f4",
+        "https://www.audiosciencereview.com/forum/index.php?posts/756629/ bass": "027eff3cf66593ee32ff7c42087128385820309ca78f3729ab983e76b7822461",
+        "https://forum.headphones.com/p/208053 soundstage": "5a62f15765aeeb86ed8d9a664a6984a53091a293a9aae89f3a236ecfb48739e3",
+        "https://forum.headphones.com/p/15389 fit": "2ab20ddd7b0cff0c2a818ec8432c8503722a0612c36adc2a72c6d71e623918c0",
+        "https://forum.headphones.com/p/15389 vocals": "80893f406a7c19b94427f829ca2ff4e54f75ab52fece28bcd0c538dc726043db",
+        "https://forum.headphones.com/p/15389 bass": "cf32bdecdb35e23f89ccfee2ce6354f9adafda8ecd09207874d0578ce8e6df5c"
+      },
+      "videos": {
+        "cJrdtbIZjss": "8502f667f4a24fff00cff07f03f458f9bdf32a25fa9580b0e4cac5a3764735cb"
+      }
+    },
+    {
+      "id": "hifiman-he-r9",
+      "brand": "HIFIMAN",
+      "model": "HE-R9",
+      "form": "over-ear",
+      "page": "https://hifiman.com/products/he-r9",
+      "option": "standard",
+      "description": "139db437d8153addf03d6773524a00f54ff1e6eaf7918bde6d160246ec8ffcc5",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/1133248/ issue": "a37399f992408becb2d9a2539bc8b9e3f81e521ba4a3c354978c959fb5564a98",
+        "https://forum.mp3store.pl/topic/221195-mod-hifiman-he-r9/?do=findComment&comment=2020641 vocals": "ce510ec506b8c5dc3e10df5ee27335126882d69fff4222cefd7a0ba4cf9df8a7",
+        "https://forum.mp3store.pl/topic/221195-mod-hifiman-he-r9/?do=findComment&comment=2027532 isolation": "adb6df45016e44673e004d7c4d1d624dd94aeaa4b6f737ffb2f8a44b0715d4b6",
+        "https://forum.mp3store.pl/topic/227478-hifiman-he-r9/?do=findComment&comment=2075438 issue": "60df32ab415d5cc737e5e6477fa7950fc0c89d97a2e58b37c5d4bc7a06df6b3f",
+        "https://forum.mp3store.pl/topic/227944-hifiman-he-r9/?do=findComment&comment=2078574 comfort": "d0fb968f05a66dc710fabb37350010cc5f7110eb6306e0057f127ecb296aed73"
+      },
+      "videos": {
+        "iTd53OnFhE4": "51ca3232125c76a391939073efb9b9f5a46a5cffc8ece0642dafe274fc00a65d"
+      }
+    },
+    {
+      "id": "gtin-04044155253405",
+      "brand": "Sennheiser",
+      "model": "IE 900",
+      "form": "in-ear",
+      "page": "https://eu.sennheiser-hearing.com/en-de/products/ie-900",
+      "option": "standard",
+      "description": "ee521c081c4f1c6e0808182418d635985e9cde73862e5a26bb02261daae6a04c",
+      "opinions": {
+        "https://forum.headphones.com/p/199662 bass": "e8a0c098d3dc5e0549aa63c63c9898d2e23b896f769fc283d100ad924fe2a9a1",
+        "https://forum.headphones.com/p/143447 issue": "f0023f527c601e5c87cbf9602d20876ec8c9b2c88be4c72fc7c09c7bebe5f422"
+      },
+      "videos": {
+        "HpSrOxLqz9g": "b843be064b611dbc790e983e35f83bd4af903961089088df378425ff91f1e96d"
+      }
+    },
+    {
+      "id": "gtin-00819343015028",
+      "brand": "Audeze",
+      "model": "LCD-3",
+      "form": "over-ear",
+      "page": "https://www.audeze.com/products/lcd-3",
+      "option": "standard",
+      "description": "69865a6db3182494a360ada4c24fee210e265b26af452c533741fa408badca09",
+      "opinions": {
+        "https://forum.headphones.com/p/192216 bass": "c0471dc9b1492acdccf00bc5ac4e7200bc69c77c6d6dd0bca72dcf3980550d5e",
+        "https://www.audiosciencereview.com/forum/index.php?posts/600651/ durability": "15185b0e03eaac1f80245a4e4cbd93865236ae97578a885936f64887199394d0"
+      },
+      "videos": {
+        "FNNJtSjAGhA": "554a9200b2673ad2355b3e36421573e70ac9e19c3b12b5787de96d965777cc5e"
+      }
+    },
+    {
+      "id": "gtin-00698596028593",
+      "brand": "Meze Audio",
+      "model": "Poet",
+      "form": "over-ear",
+      "page": "https://mezeaudio.com/pages/poet",
+      "option": "standard",
+      "description": "1e42ed74100c6e3c8f3cf2f2f0eb3176953355f488b37195d177ad25b710c290",
+      "opinions": {
+        "https://forum.headphones.com/p/214718 bass": "11c40713c8dfea92f7791aeb5f8cc04e64caa7b28fb87d843ebd13b91f7ab21a"
+      },
+      "videos": {
+        "iyZf0n7VWb4": "9e519b12f5a043a4d451e08f011f83e298bf7cfe21df74fcfa833d106591bec3"
+      }
+    },
+    {
+      "id": "gtin-00698596028715",
+      "brand": "Meze Audio",
+      "model": "105 Silva",
+      "form": "over-ear",
+      "page": "https://mezeaudio.com/pages/105-silva",
+      "option": "standard",
+      "description": "da5c2de1439fd3917797fcafa5e7fd6235c4bc0bf5ed8ea6e3c1738db037d574",
+      "opinions": {
+        "https://forum.headphones.com/p/209902 tone": "60f870f40bbc8c817af3b6797039fd3ab6cf3d29f1ea42cd114d7eec08f833e3"
+      },
+      "videos": {
+        "YEptQSHJyj0": "239499c8690f64e501a2d3e498191f06effee94cf40b07c2cfe7d7855cacda1f"
+      }
+    },
+    {
+      "id": "gtin-04548736176843",
+      "brand": "Sony",
+      "model": "WH-1000XM6",
+      "form": "over-ear",
+      "page": "https://www.sony.jp/headphone/products/WH-1000XM6/",
+      "option": "standard",
+      "description": "33a8f903f066968945b547d4abf66c163727f79c605cb4c75adda89b848ccc54",
+      "opinions": {
+        "https://www.computerbase.de/forum/posts/30600588/ comfort": "d67d5714dc59c09712f911d6785bc8f12b308d06b21b4fdc6ce1a8e07ffc078a",
+        "https://www.computerbase.de/forum/posts/30587237/ bass": "272b1688de28617902a79905ca705642c78810c1ea1d01c9dae53db038138e79"
+      },
+      "videos": {
+        "c7w9hkJTKR8": "07608449eadb7a905b542b2f32b700d92210c257d10e895872299694b7c2d7a3"
+      }
+    },
+    {
+      "id": "gtin-03544053725062",
+      "brand": "Focal",
+      "model": "Stellia",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/stellia",
+      "option": "standard",
+      "description": "4f878e100791915303d72ffdbbc8fcbfa220f79a82aaf9817c08dfb0abf4b65f",
+      "opinions": {
+        "https://forum.headphones.com/p/68487 treble": "b28eb85eaa55bf864b07c19e78188e3398d22f9b350fbca97eccf062975193c3",
+        "https://forum.headphones.com/p/97862 treble": "865b159e4483fabd81d4ab1bfa91bbe0d464ce612830d51a1adfd428213c8c5c",
+        "https://forum.headphones.com/p/63943 comfort": "1d8966f627c7f0f07e7e0e00d696802935075f96a85fbc10f40fe9782269356f",
+        "https://forum.headphones.com/p/21137 leakage": "84f003ed08707960bdb5ca69f8906dec4fb726d2366726f935d4ebe90b855547",
+        "https://www.audiosciencereview.com/forum/index.php?posts/975966/ bass": "889854b0ecef84a62f774d646e78e2f2dab2928097171e21ff471914f1e6af38",
+        "https://forum.headphones.com/p/177394 comfort": "bba8ef5352e06ecc4f4b3c5340141c9fe30dcd9e7323ca57628b90b10913cc4f"
+      },
+      "videos": {
+        "xxpo_eW9oco": "41620b1485db7594c6d812e74c7a3bc698be27f851b8ccdc305af7e0fea66bb0"
+      }
+    },
+    {
+      "id": "focal-utopia-2022",
+      "brand": "Focal",
+      "model": "Utopia",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/utopia",
+      "option": "2022",
+      "description": "831e7962c489160073005e39b86188f555c4b032c969a8dbed9841dc00612530",
+      "opinions": {
+        "https://forum.headphones.com/p/175901 comfort": "9a69c17ceb40a476bb6eeda702ba4c2bfb4513269df69b4284e587033fbea3c6",
+        "https://forum.headphones.com/p/177642 treble": "c92f7731556db2559e0244dcc90f748ee2ec37b3a759a09406380c6f744200e0",
+        "https://forum.headphones.com/p/177782 soundstage": "c87aff64a3752837d6e395ce98cd4e6e7eee5b882f3f9a0b339e3adf610c48b3"
+      },
+      "videos": {
+        "ZjFg5U86mrI": "1121d4f2cb5c6bb200a0aa9d209d8f9aa6d2d425fd5a55a1fe7defc04d8568e6"
+      }
+    },
+    {
+      "id": "gtin-04548736164260",
+      "brand": "Sony",
+      "model": "WF-C710N",
+      "form": "wireless-in-ear",
+      "page": "https://www.sony.jp/headphone/products/WF-C710N/",
+      "option": "standard",
+      "description": "28d801da2aef345bc4d496493e770b00a62eb72f9792ef841b29e49140404524",
+      "opinions": {
+        "https://www.ozbargain.com.au/node/937505#comment-17148166 issue": "ff9db9fafb7b97cd2c9caac54fe5a0429db9192bc057274c884f5d355a47649c",
+        "https://www.ozbargain.com.au/node/939075#comment-17185033 issue": "95e939840fe7670efba2aecf390dbece14b51a0c077ab074090de522984e3479",
+        "https://www.ozbargain.com.au/node/957227#comment-17537190 isolation": "db1e10de1d6ef02277257186e0609c5360e717471bb6053a1613b437871fb269"
+      },
+      "videos": {
+        "vCwsSM6iY1s": "5125dc6e1b0b0a311127078d219738ae72eaaad4d894b2ae98a07332359186ff"
+      }
+    },
+    {
+      "id": "gtin-04961310152406",
+      "brand": "Audio-Technica",
+      "model": "ATH-WP900",
+      "form": "over-ear",
+      "page": "https://www.audio-technica.co.jp/product/ATH-WP900",
+      "option": "standard",
+      "description": "41befcc1b30a11dfb44a41ae5c646ae89afa61ead117055115b3101b183f8ba3",
+      "opinions": {
+        "https://forum.headphones.com/p/116705 leakage": "d60e24d97ee5a47fb1d6a07974a7f09d3b140f37fc679790f915437b42818977",
+        "https://forum.headphones.com/p/116705 bass": "ee34588425b49a96197890c689c2795eb9ccfdcb3dd814720ba129714769cc55",
+        "https://forum.headphones.com/p/116705 vocals": "56264593eac6a0e2734b3be4a6451d53224c50317f1f3c501adb8da30045318d",
+        "https://forum.headphones.com/p/116705 issue": "44472f308087552676b4977ac7a44a17869c9655ff644283bd49d2265508ec06"
+      },
+      "videos": {
+        "s2zZsrh8X1g": "c7d9abb658f78fb91da8a4418924fb7b8e1d3105663bae48ee9c3ca9893fa5bb"
+      }
+    },
+    {
+      "id": "gtin-03544052726152",
+      "brand": "Focal",
+      "model": "Clear MG",
+      "form": "over-ear",
+      "page": "https://www.focal.com/products/clear-mg",
+      "option": "standard",
+      "description": "8dcbd27c8ba9bd07b36c1a216818c1c0335d546fb9be7d3564ef534acd7d938e",
+      "opinions": {
+        "https://forum.headphones.com/p/112185 vocals": "599e20d34eb1e05af532ecc156c45c38d3bf3c0556d5a57e00e16ada4d9ca0f7",
+        "https://forum.headphones.com/p/115615 soundstage": "01f9c4caa2476fd17001c6d1fbfe65266d307f75fbf38b498719968985c93326",
+        "https://forum.headphones.com/p/117545 issue": "6915d166ccbaff277a40282f84fe0aacb33dc7ea3eceed666150127fe0b17d50",
+        "https://forum.headphones.com/p/118562 bass": "ff610d289a130594cc90707f127e12b1d4a3f856e212da9755e8b1ceadce6093",
+        "https://forum.headphones.com/p/129308 treble": "c4a8dfffac52a8e4fe8ae3efc3dc749c8a9a31c1ed48716bc1210039b1ba3074",
+        "https://forum.headphones.com/p/141127 comfort": "9407de88f96d8420dacd889529a3e60e1ec4dadfbd97f242dd463d0241766439",
+        "https://www.audiosciencereview.com/forum/index.php?posts/941812/ issue": "6551518d949f64e826e4e0cf0e3e6b00e4fbc8db2d9be655d3506967af790249",
+        "https://forum.headphones.com/p/149678 vocals": "3838dd3657a9e7ecc0dbf7a015920117692e6fa2617a38bb490e5eda8cbc3378"
+      },
+      "videos": {
+        "QXl3FXhgBoQ": "5a24db3b3a2743bbd9e305f3566ea1e813ad2c08c51945119c4ccc7330ae583a"
+      }
+    },
+    {
+      "id": "gtin-00615517935624",
+      "brand": "Meze Audio",
+      "model": "109 PRO",
+      "form": "over-ear",
+      "page": "https://mezeaudio.com/pages/109-pro",
+      "option": "standard",
+      "description": "b5de40ca68bc5953839a82795cf2b2b8a52d8126c27c4a14e7f8c0bce7e773ea",
+      "opinions": {
+        "https://forum.headphones.com/p/174958 comfort": "16af1f7fe15cddcf8cefbb9eefd7ce8bed4632b8b78658d724870fdb53e5af93",
+        "https://forum.headphones.com/p/178980 treble": "409a5e43685ad11806e92efe8c1c8e8572a83a24f445031649e624f0af3f155a",
+        "https://forum.headphones.com/p/190914 treble": "69dd30ba5765735781b01b00ba45bf4e996d6444913ef3f791426a74bf6ca0de",
+        "https://forum.headphones.com/p/191108 bass": "77c9de426c2d772816087fd7bd24ede183a7ba3f598d3781c828eb22889f2e63",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1384112/ durability": "442c5e27ed4e63e696f0fcf77005b065cb045ced3886e1766948742b29cfcbd3",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1405574/ durability": "1b893d80eeb6c8fd7f8f3c8ddd9698677e20956d78b9dc0d36593f3f0ceb964f",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1466303/ treble": "fccc9e0eb8ce468d7d5c19f6cbc813b38de6fd8842b2dc1a1eef90c1660295a4",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1476171/ vocals": "56bf19b7bbfa6f424985f80aaf01534bde33351ab705eb6d3492f9ead5703f24"
+      },
+      "videos": {
+        "3Esn80-1L4g": "bd02fbc5197074eed3a6ee9090e59bbf76ab5d0ff22a7565c6c1d33dacacb715"
+      }
+    },
+    {
+      "id": "gtin-06925624202972",
+      "brand": "HIFIMAN",
+      "model": "SUSVARA UNVEILED",
+      "form": "over-ear",
+      "page": "https://hifiman.com/products/susvara-unveiled",
+      "option": "standard",
+      "description": "215456191b36d27daa992f43a534a9453c8ef55bb510f99ca972bdf8f4161a83",
+      "opinions": {
+        "https://forum.headphones.com/p/200382 treble": "656d4469be308bae3456a27ada77df51ab0f68b04b53518a704828af2a511fe2",
+        "https://forum.headphones.com/p/206810 tone": "8b2ea11edb12e882b96eb80a88984deeb9e3c0bb46150fac37beba59888f5eaa",
+        "https://forum.headphones.com/p/210137 treble": "f0468740557f27a3c8b293d21e47acd11d341798bbcb4b7c7b5dd04199edeb2a"
+      },
+      "videos": {
+        "zMM09UE-_T4": "ee7b40413af4e5c965a42821ef70e3d3b1944b082695b1031e11fba0100d5639"
+      }
+    },
+    {
+      "id": "gtin-04548736100916",
+      "brand": "Sony",
+      "model": "WH-H810",
+      "form": "on-ear",
+      "page": "https://www.sony.jp/headphone/products/WH-H810/",
+      "option": "standard",
+      "description": "adfb3af234db0c01207876a4f171dadd801a1e4f1f457029988aa5314e714339",
+      "opinions": {},
+      "videos": {
+        "sMcD5tlDOAU": "b35724592afa10e8f25c8e76e7fff6ab08aaaa6bd7f067bc2f47a853de591b5a"
+      }
+    }
+  ]
+}

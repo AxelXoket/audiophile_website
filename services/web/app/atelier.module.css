@@ -129,7 +129,9 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 ::view-transition-old(root){animation:none}
 ::view-transition-new(root){animation:dawn .36s cubic-bezier(.22,.65,.32,1);mix-blend-mode:normal}
 ::view-transition-group(nav-mark){animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.65,.32,1)}
-html:has(.site){scrollbar-gutter:stable;scroll-padding-block:8px}
+/* `--tray` is the space that the selection tray may cover at the end of a page and under the keyboard. */
+html:has(.site){scrollbar-gutter:stable;scroll-padding-block:8px;--tray:140px}
+html:has(.dock){scroll-padding-bottom:var(--tray)}
 html:has(.site dialog[open]){overflow:hidden}
 body:has(.site){margin:0;background:#fbfbfa}
 html[data-theme=dark] body:has(.site){background:#0e0e10}
@@ -141,7 +143,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .site :where(button,select){cursor:pointer}
 .site :where(button,.primary,.logo,.head a,.group a,.group span,.chips a,.empty a,.next){display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:8px;line-height:1.28;text-decoration:none;font-weight:500;transition:transform .22s var(--motion)}
 .site :where(button,a):active{transform:translateY(1px) scale(.978)}
-.site button:disabled{opacity:.55;cursor:default}
+.site button:disabled{opacity:.7;cursor:default}
 .site :where(a){color:inherit;text-underline-offset:3px}
 .site :where(svg){display:block;flex-shrink:0}
 /* A ring never changes the shape of a button. Words without a shape get a soft corner. */
@@ -158,6 +160,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   /* The light that runs around a card. */
   --tide:transparent 0deg 260deg,#9cc6d566 286deg,#8dbccd 315deg,#c4e0ea 336deg,#d8c7a0 352deg,transparent 360deg
 }
+/* On a dark ground a dark drawing keeps its edge by a faint light around it. Every picture of a model takes this one value. */
+:global(html[data-theme=dark]){--lit:drop-shadow(0 10px 9px #0005) drop-shadow(0 0 1px #fffbda35)}
 :global(html[data-theme=dark]) .site{
   --film:radial-gradient(90% 130% at 50% 125%,#3f5b66,#375059 55%,#2f464f) padding-box;
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
@@ -310,7 +314,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .site:not(:has(dialog[open])) .grid li:hover::before,
   .site:not(:has(dialog[open])) .grid li:hover::after {
     content:"";position:absolute;pointer-events:none;border-radius:inherit;
-    inset:-1px;transform:translateY(-3px);background:var(--sweep);
+    inset-block:-1px;inset-inline:var(--around,-1px);transform:translateY(-3px);background:var(--sweep);
   }
   .site:not(:has(dialog[open])) .grid li:hover::before{filter:blur(10px);z-index:-1;opacity:.72}
   .site:not(:has(dialog[open])) .grid li:hover::after{opacity:1}
@@ -360,17 +364,27 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .head+.empty{border-top:0}
 /* The ways out of a missing or failed page stand side by side, the first one filled. */
 .ways{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px}
+.site p[role=alert]:has(>button){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .primary{padding:0 20px}.panel .primary{min-height:var(--field)}
-.footer{margin-top:42px;padding:20px 0 140px;gap:20px;border-top:1px solid var(--line);font-size:13px}
+.footer{margin-top:42px;padding:20px 0 var(--tray);gap:20px;border-top:1px solid var(--line);font-size:13px}
 .footer a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .footer button{margin-left:auto}
 .dock{position:fixed;inset:auto auto 18px 50%;translate:-50% 0;z-index:4;box-shadow:0 8px 34px #18161320;border:1px solid var(--line);border-radius:8px;background:var(--ground);gap:10px;padding:8px 12px;width:max-content;max-width:94vw;flex-wrap:wrap;justify-content:center;max-height:36dvh;overflow:auto}
-/* Above a phone the chosen models share the rows of the tray, so nothing has to open them. */
+/* Above 1180 px the chosen models share the rows of the tray, so nothing has to open them. */
 .picks{display:contents}.dock .count{display:none}
 .picks>div{gap:0;font-size:12px;max-width:100%}
 /* Both controls of a chosen model are 44 px wide targets. */
 .picks>div button{min-width:44px}
 .picks button:has(+button){--corner:8px 0 0 8px}.picks button+button{--corner:0 8px 8px 0}
+/* Below that the tray is one row: how many models are chosen and the compare button. The count opens their names above, one to a line. */
+@media(max-width:1180px){
+  .dock{gap:8px;padding:8px;width:min(480px,100% - 32px);max-width:none;max-height:none}
+  .dock .count{display:inline-flex;padding-inline:16px 12px}.count[aria-expanded=true] svg{rotate:180deg}
+  .dock>button:last-child{flex:1}
+  .picks{display:grid;gap:8px;order:-1;flex:0 0 100%;max-height:60dvh;overflow:auto}.picks button:focus-visible{outline-offset:-2px}
+  .count[aria-expanded=false]+.picks{display:none}
+  .picks>div button:last-child{flex:1;text-align:start}.picks>div button>span:not([hidden]){flex:1;overflow-wrap:anywhere}
+}
 .modal{background:var(--ground);color:var(--ink);border:0;border-radius:10px;padding:0;width:min(94vw,960px);max-width:94vw;max-height:94dvh;overflow:auto;box-shadow:0 14px 80px #23150538;animation:enter .2s var(--motion)}
 .modal::backdrop{background:var(--veil);backdrop-filter:blur(4px)}
 .close{position:absolute;top:10px;right:10px;z-index:3;width:44px}
@@ -439,6 +453,13 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .ends{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
 .curve details{max-height:240px;overflow:auto}
 .curve summary{cursor:pointer}
+/* The toolbar takes two rows, so no word of it breaks. */
+@media(max-width:1023px){
+  .bar{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"filters sort view" "group group total";gap:9px 10px;padding-block:19px}
+  .filters{grid-area:filters;justify-self:start;padding:0 10px}.sort{grid-area:sort;justify-self:end;gap:5px;max-width:100%;font-size:13px}
+  .sort span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .group{grid-area:group}.result{grid-area:total;margin-left:auto}
+}
 @media(max-width:1180px){
   .site{--content:92%}.grid{--columns:3}.head{--bar:70px}
   .account>span{display:none}
@@ -453,7 +474,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 }
 @media(max-width:920px){
   .grid{--columns:2}
-  .bar,.group{gap:18px}.banner::before{width:119%;background-position:left center}.banner .search{width:305px}
+  .group{gap:18px}.banner::before{width:119%;background-position:left center}.banner .search{width:305px}
   .grid[data-list=true] .tile{min-block-size:11lh;grid-template-columns:150px 1fr 1fr 60px}
   .grid[data-list=true] .meta{grid-column:2/4;grid-row:2}
   .grid[data-list=true] .photo{grid-row:1/3}
@@ -474,10 +495,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 @media(max-width:760px){
   .head .logo{white-space:normal;justify-content:flex-start;text-align:left}
   .head .logo svg{flex-shrink:0}
-  .bar{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"filters sort view" "group group total";gap:9px 10px;padding-block:19px}
-  .filters{grid-area:filters;justify-self:start;padding:0 10px}.sort{grid-area:sort;justify-self:end;gap:5px;max-width:100%;font-size:13px}
-  .sort span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .group{grid-area:group}.result{grid-area:total;margin-left:auto}
   /* A smaller circle keeps the full touch target. */
   .grid .save{width:36px;height:36px;min-height:36px;--reach:-5px}
   .controls .save{flex:none}
@@ -506,12 +523,12 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .head .logo{font-size:clamp(12px,calc(8.6vw - 15.5px),17px);gap:3px;line-height:1.04;white-space:nowrap}.logo svg{width:clamp(14px,calc(15.5vw - 36px),27px)}
   .head>.wrap{column-gap:8px}
   .actions{gap:0}.actions a{min-width:44px;padding-inline:0;font-size:13px}:is(.logo,.actions a):focus-visible{outline-offset:2px}
-  .nav{margin-inline:-6px}
-  .nav a{padding-inline:6px}
+  .nav{--pad:clamp(4px,5vw - 12px,6px);margin-inline:calc(-1*var(--pad))}
+  .nav a{min-width:44px;padding-inline:var(--pad)}
   nav.nav{justify-content:space-between;gap:0}
-  nav.nav a{font-size:13.5px}
-  nav .mark{--edge:6px}
-  nav.nav a:not([aria-current])::after{inset-inline:6px}
+  nav.nav a{font-size:clamp(12.8px,4vw,13.5px)}
+  nav .mark{--edge:var(--pad)}
+  nav.nav a:not([aria-current])::after{inset-inline:var(--pad)}
   .banner>.wrap{min-height:0;padding-block:12px}
   .banner::before{width:max(122%,calc(267px + 74vw));background-position:left 53%}
   .banner .search{width:min(74vw,280px);gap:6px;margin-top:8px}.search kbd{display:none}
@@ -522,6 +539,15 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .save svg{width:17px}
   .story{padding:0 10px 12px;font-size:13px}.crown{margin-inline:-10px;padding-inline:10px 0}
   .facts{padding:0 10px 10px}
+  /* An open card takes both columns, over the card beside it, so its text gets a full line. Its front stays where it was, and no other card moves. */
+  .grid[data-list=false] li:has([data-open]:not([data-front])){
+    z-index:3;--front:calc((100cqi - 12px)/2);--around:-1px calc(-100% - 13px);
+    .tile{width:calc(200% + 12px)}
+    .inside>:is(.photo,.title,.facts){width:var(--front)}
+    .save{right:calc(var(--front) + 20px)}
+    &:nth-child(even){--around:calc(-100% - 13px) -1px;.tile{margin-inline-start:calc(-100% - 12px)}.inside>:is(.photo,.title,.facts){margin-inline-start:auto}.save{right:8px}}
+  }
+  .grid[data-list=false] li:is(:nth-child(odd):has(+li [data-open]:not([data-front])),:nth-child(odd):has([data-open]:not([data-front]))+li){visibility:hidden}
   .meta{margin:0 10px;font-size:12px}.meta button svg,.pick span{display:none}
   .meta .pick{width:36px;min-height:36px;padding:0;justify-content:center;--reach:-5px}
   .controls>:is(.primary,[aria-pressed]:not(.save)){padding-inline:12px}
@@ -541,13 +567,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .panel{max-height:94dvh;overflow:auto;padding:0 16px;border-block-end:16px solid var(--ground);scroll-padding-block:64px}
   .panel>h2{position:sticky;top:0;z-index:2;margin-inline:-16px;padding:16px 64px 12px 16px;background:var(--ground)}
   .panel .primary{position:sticky;bottom:0;z-index:2;--cover:0 -8px 0 var(--ground),0 -18px 12px -8px color-mix(in srgb,var(--sub) 45%,#0000)}
-  /* One row on a phone: how many models are chosen and the compare button. The count opens their names above, one to a line. */
-  .dock{gap:8px;padding:8px;width:calc(100% - 32px);max-width:none;max-height:none}
-  .dock .count{display:inline-flex;padding-inline:16px 12px}.count[aria-expanded=true] svg{rotate:180deg}
-  .dock>button:last-child{flex:1}
-  .picks{display:grid;gap:8px;order:-1;flex:0 0 100%;max-height:60dvh;overflow:auto}.picks button:focus-visible{outline-offset:-2px}
-  .count[aria-expanded=false]+.picks{display:none}
-  .picks>div button:last-child{flex:1;text-align:start}.picks>div button>span:not([hidden]){flex:1;overflow-wrap:anywhere}
 }
 /* The visible part of most phones. The picture of the quick view gives way, so the main button shows above the pager. */
 @media(max-width:600px) and (max-height:760px){

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.28.1
+  version: 1.29.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -106,15 +106,16 @@ paths:
       security: []
       responses:
         '200':
-          description: CSRF token for the current browser and Google availability. Refresh after sign-in.
+          description: CSRF token for the current browser, Google availability and whether new accounts open. Refresh after sign-in.
           content:
             application/json:
               schema:
                 type: object
-                required: [csrfToken, google]
+                required: [csrfToken, google, registration]
                 properties:
                   csrfToken: { type: string }
-                  google: { type: boolean }
+                  google: { type: boolean, description: False while new accounts are closed. A first Google sign-in opens an account. }
+                  registration: { type: boolean, description: Whether the service opens new accounts. Closed unless it is configured open. }
                   challengeSiteKey: { type: string, minLength: 1, description: Public key for a Google sign-in challenge when configured. }
   /auth/register:
     post:
@@ -139,6 +140,7 @@ paths:
         '202': { description: "Generic receipt. The pending registration is bound to this browser for thirty minutes. A delivered code is valid for ten minutes. Each browser has a pending registration of its own, and the first one confirmed gets the account." }
         '400': { description: The body is not valid JSON. }
         '403': { $ref: '#/components/responses/Challenge' }
+        '404': { description: New accounts are closed. The service has no registration route. }
         '413': { description: The request body exceeds 16384 bytes. }
         '415': { description: Send JSON. }
         '422': { description: Invalid registration fields. }
@@ -153,6 +155,7 @@ paths:
         '202': { description: "Generic receipt. A new code replaces the earlier one, starts its five tries again and is valid for ten minutes. The thirty minutes of the pending registration do not start again. One address is mailed at most once in 60 seconds and gets four registration messages in ten minutes, new codes included. Requests without a challenge get three of them. After that this request answers 429 until the window ends, and the registration form with a solved challenge brings the fourth. The answer and its cookie are the same whether or not a message is sent." }
         '401': { description: "No pending registration in this browser, or its thirty minutes have passed. Send the registration again." }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: New accounts are closed. The service has no registration route. }
         '429': { $ref: '#/components/responses/Spaced' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/verify-email:
@@ -174,6 +177,7 @@ paths:
         '400': { description: The body is not valid JSON. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: New accounts are closed. The service has no registration route. }
         '413': { description: The request body exceeds 16384 bytes. }
         '415': { description: Send JSON. }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -1221,7 +1225,7 @@ components:
       required: [field, topic, setting, revision, earliest, latest, observations, positive, negative, mixed, references]
       properties:
         field: { enum: [community, expert] }
-        topic: { enum: [bass, vocals, treble, soundstage, comfort, isolation, leakage, durability, firmware, fit, issue] }
+        topic: { enum: [bass, vocals, treble, soundstage, comfort, isolation, leakage, durability, firmware, fit, issue, tone] }
         setting: { enum: [unspecified, commute, studio, office, home, exercise, glasses, foam-tips, silicone-tips, stock-pads, replacement-pads, long-term] }
         revision: { type: string }
         earliest: { type: string, format: date-time }
@@ -1240,7 +1244,7 @@ components:
             required: [source, url, digest, position, observedAt, expiresAt, grantVersion, fieldVersion, license]
             properties:
               source: { type: string }
-              url: { type: string, format: uri, pattern: '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/)$' }
+              url: { type: string, format: uri, pattern: '^https://((?!([a-z0-9-]+\.)*reddit\.com/)[a-z0-9.-]+/(reviews|posts|threads)/[1-9][0-9]{0,18}|www\.reddit\.com/r/(?![uU]_)[A-Za-z0-9_]{2,21}/comments/[a-z0-9]{4,10}|forum\.headphones\.com/p/[1-9][0-9]{0,18}|www\.audiosciencereview\.com/forum/index\.php\?posts/[1-9][0-9]{0,18}/|www\.computerbase\.de/forum/posts/[1-9][0-9]{0,18}/|www\.ozbargain\.com\.au/node/[1-9][0-9]{0,18}#comment-[1-9][0-9]{0,18}|forum\.mp3store\.pl/topic/[1-9][0-9]{0,9}-[a-z0-9-]{1,80}/\?do=findComment&comment=[1-9][0-9]{0,18})$' }
               digest: { type: string, pattern: '^[a-f0-9]{64}$' }
               position: { enum: [positive, negative, mixed] }
               observedAt: { type: string, format: date-time }

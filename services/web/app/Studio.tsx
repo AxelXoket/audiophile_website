@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useRouteLoaderData } from "react-router";
+import type { loader as documentLoader } from "./root";
 import { SelectedModel } from "./Reading";
 import { Crest, Icon } from "./Icons";
 import { createAccount, type Panel } from "./account";
@@ -76,6 +78,11 @@ export function useAccount(show: (view: Panel) => void, stop?: () => void) {
   return { controller, saved };
 }
 
+/** Whether a new account can be made. Every way to registration asks here. */
+export function useRegistration() {
+  return useRouteLoaderData<typeof documentLoader>("root")?.registration !== false;
+}
+
 /** The home page needs only the session and the number of saved models. A missing value means no answer. */
 export function useMember() {
   const [state, show] = useState<{ member?: boolean; saved?: number }>({});
@@ -105,7 +112,8 @@ export function Driver() {
   </svg>;
 }
 
-export function Preview({ target }: { target:Workspace }) {
+/** `premium` is undefined while the account is read. The card keeps the row of its links free meanwhile. */
+export function Preview({ target, premium, guest }: { target:Workspace; premium?:boolean; guest:boolean }) {
   const { area, ids, page } = target;
   const tr = page.lang === "tr";
   const research = area === "research";
@@ -113,10 +121,16 @@ export function Preview({ target }: { target:Workspace }) {
     tr ? ["Ölçümleri karşılaştır", "Teslimat fiyatlarını incele"] : ["Compare measurements", "Check delivered prices"] :
     tr ? ["Evde dinleme", "Yolculukta kullanım"] : ["Listening at home", "On the move"];
   return <>
-    <p className={c.availability} role="status">
-      {research ? tr ? "Derin araştırma henüz kullanılamıyor." : "Deep research is not available yet." :
-        tr ? "Asistan henüz kullanılamıyor." : "The assistant is not available yet."}
-    </p>
+    <div className={c.guest+" "+c.closed}>
+      <p role="status">{research ? tr ? "Derin araştırma henüz kullanılamıyor." : "Deep research is not available yet." :
+        tr ? "Asistan henüz kullanılamıyor." : "The assistant is not available yet."}</p>
+      <p>{tr ? "Açıldığında Premium üyelik gerekecek." : "It will require Premium when it opens."}</p>
+      <div className={c.links+" "+s.row}>
+        {premium !== undefined && <a className={s.tune} href={workspaceUrl(premium ? "history" : "premium",page)!}>
+          {premium ? tr ? "Önceki raporlar" : "Previous reports" : tr ? "Üyeliği incele" : "View membership"}<Icon name="arrow"/></a>}
+        {guest && <a href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"}</a>}
+      </div>
+    </div>
     {target.invalid && <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p>}
     {/* The sentence above says once that the page is closed. The panel repeats it neither as a label nor in its field. */}
     <div className={c.preview} inert aria-disabled="true" data-preview={area}>
@@ -162,6 +176,8 @@ export function Plans({ target }: {target:Workspace}) {
         <a className={m.nextLink} href={workspaceUrl("watches",page)!}>{tr ? "Takiplerim" : "My watches"}<Icon name="arrow"/></a>
       </article>
     </div>
+    <p>{tr ? "Derin araştırma ve asistan henüz kullanılamıyor. Açıldıklarında Premium üyelik gerekecek." :
+      "Deep research and the assistant are not available yet. They will require Premium when they open."}</p>
     <div className={c.links+" "+s.row}>{(["research","assistant"] as const).map(key =>
       <a key={key} href={workspaceUrl(key,page)!}>{sections[key][tr ? 0 : 1]} · {tr ? "Önizleme" : "Preview"}</a>)}</div>
   </>;
@@ -169,12 +185,12 @@ export function Plans({ target }: {target:Workspace}) {
 
 /** `reason` says why a member sees this again, in place of the invitation. */
 export function Guest({ target, reason }: {target:Workspace; reason?:string}) {
-  const tr = target.page.lang === "tr";
+  const tr = target.page.lang === "tr", open = useRegistration();
   return <div className={c.guest}>
     <p role={reason ? "status" : undefined}>{reason || (tr ? "Kişisel alanına erişmek için giriş yap." : "Sign in to access your account.")}</p>
     <div className={c.links+" "+s.row}>
       <a className={s.tune} href={entryUrl("login",target)}>{tr ? "Giriş yap" : "Sign in"} <Icon name="arrow"/></a>
-      <a href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>
+      {open && <a href={entryUrl("register",target)}>{tr ? "Hesap oluştur" : "Create account"}</a>}
     </div>
   </div>;
 }

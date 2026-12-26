@@ -33,7 +33,7 @@ internal static class ReaderDatabase
         WHERE login.rolname=session_user
         """;
 
-    public static NpgsqlDataSource? Configure(string connection)
+    public static NpgsqlDataSource? Configure(string connection, bool readOnly = true)
     {
         try
         {
@@ -44,8 +44,8 @@ internal static class ReaderDatabase
                 return null;
 
             settings.SearchPath = "pg_catalog";
-            settings.Options = (settings.Options + " -c default_transaction_read_only=on").TrimStart();
-            return new NpgsqlDataSourceBuilder(settings.ConnectionString) { Name = "catalog.read" }.Build();
+            if (readOnly) settings.Options = (settings.Options + " -c default_transaction_read_only=on").TrimStart();
+            return new NpgsqlDataSourceBuilder(settings.ConnectionString) { Name = readOnly ? "catalog.read" : "catalog.worker" }.Build();
         }
         catch (Exception error) when (error is ArgumentException or FormatException or OverflowException or
             InvalidOperationException or NotSupportedException)

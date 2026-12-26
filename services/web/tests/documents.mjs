@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
+import { browseUrl, detailUrl } from "../app/catalogDesign.ts";
+import { pageTitle, siteLead } from "../app/journey.ts";
 
 const origin = "https://example.invalid";
 const url = origin + "/en/products/unit?market=DE&shipTo=FR&currency=EUR";
@@ -19,6 +21,81 @@ test("document links include the stylesheet from the route manifest", async () =
   assert.equal(response.status, 200);
   const links = (await response.text()).match(/<link [^>]*>/g) ?? [];
   assert.ok(links.some(link => link.includes('rel="stylesheet"') && link.includes('href="/assets/probe.css"')));
+});
+
+// What a page says to a search engine and to a shared link. The catalog stand-in answers every read unless `answer` does.
+async function headOf(path, { answer, hint, render = createRequestHandler(build, "production") } = {}) {
+  const previous = process.env.BFF_ORIGIN, original = globalThis.fetch;
+  process.env.BFF_ORIGIN = origin;
+  const listed = { variant: { ...product.variant, form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null };
+  globalThis.fetch = async req => {
+    // Each answer repeats the market and the language it was asked for, as the catalog does.
+    const asked = new URL(req.url), last = asked.pathname.split("/").at(-1);
+    const context = Object.fromEntries([...asked.searchParams].filter(([key]) => ["lang", "market", "shipTo", "currency"].includes(key)));
+    const reply = data => Response.json({ ...envelope, context, data });
+    return answer?.(last, reply) ?? reply(last === "unit" ? listed : last === "filters" ? { brands: [], forms: [] } : last === "products" ? [listed] : []);
+  };
+  try {
+    const response = await render(new Request(origin + path, { headers: { "X-Document-Nonce": "a".repeat(32), ...(hint ? { "X-Document-Language": hint } : {}) } }));
+    const plain = text => text.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+    const head = (await response.text()).split("</head>")[0];
+    const all = pattern => [...head.matchAll(pattern)].map(found => found.slice(1).map(plain).join(" "));
+    return { status: response.status, titled: all(/<title>([^<]*)<\/title>/g), said: all(/<meta name="description" content="([^"]*)"/g), shared: all(/<meta property="og:(title|description)" content="([^"]*)"/g),
+      own: all(/<link rel="canonical" href="([^"]*)"/g), both: all(/<link rel="alternate" hreflang="([^"]*)" href="([^"]*)"/gi),
+      hidden: all(/<meta name="robots" content="([^"]*)"/g) };
+  } finally {
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.BFF_ORIGIN;
+    else process.env.BFF_ORIGIN = previous;
+  }
+}
+const place = { market: "DE", shipTo: "FR", currency: "EUR" }, words = "?market=DE&shipTo=FR&currency=EUR";
+const awkward = { variant: { id: "unit", brand: 'A"<b>&', model: "O'M", form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null };
+for (const [path, lang, title, said, address, options] of [
+  ["/en", "en", pageTitle("/en"), siteLead(false), lang => "/" + lang],
+  ["/tr", "tr", pageTitle("/tr"), siteLead(true), lang => "/" + lang],
+  ["/", "en", pageTitle("/"), siteLead(false), lang => "/" + lang],
+  ["/", "tr", pageTitle("/"), siteLead(true), lang => "/" + lang, { hint: "tr" }],
+  ["/en/catalog" + words + "&sort=name", "en", pageTitle("/en/catalog"), null, lang => browseUrl({ lang, ...place }, {})],
+  ["/en/products/unit" + words, "en", "Example Unit \u00b7 " + pageTitle("/"), "Example Unit: specifications and source links.", lang => detailUrl({ lang, ...place }, "unit")],
+  ["/tr/products/unit" + words, "tr", 'A"<b>& O\'M \u00b7 ' + pageTitle("/"), 'A"<b>& O\'M: özellikler ve kaynak bağlantıları.', lang => detailUrl({ lang, ...place }, "unit"),
+    { answer: (last, reply) => last === "unit" ? reply(awkward) : undefined }]
+]) test("A page for search names itself and its address in both languages: " + path + " " + lang + (options?.answer ? " with marks in its name" : ""), async () => {
+  const head = await headOf(path, options);
+  assert.equal(head.status, 200);
+  assert.equal(head.said.length, 1);
+  if (said) assert.deepEqual(head.said, [said]);
+  else assert.ok(head.said[0] && head.said[0] !== siteLead(false), head.said[0]);
+  assert.deepEqual([head.titled, head.shared], [[title], ["title " + title, "description " + head.said[0]]]);
+  assert.deepEqual([head.own, head.both, head.hidden], [[origin + address(lang)], ["tr " + origin + address("tr"), "en " + origin + address("en")], []]);
+});
+const gone = last => last === "unit" ? Response.json({}, { status: 404 }) : undefined;
+for (const [path, status, answer] of [["/en/login", 200], ["/tr/register", 200], ["/account", 200], ["/tr/collection", 200], ["/en/catalog?market=DE", 400],
+  ["/tr/yok", 404], ["/en/catalog" + words + "&q=unit", 200], ["/en/products/unit" + words, 404, gone],
+  ["/en/catalog" + words, 200, (last, reply) => last === "products" ? reply([]) : undefined],
+  ["/en/catalog" + words + "&sort=name", 503, () => Response.json({}, { status: 503 })]])
+  test("A page that is not for search asks not to be listed: " + path + " " + status, async () => {
+    const head = await headOf(path, { answer });
+    assert.deepEqual([head.status, head.own, head.both, head.hidden, head.said.length, head.shared.length], [status, [], [], ["noindex"], 1, 2]);
+    // The title is the general one of the address, also for a product that the catalog no longer has.
+    const general = pageTitle(path.split("?")[0]);
+    assert.deepEqual([head.titled, head.shared[0]], [[general], "title " + general]);
+  });
+test("A page that fails to draw asks not to be listed", async () => {
+  // The read of the page succeeds and its drawing throws, so the page that stands in is drawn.
+  const { localized } = build.routes;
+  const render = createRequestHandler({ ...build, routes: { ...build.routes,
+    localized: { ...localized, module: { ...localized.module, default() { throw new Error("Fixture"); } } } } }, "production");
+  const head = await headOf("/en", { render });
+  assert.deepEqual([head.status, head.hidden.includes("noindex")], [500, true]);
+});
+test("Without a public origin a page names no address and carries no mark of its own", async () => {
+  const previous = process.env.BFF_ORIGIN;
+  delete process.env.BFF_ORIGIN;
+  try {
+    const head = (await (await createRequestHandler(build, "production")(new Request(origin + "/en", { headers: { "X-Document-Nonce": "a".repeat(32) } }))).text()).split("</head>")[0];
+    assert.deepEqual([/rel="canonical"/.test(head), /rel="alternate"/.test(head), /name="robots"/.test(head), /name="description"/.test(head)], [false, false, false, true]);
+  } finally { if (previous !== undefined) process.env.BFF_ORIGIN = previous; }
 });
 
 // The renderer receives a private document hint, never the visitor's country.

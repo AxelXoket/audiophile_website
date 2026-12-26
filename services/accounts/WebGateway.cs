@@ -58,10 +58,11 @@ internal static class WebGateway
         return country.Count == 1 && string.Equals(country[0], "TR", StringComparison.OrdinalIgnoreCase) ? "tr" : "en";
     }
 
-    internal static void Map(WebApplication app, string? renderer, string? catalog, bool useEdgeCountry = false)
+    internal static void Map(WebApplication app, string? renderer, string? catalog, bool useEdgeCountry = false, bool indexed = false)
     {
         if (renderer == null && catalog == null) return;
-        var edge = useEdgeCountry ? app.Services.GetRequiredService<AccessOptions>().Edge : null;
+        var access = app.Services.GetRequiredService<AccessOptions>();
+        var edge = useEdgeCountry ? access.Edge : null;
         var pages = Local(renderer);
         var products = Local(catalog);
         if (pages == products) throw new InvalidOperationException("Use separate upstream ports.");
@@ -100,6 +101,7 @@ internal static class WebGateway
             !Safe(file) ? Missing(http) :
             Asset(file, "hero-", ".webp") ? Forward(http, pages, "/assets/" + file, "cover") :
             Asset(file, "space-", ".ttf") || Asset(file, "plex-", ".ttf") ? Forward(http, pages, "/assets/" + file, "font") :
+            Asset(file, "stars-", ".svg") ? Forward(http, pages, "/assets/" + file, "drawing") :
             file.EndsWith(".js", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "script") :
             file.EndsWith(".css", StringComparison.Ordinal) ? Forward(http, pages, "/assets/" + file, "style") :
             Missing(http));
@@ -147,6 +149,8 @@ internal static class WebGateway
             var post = HttpMethods.IsPost(request.Method);
             var compare = kind == "html" && path.EndsWith("/compare", StringComparison.Ordinal);
             var detail = kind == "html" && path.Contains("/products/", StringComparison.Ordinal);
+            // The pages that read a market: a catalog, a product and a comparison.
+            var priced = detail || compare || kind == "html" && path.EndsWith("/catalog", StringComparison.Ordinal);
             bool Read(string key) => key is "market" or "shipTo" or "currency" or
                 "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
                 "inStock" or "sort" or "limit" or "after" or "q" ||
@@ -161,8 +165,7 @@ internal static class WebGateway
                 else await Results.Problem(statusCode: 400).ExecuteAsync(http);
                 return;
             }
-            var query = kind is "jpeg" or "json" || detail || compare || path.EndsWith("/catalog", StringComparison.Ordinal)
-                ? request.QueryString.ToUriComponent() : "";
+            var query = kind is "jpeg" or "json" || priced ? request.QueryString.ToUriComponent() : "";
             using var message = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, new Uri(target, path + query));
             if (post)
             {
@@ -179,6 +182,8 @@ internal static class WebGateway
             }
             var nonce = kind == "html" ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
             if (nonce != null) message.Headers.Add("X-Document-Nonce", nonce);
+            // A page draws no way to a new account while none opens. The header has this one value or is absent.
+            if (nonce != null && !access.Registration) message.Headers.Add("X-Document-Registration", "closed");
             if (path == "/") message.Headers.Add("X-Document-Language", InitialLanguage(http, edge));
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             timeout.CancelAfter(TimeSpan.FromSeconds(lost ? 3 : 15));
@@ -188,6 +193,15 @@ internal static class WebGateway
             if (lost && (media?.MediaType != "text/html" || status != 404))
             {
                 await Missing(http);
+                return;
+            }
+            // A page that reads a market sends an address without one on to the home market.
+            // Only the same path with a query passes, so a page cannot send a reader anywhere else. The header is read
+            // as written: on Linux a parsed address that starts with a slash becomes a file address.
+            if (priced && status == 302 && result.Headers.NonValidated.TryGetValues("Location", out var places) &&
+                places.Count == 1 && places.ToString() is var place && place.StartsWith(path + "?", StringComparison.Ordinal))
+            {
+                response.Redirect(place);
                 return;
             }
             if (status >= 400 && kind != "html")
@@ -203,6 +217,7 @@ internal static class WebGateway
                 "script" => media?.MediaType is "application/javascript" or "text/javascript" && status == 200,
                 "cover" => media?.MediaType == "image/webp" && status == 200,
                 "font" => media?.MediaType == "font/ttf" && status == 200,
+                "drawing" => media?.MediaType == "image/svg+xml" && status == 200,
                 "style" => media?.MediaType == "text/css" && status == 200,
                 "jpeg" => media?.MediaType == "image/jpeg" && status == 200 && result.Headers.Contains("Link"),
                 _ => media?.MediaType == "application/json" && status == 200
@@ -225,7 +240,11 @@ internal static class WebGateway
                         ? "https://www.youtube-nocookie.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
                     $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'";
-                response.Headers["X-Robots-Tag"] = "noindex";
+                // Search engines may keep the home page, the whole catalog and a product that exists. An address with a filter
+                // shows a part of the catalog again, and every other page belongs to an account, a comparison or a fault.
+                if (!indexed || status != 200 || compare || !(priced || path is "/" or "/en" or "/tr") ||
+                    !request.Query.Keys.All(key => key is "market" or "shipTo" or "currency"))
+                    response.Headers["X-Robots-Tag"] = "noindex";
             }
             await result.Content.CopyToAsync(response.Body, timeout.Token);
         }

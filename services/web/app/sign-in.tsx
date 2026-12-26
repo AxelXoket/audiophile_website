@@ -3,6 +3,7 @@ import { HumanCheck, type Challenge } from "./challenge";
 import { authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
   type Checkpoint, type Operation, type RegistrationField } from "./access";
 import { arrival, carriedStep, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
+import { useRegistration } from "./Studio";
 import { AccountError } from "./account";
 import { Icon } from "./Icons";
 import { Pending, refusals, retryIn, retryName } from "./Pending";
@@ -57,11 +58,12 @@ function Secret({ tr, label, ...field }: { tr: boolean; label: string } & Omit<C
   </div>;
 }
 
-export function SignIn({ target, mode, legacy, playback, identity, reason = "", leave }: {
-  target: Workspace; mode: Entry; legacy: boolean; playback?: Playback; identity: string; reason?: string; leave: () => void;
+/** `shut` marks the registration address while registration is closed: the form is the sign-in form and says so. */
+export function SignIn({ target, mode, shut = false, legacy, playback, identity, reason = "", leave }: {
+  target: Workspace; mode: Entry; shut?: boolean; legacy: boolean; playback?: Playback; identity: string; reason?: string; leave: () => void;
 }) {
   const { page, area, ids } = target;
-  const tr = page.lang === "tr";
+  const tr = page.lang === "tr", open = useRegistration();
   const [check, setCheck] = useState(() => {
     if (location.pathname === "/account" && location.search === "?factor=required") return "google-factor" as const;
     if (location.search === "?verify=google") return "google-check" as const;
@@ -230,7 +232,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         const destination = check === "google-factor" ? googleSelection("consume",location) : null;
         navigating = true;
         leave();
-        location.replace(arrival(destination || (legacy ? null : workspaceUrl(area,page,ids))));
+        location.replace(arrival(destination || (legacy ? null : target.back ?? workspaceUrl(area,page,ids))));
       } else if (result.next === "login" && step === "reset") {
         // The password changed and nobody is signed in. The sign-in form says so until the next request or reload.
         address.current = "";
@@ -307,6 +309,8 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     {step === "login" && history.state?.registered && <p role="status">{history.state.registered === "mail" ?
       tr ? "E-posta doğrulandı. Giriş yap." : "Email confirmed. Sign in." :
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
+    {step === "login" && shut && <p role="status">{
+      tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." : "Sign in with your account. Registration is closed right now."}</p>}
     {loading && (playback ? <div className={entry.options}><Pending tr={tr} compact/></div> : <Pending tr={tr} compact/>)}
     {credentials && failed && <div role="alert">
       <p>{tr ? "Giriş seçenekleri alınamadı." : "Sign-in options unavailable."}</p>
@@ -319,7 +323,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         // The fixed address is no place to return to, so only a section page saves one.
         if (challenge?.action !== "google" && !legacy) {
           const [pathname, selection] = (workspaceUrl(area,page,ids) ?? "").split("#");
-          googleSelection("save", { pathname, hash:"#"+selection });
+          googleSelection("save", { pathname, hash:"#"+selection, back:target.back });
         }
         rememberStep();
         setBusy(true);
@@ -396,14 +400,14 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     </>}
     {step === "reset" && <><a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>
       {tr ? "Adresi değiştir" : "Change address"}</a>{" "}</>}
-    <a href={entryUrl(step === "login" ? "register" : "login",target)} className={link}
+    {(open || step !== "login") && <a href={entryUrl(step === "login" ? "register" : "login",target)} className={link}
       onClick={aside ? turn() : () => {
         // An answer that is still on its way must not write the step back into the entry being left.
         pending.current?.abort();
         googleSelection("clear",location); rememberGoogle("clear"); rememberStep();
       }}>
       {step === "login" ? tr ? "Hesap oluştur" : "Create account" : tr ? "Girişe dön" : "Back to sign in"}
-    </a>
+    </a>}
   </div>;
   return <>
     {playback && <Starlight tr={tr} ready={ready} playback={playback}/>}

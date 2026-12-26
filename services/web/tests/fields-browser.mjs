@@ -15,7 +15,7 @@ const pages = {
   home:["guest","/tr",4,page => page.locator("form[role=search] summary").click()],
   catalog:["guest","/tr/catalog",1],
   filters:["guest","/tr/catalog",2,async page => { await page.getByRole("button",{name:"Filtreler"}).click(); await page.locator("dialog[open] form").waitFor(); }],
-  product:["free","/tr/products/one",3,page => page.locator("textarea").waitFor()],
+  product:["free","/tr/products/one?sourceCurrency=USD",3,page => page.locator("textarea").waitFor()],
   login:["guest","/tr/login",2], register:["guest","/tr/register",4],
   email:["guest","/tr/register",1,later("email")], factor:["guest","/tr/login",1,later("factor")],
   security:["premium","/tr/security",1,async page => { await page.getByRole("button",{name:"Doğrulayıcı kur"}).click(); await page.locator("input[name=code]").waitFor(); }],
@@ -172,8 +172,8 @@ try {
   }
 
   // At rest a button shows its film and nothing moves. Under a pointer fine stars and a frequency line appear, the film keeps its color, and reduced motion holds everything still.
-  const buttons = [["guest","/tr/login","form button:has-text('Devam et')"],["guest","/tr","a:has-text('Hesap oluştur')"],["guest","/tr","form[role=search] button"],["free","/tr/products/one","a:has-text('Fiyatı takip et')"],
-    ["free","/tr/products/one","button:has-text('Yorum gönder')"],["free","/tr/products/one","button:has-text('Teklifleri getir')"],["premium","/tr/watches#currency=TRY&market=TR&shipTo=TR&id=one","button:has-text('Takibi kaydet')"],["premium","/tr/collection","a:has-text('Katalogdan ekle')"]];
+  const buttons = [["guest","/tr/login","form button:has-text('Devam et')"],["guest","/tr","a:has-text('Hesap oluştur')"],["guest","/tr","form[role=search] button"],["free","/tr/products/one","button:has-text('Karşılaştır')"],
+    ["free","/tr/products/one","button:has-text('Yorum gönder')"],["free","/tr/products/one?sourceCurrency=USD","button:has-text('Teklifleri getir')"],["premium","/tr/watches#currency=TRY&market=TR&shipTo=TR&id=one","button:has-text('Takibi kaydet')"],["premium","/tr/collection","a:has-text('Katalogdan ekle')"]];
   const films = await parallel(buttons.flatMap(button => [["no-preference","light"],["no-preference","dark"],["reduce","light"],["reduce","dark"]].map(kind => [...button,...kind])),6,async ([role,path,find,reducedMotion,theme]) => {
     const ctx = await site.context(role,{theme,hasTouch:false,viewport:{width:1440,height:844},reducedMotion}), page = await ctx.newPage(), tag = [path,find,reducedMotion,theme].join(" ");
     await page.goto(address(path)); await settled(page);
@@ -186,7 +186,9 @@ try {
     // The rim sets the button off from whatever lies behind it.
     const [rim,behind] = await button.evaluate(el => { let node = el.parentElement; while (/, 0\)$|transparent/.test(getComputedStyle(node).backgroundColor)) node = node.parentElement; return [getComputedStyle(el).backgroundImage.split("conic-gradient(")[1].match(/rgba?\([^)]*\)/g),getComputedStyle(node).backgroundColor]; });
     assert.ok(rim.length > 3 && rim.every(stop => contrast(stop,behind) >= 3),tag+" rim on "+behind+": "+rim.map(stop => contrast(stop,behind).toFixed(1)));
-    await button.hover(); await page.waitForTimeout(600);
+    await button.hover();
+    // The sky fades in. A busy machine draws its first frame late, so the test waits for the fade and not for a time.
+    await button.evaluate(el => new Promise(done => { const from = performance.now(), look = () => ["::before","::after"].every(part => +getComputedStyle(el,part).opacity > .99) || performance.now()-from > 3000 ? done() : requestAnimationFrame(look); look(); }));
     const over = await sky();
     assert.ok(over.layers.every(opacity => opacity > .8),tag+" shows the stars and the frequency line: "+over.layers);
     assert.equal(over.moving,reducedMotion === "reduce" ? 0 : 3,tag+" motion");
@@ -311,7 +313,7 @@ try {
   assert.ok(chosen.reduce((sum,n) => sum+n,0) >= 8,"chosen items: "+chosen);
   console.log("chosen items",chosen.join(" "));
   // A phone gets its own sizes, gaps and places from the same rules.
-  const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Fiyatı takip et · Premium",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
+  const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Karşılaştır",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
   const screens = await parallel(Object.entries({...rooms,register:pages.register.toSpliced(2,1)}).filter(([name]) => name !== "missing").flatMap(([name,room]) => [[320,568],[390,844]].map(view => ({name,room,view}))),6,async ({name,room:[role,path,open],view}) => {
     const ctx = await site.context(role,{theme:"light",...finger,viewport:{width:view[0],height:view[1]}},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+view[0];
     // Every room is measured the way a visitor sees it, without the strip that names sample data.
@@ -382,9 +384,45 @@ try {
     say("a shut choice",shut.length > 1 && shut.every(([ink,paper,opacity]) => opacity === 1 && contrast(ink,paper) >= 4.5),shut);
     await open("/tr/products/one"); await page.locator("[class*=_controls_] button[class*=_save_]").click(); const alert = page.getByRole("alert").filter({hasText:"Koleksiyon"}); await alert.waitFor();
     const words = [await gap(page.locator("[class*=_controls_]").first(),alert),await alert.evaluate(el => { const css = getComputedStyle(el); return parseFloat(css.borderInlineStartWidth) >= 3 && parseFloat(css.paddingInlineStart) >= 12; })]; say("a refused bookmark",words[0] >= 8 && words[1],words);
+    const apart = await alert.evaluate(el => { const text = document.createRange(), button = el.querySelector("button").getBoundingClientRect(); text.selectNode(el.firstChild); const box = text.getBoundingClientRect(); return button.top >= box.bottom ? button.top-box.bottom : button.left-box.right; }); say("a refusal and its button",apart >= 8,apart);
+    const below = await gap(page.locator("[class*=_noReadings_]").last(),page.locator("[class*=_discussion_]")); say("the comments under the readings",below >= 16,below);
+    await page.evaluate(() => sessionStorage.setItem("catalog.compare",JSON.stringify(["two","three","four","five","six"]))); await page.reload(); await settled(page); const full = page.locator("[class*=_controls_] button:disabled"); await full.waitFor();
+    const faded = await full.evaluate(el => { const css = getComputedStyle(el), paper = getComputedStyle(el.closest("article")).backgroundColor, read = color => color.match(/[\d.]+/g).slice(0,3).map(Number); return ["rgb("+read(css.color).map((part,i) => Math.round(part*css.opacity+read(paper)[i]*(1-css.opacity)))+")",paper]; }); say("a shut comparison",contrast(...faded) >= 4.5,faded);
+    const list = await gap(page.locator("[class*=_controls_]").first(),page.locator("[class*=_specifications_] dl").first()); say("the measures under the buttons",list >= 14,list);
+    // The cards of the Premium page start their words on one line when they stand side by side.
+    await open("/tr/premium"); const tops = await page.locator("[class*=_plans_] article>:first-child").evaluateAll(list => list.map(el => el.getBoundingClientRect().top)); say("the words of the plan cards",tops.length === 2 && (hand || tops[0] === tops[1]),tops);
+    const lines = await page.locator("[class*=_plans_] article").evaluateAll(list => list.map(el => { const css = getComputedStyle(el); return css.borderTopWidth+" "+/, 0\)$/.test(css.borderTopColor); })); say("the line over the Premium card",lines.join() === "2px true,2px false",lines);
     await ctx.close(); return faults.map(fault => theme+" "+width+" "+fault);
   });
   assert.deepEqual(parts.flat(),[],"small parts");
+  // The tray of chosen models covers a part of the page. It stays low, leaves the end of the page in view and never hides the control that holds the keyboard.
+  const trays = await parallel(["tr","en"].flatMap(lang => [390,768,1180,1181,1440].flatMap(width => [3,5].map(count => [lang,width,count]))),4,async ([lang,width,count]) => {
+    const ctx = await site.context("guest",{viewport:{width,height:844},reducedMotion:"reduce"}), page = await ctx.newPage(), faults = [], say = (part,ok,seen) => ok || faults.push([lang,width,count,part,JSON.stringify(seen)].join(" "));
+    await page.goto(address("/"+lang+"/catalog")); await page.evaluate(ids => sessionStorage.setItem("catalog.compare",JSON.stringify(ids)),["one","two","three","four","five"].slice(0,count)); await page.reload(); await settled(page);
+    const tray = page.locator("form[action$='/compare']"); await tray.waitFor();
+    // Names as long as the longest ones of the catalog.
+    await tray.locator("[id^=tray-pick-]").evaluateAll(names => { for (const name of names) name.textContent = "Audio-Technica ATH-M50xBT2"; }); await frames(page);
+    const high = await tray.evaluate(el => [el.offsetHeight,el.scrollHeight-el.clientHeight]); say("rows",high[0] <= (width > 1180 ? 116 : 62) && high[1] === 0,high);
+    await page.evaluate(() => scrollTo(0,document.documentElement.scrollHeight)); await frames(page);
+    const end = await tray.evaluate(el => Math.round(el.getBoundingClientRect().top-Math.max(...[...document.querySelectorAll("footer *")].map(part => part.getBoundingClientRect().bottom)))); say("the end of the page",end >= 5,end);
+    await page.evaluate(() => { scrollTo(0,0); document.activeElement.blur(); }); let stops = 0;
+    for (; stops < 80; stops++) {
+      await page.keyboard.press("Tab"); await frames(page);
+      const seen = await tray.evaluate(el => { const node = document.activeElement; if (el.contains(node) || node === document.body) return null; const a = el.getBoundingClientRect(), b = (node.matches("input[type=checkbox]") ? node.parentElement : node).getBoundingClientRect(); return [node.getAttribute("aria-label") || node.innerText || node.name,b.right > a.left && b.left < a.right && b.bottom+5 > a.top && b.top < a.bottom]; });
+      if (!seen) break; say("under the tray",!seen[1],seen[0]);
+    }
+    say("the walk",stops > 25 && stops < 80,stops); await ctx.close(); return faults;
+  });
+  assert.deepEqual(trays.flat(),[],"the selection tray");
+  // Between a phone and a desk every word of the catalog toolbar stays whole, and the fits share one line.
+  const bars = await parallel(["tr","en"].flatMap(lang => [761,768,900,961,1023,1024,1180].map(width => [lang,width])),4,async ([lang,width]) => {
+    const ctx = await site.context("guest",{viewport:{width,height:844},reducedMotion:"reduce"}), page = await ctx.newPage(); await page.goto(address("/"+lang+"/catalog")); await settled(page);
+    const seen = await page.locator("[class*=_bar_]:has([class*=_group_])").evaluate(bar => { const lines = node => { const text = [...node.childNodes].find(child => child.nodeType === Node.TEXT_NODE), words = document.createRange(); words.selectNodeContents(text ?? node); return new Set([...words.getClientRects()].map(box => Math.round(box.top))).size; };
+      const parts = [...bar.querySelectorAll("[class*=_filters_],[class*=_sort_]>span,[class*=_result_],[class*=_group_]>*")], tabs = [...bar.querySelectorAll("[class*=_group_]>*")];
+      return [parts.length,parts.filter(part => lines(part) > 1 || part.matches("span") && part.scrollWidth > part.clientWidth+1).map(part => part.innerText),new Set(tabs.map(tab => Math.round(tab.getBoundingClientRect().top))).size,bar.scrollWidth <= bar.clientWidth]; });
+    await ctx.close(); return [lang,width,...seen];
+  });
+  assert.deepEqual(bars,bars.map(([lang,width]) => [lang,width,7,[],1,true]),"the toolbar of the catalog");
   // Edge draws its own eye in a password field once something is typed. The field has one eye, so nothing is painted between the words and it.
   const eyes = await site.context("guest",{theme:"light",viewport:{width:1440,height:900},reducedMotion:"reduce"}), door = await eyes.newPage(); await door.goto(address("/tr/login")); await settled(door);
   const secret = door.locator("input[name=password]"); await secret.click(); await secret.pressSequentially("abc"); await frames(door);

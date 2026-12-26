@@ -432,7 +432,7 @@ async function visitAccount(page,origin,path,area) {
 
 async function visitPreview(page,origin,path,requests) {
   const lang=entryLanguage(path);
-  await page.locator('a[href^="/'+lang+'/research"]').click();
+  await page.locator('a[href^="/'+lang+'/research"]:not(header a)').click();
   await page.waitForURL(url=>url.origin===origin && url.pathname==="/"+lang+"/research");
   const chat=page.locator("[data-preview]");
   await chat.waitFor();

@@ -2,6 +2,10 @@ using Catalog.Accounts;
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography.X509Certificates;
 
+// With arguments the program opens one account and ends. It starts no server.
+if (args.Length > 0)
+    return await FirstAccount.Run(args, Environment.GetEnvironmentVariable, Console.OpenStandardInput(), Console.Out, CancellationToken.None);
+
 if (!Uri.TryCreate(Environment.GetEnvironmentVariable("ACCOUNT_ORIGIN"), UriKind.Absolute, out var origin) ||
     Environment.GetEnvironmentVariable("ACCOUNT_DATABASE") is not { Length: > 0 } database ||
     Environment.GetEnvironmentVariable("ACCOUNT_INDEX_KEY") is not { Length: > 0 } indexKey ||
@@ -33,10 +37,11 @@ var ranges = Setting("RISK_NETWORKS")?.Split(',', StringSplitOptions.RemoveEmpty
 AccountServer.Configure(builder, origin, connection.ConnectionString, Setting("GOOGLE_CLIENT_ID"),
     Setting("GOOGLE_CLIENT_SECRET"), new AccessOptions(key, Setting("RESEND_API_KEY"), Setting("ACCOUNT_SENDER"),
         Setting("TURNSTILE_SITE_KEY"), Setting("TURNSTILE_SECRET"), ranges,
-        Setting("ACCOUNT_EDGE") is { } ip ? System.Net.IPAddress.Parse(ip) : null));
+        Setting("ACCOUNT_EDGE") is { } ip ? System.Net.IPAddress.Parse(ip) : null,
+        AccessOptions.Open(Setting("ACCOUNT_REGISTRATION"))));
 await using var app = AccountServer.Build(builder);
 WebGateway.Map(app, Setting("WEB_RENDERER"), Setting("WEB_CATALOG"),
-    useEdgeCountry: Setting("WEB_COUNTRY_HEADER") == WebGateway.CountryHeader);
+    useEdgeCountry: Setting("WEB_COUNTRY_HEADER") == WebGateway.CountryHeader, indexed: AccessOptions.Open(Setting("WEB_INDEXING")));
 if (!await AccountDatabase.StartAsync(app))
 {
     Console.Error.WriteLine("Account database unavailable.");

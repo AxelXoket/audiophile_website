@@ -102,7 +102,10 @@ public static class AccountServer
     private static async Task Register(TicketReceivedContext context)
     {
         var subject = context.Principal?.FindFirstValue("sub");
-        if (string.IsNullOrWhiteSpace(subject) || subject.Length > 255 ||
+        // A first Google sign-in opens an account, so none completes while new accounts are closed. A sign-in that
+        // started before the service closed them ends here.
+        if (!context.HttpContext.RequestServices.GetRequiredService<AccessOptions>().Registration ||
+            string.IsNullOrWhiteSpace(subject) || subject.Length > 255 ||
             context.Properties?.Items.TryGetValue("started", out var marker) != true ||
             !long.TryParse(marker, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var started))
         {
@@ -126,9 +129,14 @@ public static class AccountServer
     {
         var app = builder.Build();
         var origin = app.Services.GetRequiredService<Uri>();
-        bool google = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthenticationOptions>>()
-            .Value.Schemes.Any(s => s.Name == Google);
+        // Google sign-in is offered only while new accounts open: its first sign-in is a registration.
+        bool google = app.Services.GetRequiredService<AccessOptions>().Registration &&
+            app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthenticationOptions>>()
+                .Value.Schemes.Any(s => s.Name == Google);
         app.MeasureRequests("accounts", google ? Callback : null, AccessEvents.Log);
+        // A browser that has seen the site asks for it over HTTPS alone. The default leaves out this computer: its other
+        // programs share the name localhost and may speak plain HTTP.
+        app.UseHsts();
         app.UseApiResponses();
         app.Use(async (http, next) =>
         {
