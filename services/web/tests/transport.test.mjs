@@ -155,6 +155,13 @@ test("a reset and a new code each have their own answer", async () => {
   await assert.rejects(authenticate(send(empty(202)), reset, signal), { status: 503 });
   await assert.rejects(authenticate(send(empty(429, { "Retry-After": "45" })), forgot, signal), { status: 429, retryAfter: 45 });
 });
+test("a refusal carries the reason of the server, and only a known one", async () => {
+  const refuse = (body, type = "application/problem+json") => authFixture(() => new Response(body, { status: 401, headers: { ...headers, "Content-Type": type } }), []);
+  const code = value => JSON.stringify({ code: value });
+  for (const [send, reason] of [[refuse(code("account_not_found")), "account_not_found"], [refuse(code("password_wrong")), "password_wrong"],
+    [refuse(code("anything else")), undefined], [refuse(code("password_wrong"), "application/json"), undefined], [refuse("{"), undefined]])
+    await assert.rejects(authenticate(send, login, signal), { status: 401, reason });
+});
 test("temporary errors never replay credentials", async () => {
   const calls = [];
   await assert.rejects(authenticate(authFixture(() => json({}, 429), calls), login, signal), { status: 429 });
@@ -418,4 +425,10 @@ test("other product evidence checks the same physical revision",() => {
   for (const proof of [{reviewVideo:older},{editorial:[older]},{reviews:[older]},{opinions:[older]}]) {
     assert.throws(()=>matchedReadings({...product,...proof},same),{status:409});
   }
+});
+
+test("a catalog address is HTTPS, or a plain one on this computer",() => {
+  for (const origin of ["https://shop.example","https://127.0.0.1:7443","http://127.0.0.1:5080"]) assert.ok(catalog(origin).browse);
+  for (const origin of ["http://shop.example","http://localhost:5080","http://127.0.0.1.shop.example","http://127.0.0.2:5080",
+    "http://127.0.0.1:5080/","https://shop.example/path"]) assert.throws(() => catalog(origin),{status:503},origin);
 });

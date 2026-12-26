@@ -4,21 +4,25 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Npgsql;
 
 // Runs the site on this computer with a database that stays.
 // The "site" folder holds everything that cannot be made again: the database, the keys and the settings.
 const int Port = 15432;
+// Raise it when a start needs something that an earlier build of the site does not know.
+const string Build = "2 ";
 var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 string? home = null, source = null;
-var known = args is ["update" or "start" or "backup", ..] or ["account", _, _, ..] && args.Length % 2 == 1;
-for (var i = args is ["account", ..] ? 3 : 1; known && i < args.Length; i += 2)
+var words = args is ["update" or "start" or "backup", ..] ? 1 : args is ["domain", _, ..] ? 2 : args is ["account", _, _, ..] ? 3 : 0;
+var known = words > 0 && (args.Length - words) % 2 == 0;
+for (var i = words; known && i < args.Length; i += 2)
     if (args[i] == "--home") home = args[i + 1];
     else if (args[i] == "--postgres" && args[0] == "update") source = args[i + 1];
     else known = false;
 if (!known)
 {
-    Console.Error.WriteLine("Usage: update [--postgres <folder with bin, lib and share>] | account <username> <email> | start | backup, each with an optional --home <folder>");
+    Console.Error.WriteLine("Usage: update [--postgres <folder with bin, lib and share>] | account <username> <email> | domain <name or localhost> | start | backup, each with an optional --home <folder>");
     return 2;
 }
 home = Path.GetFullPath(home ?? Path.Combine(profile, "audiophile-catalog"));
@@ -40,6 +44,7 @@ try
     if (args[0] == "update") await Update();
     else if (!File.Exists(At("ready"))) throw new InvalidOperationException("Run update first.");
     else if (args[0] == "account") await Account(args[1], args[2]);
+    else if (args[0] == "domain") Domain(args[1].ToLowerInvariant());
     else if (args[0] == "start") await Start();
     else Backup();
     return 0;
@@ -103,7 +108,7 @@ async Task Update()
         if (current.NotAfter < DateTime.Now.AddDays(60))
         {
             Certificate("site", "site", settings, 390);
-            Console.WriteLine("The site has a new certificate. Trust it again.");
+            Console.WriteLine("The site has a new certificate. " + (settings.Domain == "localhost" ? "Trust it again." : "Restart the tunnel after the start."));
         }
 
     var schema = "";
@@ -131,7 +136,7 @@ async Task Update()
     File.Delete(At("ready"));
     if (Directory.Exists(At("app"))) Directory.Delete(At("app"), true);
     Directory.Move(At("app.new"), At("app"));
-    File.WriteAllText(At("ready"), schema);
+    File.WriteAllText(At("ready"), Build + schema);
     File.Delete(At("half"));
     Console.WriteLine("Ready. Run start.");
 }
@@ -156,8 +161,8 @@ async Task Create()
 void Certificate(string site, string name, Settings settings, int days)
 {
     using var key = RSA.Create(3072);
-    var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-    var names = new SubjectAlternativeNameBuilder(); names.AddDnsName("localhost");
+    var request = new CertificateRequest("CN=" + settings.Domain, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var names = new SubjectAlternativeNameBuilder(); names.AddDnsName(settings.Domain);
     request.CertificateExtensions.Add(names.Build());
     request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
     request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
@@ -181,6 +186,24 @@ async Task Account(string name, string mail)
     });
 }
 
+// Under a domain of its own the site answers a tunnel instead of this computer. Strangers then reach the sign-in, so it needs the challenge keys.
+void Domain(string name)
+{
+    if (name != "localhost" && !Regex.IsMatch(name, @"\A(?=.{4,253}\z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z")) throw new InvalidOperationException("Give a domain such as example.com, or localhost.");
+    var settings = Read("site") with { Domain = name, SiteKey = null, ChallengeKey = null };
+    if (name != "localhost")
+    {
+        using var lines = Console.IsInputRedirected ? new StreamReader(Console.OpenStandardInput()) : null;
+        settings = settings with { SiteKey = Typed("Turnstile site key: ", lines).Trim(), ChallengeKey = Secretly("Turnstile secret key: ", lines).Trim() };
+        if (settings.SiteKey == "" || settings.ChallengeKey == "" || settings.SiteKey == settings.ChallengeKey)
+            throw new InvalidOperationException("Both Turnstile keys are needed, and they differ. Nothing changed.");
+    }
+    File.WriteAllText(At("site", "config.new"), JsonSerializer.Serialize(settings));
+    File.Move(At("site", "config.new"), At("site", "config.json"), true);
+    Certificate("site", "site", settings, 390);
+    Console.WriteLine($"The site answers at https://{name} from the next start. Its certificate is new.");
+}
+
 // A short command shows its answer. Its errors go to its log.
 async Task<int> Tell(string name, ProcessStartInfo info, string? input = null)
 {
@@ -195,6 +218,13 @@ async Task<int> Tell(string name, ProcessStartInfo info, string? input = null)
     await process.WaitForExitAsync();
     File.WriteAllText(At("log", name + ".log"), await errors);
     return process.ExitCode;
+}
+
+// Visitors see the site key, so it shows while it is typed. The secret in its place is noticed that way.
+static string Typed(string question, StreamReader? lines)
+{
+    if (lines == null) Console.Write(question);
+    return (lines ?? Console.In).ReadLine() ?? "";
 }
 
 static string Secretly(string question, StreamReader? lines)
@@ -221,6 +251,7 @@ async Task Start()
     async Task Serve(NpgsqlConnection admin)
     {
         await Current(admin);
+        var origin = "https://" + settings.Domain;
         var content = await Content(admin);
         var account = await Login(admin, "account");
         await admin.CloseAsync();
@@ -230,18 +261,23 @@ async Task Start()
             await Launch("reader", dotnet, [At("app", "worker", "CatalogWorker.dll"), "serve"], At("app", "worker"), "http://127.0.0.1:", new()
                 { ["CATALOG_DATABASE"] = content["CATALOG_READER_DATABASE"], ["CATALOG_PORT"] = "5080", ["CATALOG_PHOTOS"] = At("site", "photos") });
             await Launch("renderer", node, ["start.mjs"], At("app", "web"), "Renderer listening", new()
-                { ["BFF_ORIGIN"] = "https://localhost", ["PORT"] = "5081", ["NODE_EXTRA_CA_CERTS"] = At("site", "keys", "site.pem") });
-            await Launch("accounts", dotnet, [At("app", "accounts", "Accounts.dll")], At("app", "accounts"), "Account service started.", new()
+                { ["BFF_ORIGIN"] = origin, ["CATALOG_ORIGIN"] = "http://127.0.0.1:5080", ["PORT"] = "5081" });
+            var service = new Dictionary<string, string>
             {
-                ["ACCOUNT_ORIGIN"] = "https://localhost", ["ACCOUNT_DATABASE"] = account,
+                ["ACCOUNT_ORIGIN"] = origin, ["ACCOUNT_DATABASE"] = account,
                 ["ACCOUNT_INDEX_KEY"] = settings.IndexKey, ["ACCOUNT_KEYRING"] = At("site", "keys", "ring"),
                 ["ACCOUNT_CERTIFICATE"] = At("site", "keys", "ring.pfx"), ["ACCOUNT_CERTIFICATE_PASSWORD"] = settings.CertificatePassword,
                 ["WEB_RENDERER"] = "http://127.0.0.1:5081", ["WEB_CATALOG"] = "http://127.0.0.1:5080",
                 ["Kestrel__Endpoints__Site__Url"] = "https://127.0.0.1:443",
                 ["Kestrel__Endpoints__Site__Certificate__Path"] = At("site", "keys", "site.pfx"),
                 ["Kestrel__Endpoints__Site__Certificate__Password"] = settings.CertificatePassword
-            });
-            if (!stop.Task.IsCompleted) Console.WriteLine("Open https://localhost/tr or https://localhost/en. Press Ctrl+C to stop.");
+            };
+            // Only the tunnel on this computer reaches the service then, and it names each visitor in headers that it overwrites.
+            if (settings.Domain != "localhost")
+                foreach (var (key, value) in new[] { ("ACCOUNT_EDGE", "127.0.0.1"), ("WEB_COUNTRY_HEADER", "X-Client-Country"), ("WEB_INDEXING", "open"),
+                    ("TURNSTILE_SITE_KEY", settings.SiteKey!), ("TURNSTILE_SECRET", settings.ChallengeKey!) }) service[key] = value;
+            await Launch("accounts", dotnet, [At("app", "accounts", "Accounts.dll")], At("app", "accounts"), "Account service started.", service);
+            if (!stop.Task.IsCompleted) Console.WriteLine($"Open {origin}/tr or {origin}/en. Press Ctrl+C to stop.");
             var needed = running.ToArray();
             // Asks once a day whether the videos still play. The pages do not depend on it.
             await Launch("content", dotnet, [At("app", "worker", "CatalogWorker.dll"), "content", At("app", "content"), "--watch"], At("app", "worker"), null, content);
@@ -352,10 +388,10 @@ static string Connection(string login, string password, string database) => new 
 
 Settings Read(string site) => JsonSerializer.Deserialize<Settings>(File.ReadAllText(At(site, "config.json"))) ?? throw new InvalidOperationException("config.json is empty.");
 
-// The database belongs to another version after a restore or a half finished update.
+// The database belongs to another version after a restore or a half finished update, and the build to an earlier launcher.
 async Task Current(NpgsqlConnection admin)
 {
-    if (await Schema(admin) != File.ReadAllText(At("ready"))) throw new InvalidOperationException("Run update first.");
+    if (Build + await Schema(admin) != File.ReadAllText(At("ready"))) throw new InvalidOperationException("Run update first.");
 }
 
 static async Task<string> Schema(NpgsqlConnection admin) =>
@@ -396,4 +432,4 @@ static void Copy(string from, string to)
     foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories)) File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
 }
 
-internal sealed record Settings(string IndexKey, string CertificatePassword, string DatabasePassword);
+internal sealed record Settings(string IndexKey, string CertificatePassword, string DatabasePassword, string Domain = "localhost", string? SiteKey = null, string? ChallengeKey = null);

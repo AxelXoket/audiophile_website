@@ -305,7 +305,11 @@ const scenarios = {
       assert.equal(await misses(more(page)),"","press area at "+width);
       // The tallest front decides the height. No card keeps empty room above its buttons on top of that.
       const spare = await page.locator("li[id^=card-] article").evaluateAll(cards => cards.map(card =>
-        card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p)")].map(el => el.getBoundingClientRect().bottom))));
+        card.lastElementChild.getBoundingClientRect().top - Math.max(...[...card.querySelectorAll("[id^=story-] > :not(:last-child) :is(small,p),[class*=_facts_]:empty")].map(el => {
+          // An empty line of facts keeps its place. The front ends where that place ends.
+          const { top, bottom } = el.getBoundingClientRect();
+          return el.matches(":empty") ? top+parseFloat(getComputedStyle(el).minHeight) : bottom;
+        }))));
       assert.ok(Math.min(...spare) <= 20,"room above the buttons at "+width+" "+spare);
       const inside = await openCard(page);
       assert.deepEqual(await sizes(page),before,"outer size at "+width);
@@ -354,6 +358,10 @@ const scenarios = {
       assert.deepEqual((await part.locator("li").allTextContents()).map(line => line.replace(/\s+/g," ").trim()),lines);
       assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34","threads/56"].map(name => "https://example.org/"+name));
       assert.equal(await part.getByText("Light clamp, dull low end.").count(),1);
+      // Every opinion ends with its source and its day. Only the word of a professional is announced.
+      const day = path.startsWith("/tr") ? "20 Ara 2026" : "20 Dec 2026", expert = path.startsWith("/tr") ? "Uzman incelemesi · " : "Expert review · ";
+      assert.deepEqual(await part.locator("p").allInnerTexts(),["Light clamp, dull low end.\nFixture Test · "+day,expert+"Fixture Test · "+day,"Fixture Test · "+day],"the line of an opinion");
+      assert.equal(await page.getByText(/^(Catalog ID|Katalog kodu)/).count(),0,"no internal number");
       if (capture) await part.screenshot({path:join(capture,"opinions-"+path.slice(1,3)+".png")});
       await page.context().close();
     }
@@ -364,6 +372,46 @@ const scenarios = {
     assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34"].map(name => "https://example.org/"+name));
     assert.equal(await part.locator("li").count(),0);
     await page.context().close();
+  },
+  async "a record that knows only its day shows no hour and keeps its day in every zone"() {
+    const day = "2026-12-20T00:00:00+00:00";
+    for (const [timezoneId,hour] of [["Europe/Istanbul","20 Dec 2026, 04:01 GMT+3"],["America/New_York","19 Dec 2026, 20:01 GMT-5"]]) {
+      const talk = Object.assign(conversation(["Ada"].map(name => [name])),{ price:context => {
+        const { lowestOffer, ...rest } = priced(context);
+        return { ...rest, lowestOffer:{ ...lowestOffer, observedAt:day }, opinions:undefined, reviews:[{ ...proof("threads/12"), category:"community", observedAt:day }] };
+      } });
+      const { page } = await visit("/en/products/one",{ timezoneId, talk });
+      const comment = page.locator("section[aria-label='Product comments'] article time").first(), offer = page.getByText("Lowest delivered total").locator("time");
+      await comment.waitFor();
+      const told = place => place.evaluate(node => [node.textContent,node.title]);
+      assert.deepEqual([await told(offer),await told(page.locator("section[aria-label='Listener opinions'] time")),(await told(comment))[0]],
+        [["20 Dec 2026",day],["20 Dec 2026",day],hour],timezoneId);
+      await page.context().close();
+    }
+  },
+  async "an empty list of measures speaks only where no description stands"() {
+    for (const [path,line] of [["/en/products/one","No verified specifications available."],["/tr/products/one","Doğrulanmış teknik veri bulunmuyor."]]) for (const told of [true,false]) {
+      const { page } = await visit(path,{ talk:Object.assign(conversation(),{ price:() => ({ fields:[], ...!told && { editorial:undefined } }) }) });
+      await page.locator("section[aria-label='Listener opinions'],section[aria-label='Dinleyici görüşleri']").waitFor();
+      assert.equal(await page.getByText(line).count(),told ? 0 : 1,[path,told].join(" "));
+      await page.context().close();
+    }
+  },
+  async "the picture of a model stays beside a long description on a wide screen"() {
+    for (const [width,stays] of [[1280,true],[390,false]]) {
+      const { page } = await visit("/en/products/one",{ viewport:{ width, height:800 }, talk:Object.assign(conversation(),{ picture:photo, words:(describe+" ").repeat(60) }) });
+      const picture = page.locator("article > [class*=pictures]");
+      await picture.waitFor();
+      const [room,top] = await picture.evaluate(async node => {
+        const text = node.parentElement, room = text.offsetHeight-node.offsetHeight;
+        scrollTo({ top:text.getBoundingClientRect().top+scrollY+room/2, behavior:"instant" });
+        await new Promise(requestAnimationFrame);
+        return [room,node.getBoundingClientRect().top];
+      });
+      assert.ok(room > 400,"the description is longer than the picture, "+width);
+      if (stays) assert.equal(top,24,"beside the text"); else assert.ok(top < -100,"scrolls away on a phone, "+top);
+      await page.context().close();
+    }
   },
   async "a photo never hides the keyboard outline"() {
     for (const theme of ["light","dark"]) {
@@ -1088,7 +1136,7 @@ const scenarios = {
       }
       for (const n of [1,2,3]) assert.ok(lefts[n] >= lefts[n-1]+6,"level "+n+" moves in "+lefts);
       const lines = await page.locator("[id^=replies-]").evaluateAll(rows => rows.map(row => parseFloat(getComputedStyle(row).borderInlineStartWidth)));
-      assert.deepEqual(lines,[1,1,1,0,0],"thread lines");
+      assert.deepEqual(lines,[0,0,0,0,0],"no line beside a reply");
       assert.ok(lefts[4] === lefts[3] && lefts[5] === lefts[3],"deep levels keep the line length "+lefts);
       assert.equal(await text(note(page,5)).innerText(),"↳ Di · Note 4 by Di");
       assert.ok((await text(note(page,4)).innerText()).startsWith("Note 4"));
@@ -2172,14 +2220,13 @@ const scenarios = {
       await page.context().close();
     }
   },
-  async "a card without an outside source for its model says so in words about the model"() {
+  async "a card without an outside source for its model keeps silent about it"() {
     for (const tr of [true,false]) for (const width of [320,1280]) for (const theme of ["light","dark"]) {
       const fail = part => [tr ? "tr" : "en",width,theme,part].join(" | ");
       const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, theme });
       await settled(page);
       const notes = first(page).locator("small");
-      assert.deepEqual(await notes.allInnerTexts(),[tr ? "Model adı için dış kaynak yok" : "No external source for the model name"],fail("names the model"));
-      assert.ok(await legible(notes) >= 4.5,fail("legible"));
+      assert.deepEqual(await notes.allInnerTexts(),[],fail("no line"));
       assert.equal(await sideways(page),0,fail("sideways scroll"));
       await page.context().close();
     }
@@ -2191,6 +2238,18 @@ const scenarios = {
     assert.deepEqual([await notes.allInnerTexts(),await notes.getByRole("link",{ name:"Reference", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel]))],
       [["Manufacturer Reference 20 Dec 2026"],[["https://identity.example/0","noreferrer"]]],"en | only without a source");
     await page.context().close();
+    // The card is as tall with the line as without it.
+    for (const width of [390,1280]) {
+      const tall = await Promise.all([sources,undefined].map(async known => {
+        const { page } = await visit("/en/catalog",{ viewport:{ width, height:800 }, talk:Object.assign(conversation(),{ version:2, sources:known }) });
+        await settled(page);
+        await (known ? page.locator("li small") : page.locator("li [class*=facts]:empty")).first().waitFor();
+        const height = await page.locator("li article").first().evaluate(node => node.offsetHeight);
+        await page.context().close();
+        return height;
+      }));
+      assert.equal(tall[1],tall[0],"the height of a card without a source at "+width);
+    }
   },
   async "a compared model without a price says so where the price of the others stands"() {
     const rows = context => [{ ...item("one","Reference 01"), ...priced(context) },item("two","Monitor 02")];

@@ -31,12 +31,12 @@
   --wave-hi:#4d93a9;
   --motion:cubic-bezier(.22,.65,.32,1);
   --focus:#2e7288;
-  --shade:#21170c12;
+  --shade:#0f232b12;
   --content:min(89.6%,1536px);
   --veil:#17161547;
   --hover:#f1efeb;
   --on:#fff;
-  --danger:#a12c32;
+  --danger:#a82340;
   --edge:color-mix(in srgb,var(--sub) 85%,var(--ground));
   --corner:8px;
   --field:48px;
@@ -61,7 +61,7 @@
   --veil:#03030a99;
   --hover:#28282e;
   --on:#121214;
-  --danger:#ffaca5;
+  --danger:#ff9fb2;
 }
 
 .wrap{width:var(--content);margin-inline:auto}
@@ -99,7 +99,7 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
   .nav a:not([aria-current],[data-next]):hover::after{transform:scaleX(.5)}
 }
 .head a:active{color:var(--wave-hi)}
-.banner{position:relative;isolation:isolate;border-bottom:1px solid #211b1410;background:var(--soft);overflow:hidden}
+.banner{position:relative;isolation:isolate;border-bottom:1px solid #0f232b10;background:var(--soft);overflow:hidden}
 .banner::before{content:"";position:absolute;inset:0;z-index:-1;background:url("./assets/hero.webp") 50% 49%/cover no-repeat}
 .banner>.wrap{display:flex;align-items:center;min-height:clamp(232px,17.4vw,306px);padding-block:36px}
 .intro {color:#1c1c1e}
@@ -157,6 +157,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
   --film-ink:#15262d;--film-halo:#dcebf1;--tint:#dcecf2;--glow:0 2px 8px -2px #2c5a6b52;--rim:#4f869b,#4b8a90,#558ca1,#4b8a90,#4f869b;--thin:#9cc6d5,#d8c7a0,#b5d8e4,#dccba6,#9cc6d5;
   --bar:#5f9ab3a6;--tip:#5f9ab353;--stars:url("./assets/stars.svg");--dust:none;
+  /* A raised button is flat. Its tone and the shadow under it lift it off the page. A notice lies on the page in a paler ice. */
+  --raise:#f7fafa;--note:#ecf5f8;--warm:#f6ecd8;--lift:0 1px 2px #2c5a6b1f,0 4px 10px -4px #2c5a6b4d;
   /* The light that runs around a card. */
   --tide:transparent 0deg 260deg,#9cc6d566 286deg,#8dbccd 315deg,#c4e0ea 336deg,#d8c7a0 352deg,transparent 360deg
 }
@@ -165,10 +167,11 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 :global(html[data-theme=dark]) .site{
   --film:radial-gradient(90% 130% at 50% 125%,#3f5b66,#375059 55%,#2f464f) padding-box;
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
-  --film-ink:#eaf7fc;--film-halo:#344b55;--tint:#2b3d46;--glow:inset 0 1px #ffffff1f,0 0 22px -4px #a9d8e880;--rim:#8dbccd,#d8c7a0,#c4e0ea,#d1bf95,#9cc6d5,#8dbccd;--thin:#8dbccd80,#d8c7a080,#c4e0ea80,#d1bf9580,#8dbccd80;
-  --bar:#b9e2ef2a;--tip:#b9e2ef1c;--dust:saturate(.45) brightness(2.2)
+  --film-ink:#eaf7fc;--film-halo:#344b55;--tint:#2b3d46;--glow:inset 0 1px #ffffff1f,0 0 22px -4px #a9d8e880;--rim:#8dbccd,#d8c7a0,#c4e0ea,#d1bf95,#9cc6d5,#8dbccd;--thin:#8dbccd80,#ece3cf80,#c4e0ea80,#ece3cf80,#8dbccd80;
+  --bar:#b9e2ef2a;--tip:#b9e2ef1c;--dust:saturate(.45) brightness(2.2);
+  --raise:#222328;--note:#232d33;--warm:#d8c7a02b;--lift:0 1px 2px #00000080,0 6px 14px -4px #000
 }
-.site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick){
+.site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick,.raised){
   --face:var(--ground);--hold:var(--thin);--halo:var(--face);--mist:color-mix(in srgb,var(--halo) calc(var(--sky,0)*100%),#0000);
   position:relative;isolation:isolate;overflow:clip;padding-inline:14px;color:var(--ink);border:1px solid #0000;border-radius:var(--corner);
   background:linear-gradient(var(--face) 0 0) padding-box,conic-gradient(from var(--from,200deg),var(--hold)) border-box;
@@ -187,13 +190,20 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   /* The stars are one seamless tile, and it drifts by its own width. */
   &::after{inset:0 -360px 0 0;background:var(--stars) 0 0/360px 48px;filter:var(--dust);animation:stars 40s linear infinite var(--turn,paused)}
   /* A pressed one holds one flat tone. Only the one that acts takes the film, so it stands out in every row. */
-  &:is(.pick:has(:checked),[aria-pressed=true]:not(.theme)){--face:var(--tint);--hold:var(--rim);color:var(--film-ink)}
+  /* A raised one stays quieter than its neighbours: its own tone lies half over the rim. */
+  &.raised{
+    --face:var(--raise);box-shadow:var(--lift);
+    background:linear-gradient(104deg,#0000 38%,var(--wash,#0000)) padding-box,linear-gradient(var(--face) 0 0) padding-box,
+      linear-gradient(color-mix(in srgb,var(--face) 58%,#0000) 0 0) border-box,conic-gradient(from 200deg,var(--hold)) border-box
+  }
+  &.raised[aria-current]{--wash:var(--warm)}
+  &:is(.pick:has(:checked),[aria-pressed=true]:not(.theme),.raised[aria-current]){--face:var(--tint);--hold:var(--rim);color:var(--film-ink)}
   &:is(.tune,.primary,form:not([action="/auth/google"]) button:not([type=button],[aria-label])){--halo:var(--film-halo);color:var(--film-ink);box-shadow:var(--glow),var(--cover,0 0 #0000);background:var(--fill)}
   /* A final one deletes for good. The danger color takes the place of the iridescence and the stars. */
   &[data-final]{
     --rim:var(--danger),var(--danger);--thin:var(--rim);--wave-hi:var(--danger);--stars:none;--bar:#0000;--tip:#0000;color:var(--danger);
     &[aria-label]{--thin:color-mix(in srgb,var(--danger) 60%,var(--ground)),color-mix(in srgb,var(--danger) 60%,var(--ground))}
-    @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--face:color-mix(in srgb,var(--danger) 9%,var(--ground))}}
+    @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--face:var(--raise)}}
   }
   /* An icon and an action inside a line are small. Under a pointer only the rim lights up. They leave room for a finger around them. */
   &:where([aria-label],[aria-expanded]:not(section>*),[aria-pressed]:not(.controls>*),.pick):where(:not(.tune)){
@@ -290,6 +300,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .save[aria-pressed=true] svg{animation:mark .39s var(--motion)}
 @keyframes mark{0%{transform:translateY(-3px)}50%{transform:translateY(2px)}100%{transform:none}}
 .facts{padding:0 20px 14px;flex:1}
+/* The place of the source line stays, so a card keeps its size without one. */
+.facts:empty{min-height:calc(1lh + 14px);font-size:12px}
 .connections{font-size:13px;overflow-wrap:anywhere}
 .connections summary{cursor:pointer;font-size:12px;min-block-size:var(--link-height);padding-block:5px;line-height:1.35;font-weight:550}
 @media(hover:hover){.connections summary:hover{color:var(--signal)}}
@@ -437,7 +449,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .single,.compare{display:grid;gap:22px;margin:40px 0 32px}
 .single>article,.compare>article,.site>.wrap>section{padding:clamp(18px,3vw,50px);background:var(--ground);border:1px solid var(--line);border-radius:9px;min-width:0}
 .single>article{display:flow-root}
-.single>article>.pictures{float:left;width:46%;margin:0 5% 2% 0}
+.single>article>.pictures{float:left;width:46%;margin:0 5% 2% 0;position:sticky;top:24px}
 .single>article>:not(.pictures,h1){margin-left:51%}
 .single>article>h1,.compare>article>h1{font-size:clamp(28px,3.8vw,54px);margin-bottom:26px}
 .single>article>*+*,.compare>article>*+*,.site>.wrap>section>*+*{margin-top:12px}
@@ -506,7 +518,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   /* The sticky pager below takes 53px of the window. */
   .viewer{min-height:calc(94dvh - 53px)}.pager{position:sticky;bottom:0;z-index:2;width:auto;padding:4px 16px;color:var(--ink);background:var(--ground);border-top:1px solid var(--line)}
   .modal:has(.pager){scroll-padding:48px 0 60px}
-  .single>article>.pictures{float:none;width:100%;margin:0}
+  .single>article>.pictures{float:none;width:100%;margin:0;position:static}
   .single>article>:not(.pictures,h1){margin-left:0}
   .compare{gap:10px;grid-auto-columns:calc(50% - 5px)}.compare>article{padding:10px}
   .compare .specs>div{display:block}.compare .specs dd{text-align:left}
@@ -538,7 +550,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .info,.brand{font-size:12px}.model{font-size:clamp(16px,4.45vw,20px)}
   .save svg{width:17px}
   .story{padding:0 10px 12px;font-size:13px}.crown{margin-inline:-10px;padding-inline:10px 0}
-  .facts{padding:0 10px 10px}
+  .facts{padding:0 10px 10px}.facts:empty{min-height:calc(2lh + 10px)}
   /* An open card takes both columns, over the card beside it, so its text gets a full line. Its front stays where it was, and no other card moves. */
   .grid[data-list=false] li:has([data-open]:not([data-front])){
     z-index:3;--front:calc((100cqi - 12px)/2);--around:-1px calc(-100% - 13px);

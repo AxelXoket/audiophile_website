@@ -18,7 +18,7 @@ internal static class AccessEndpoints
     private const string Challenge = "__Host-factor";
     private const string Reset = "__Host-reset";
     internal sealed record Signup(string? Username, string? Email, string? Password, string? Confirmation,
-        string? Captcha, string? Language = null);
+        string? Captcha, string? Language = null, bool? Adult = null);
     internal sealed record Forgotten(string? Email, string? Language, string? Captcha);
     internal sealed record NewPassword(string? Code, string? Password, string? Confirmation);
     internal sealed record Login(string? Identifier, string? Password, bool Remember, string? Captcha);
@@ -73,7 +73,7 @@ internal static class AccessEndpoints
                 string? language = null;
                 if (form.TryGetValue("registerLanguage", out var languages))
                 {
-                    if (!web || languages.Count != 1 || languages[0] is not ("en" or "tr"))
+                    if (!web || languages.Count != 1 || languages[0] is not ("en" or "tr") || form["adult"] != "true")
                         return Results.Problem(statusCode: 422);
                     language = languages[0];
                 }
@@ -187,13 +187,15 @@ internal static class AccessEndpoints
         var name = input.Username?.Trim().ToLowerInvariant() ?? "";
         var mail = input.Email?.Trim().ToLowerInvariant() ?? "";
         if (input.Password is not { } password || password != input.Confirmation ||
-            !ValidAccount(name, mail, password) || input.Language is not (null or "tr" or "en"))
+            !ValidAccount(name, mail, password) || input.Language is not (null or "tr" or "en") ||
+            // An account is for adults. The statement is asked for and not kept.
+            input.Adult != true)
             return Results.Problem(statusCode: 422);
         if (delivery.RegisterWait(http.Request.Cookies[Registration], name, mail) is > 0 and var seconds)
             return AccessSecurity.Limited(http, seconds);
         if (await access.Check(http, "register", input.Captcha, mail) is { } denied) return denied;
         if (!access.MailEnabled) return Results.Problem(statusCode: 503);
-        var hash = await access.Password(password, true, null, ct);
+        var hash = await access.Password(password, null, ct);
         if (hash == null) return AccessSecurity.Limited(http, 1);
         var receipt = delivery.Enqueue(name, mail, hash, input.Language ?? "en", http.Request.Cookies[Registration]);
         if (receipt == null) return Results.Problem(statusCode: 503);
@@ -255,7 +257,7 @@ internal static class AccessEndpoints
         if (await Judged(null) is not "weak" and var wrong) return Refused(wrong);
         // One code pays for ten hashes, so its holder cannot keep the service busy with it.
         if (await access.Hit("reset/ticket", Convert.ToHexString(proof.Ticket), ct) > 10) return AccessSecurity.Limited(http);
-        var hash = await access.Password(password, true, null, ct);
+        var hash = await access.Password(password, null, ct);
         if (hash == null) return AccessSecurity.Limited(http, 1);
         var result = await Judged(hash);
         if (result is "weak") return Results.Problem(statusCode: 422);
@@ -280,6 +282,7 @@ internal static class AccessEndpoints
         if (id.Length is 0 or > 254 || input.Password is not { } password || !ValidPasswordLength(password, 1))
             return Results.Problem(statusCode: 422);
         if (await access.Check(http, "login", input.Captcha, id) is { } denied) return denied;
+        if (await access.Spend(http, "login", id) is { } spent) return spent;
         string? hash = null;
         Guid member = default;
         long started = 0;
@@ -290,9 +293,10 @@ internal static class AccessEndpoints
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             if (await rows.ReadAsync(ct)) (member, hash, started) = (rows.GetGuid(0), rows.GetString(1), rows.GetInt64(2));
         }
-        var verified = await access.Password(password, false, hash, ct);
+        if (hash == null) return AccessSecurity.Told(401, "account_not_found");
+        var verified = await access.Password(password, hash, ct);
         if (verified == null) return AccessSecurity.Limited(http, 1);
-        if (verified.Length == 0) return Results.Problem(statusCode: 401);
+        if (verified.Length == 0) return AccessSecurity.Told(401, "password_wrong");
         return await Begin(http, null, member, input.Remember, started, hash: verified);
     }
 

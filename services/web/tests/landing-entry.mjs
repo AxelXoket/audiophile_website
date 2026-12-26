@@ -419,7 +419,7 @@ async function visitAccount(page,origin,path,area) {
   assert.equal(await links.count(),1);
   await links.click();
   await page.waitForURL(url=>url.origin===origin && url.pathname==="/"+lang+"/"+area);
-  const expected=area==="register"?["username","email","password","confirmation"]:["identifier","password","remember"];
+  const expected=area==="register"?["adult","username","email","password","confirmation"]:["identifier","password","remember"];
   for(const name of expected) await page.locator('input:visible[name="'+name+'"]').waitFor();
   await page.locator('form[action="/auth/google"] button:enabled').waitFor();
   assert.equal(await page.locator('form[action="/auth/google"] [name=registerLanguage]').count(),Number(area==="register"));

@@ -99,7 +99,7 @@ public sealed partial class CatalogTests
 
     private const string Pass = "A synthetic test phrase 93!";
     private static object RegistrationBody(string? captcha = null, string confirmation = Pass) =>
-        new { username = "Listener", email = "listener@example.invalid", password = Pass, confirmation, captcha };
+        new { username = "Listener", email = "listener@example.invalid", password = Pass, confirmation, captcha, adult = true };
 
     private static async Task RefreshToken(HttpClient client)
     {
@@ -165,7 +165,7 @@ public sealed partial class CatalogTests
         provider.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            var other = new { username = "other", email = "other@example.invalid", password = Pass, confirmation = Pass };
+            var other = new { username = "other", email = "other@example.invalid", password = Pass, confirmation = Pass, adult = true };
             using var a = await Post(client, "/auth/register", other, 202).WaitAsync(TimeSpan.FromSeconds(3), Cancel);
             using var b = await Post(client, "/auth/register", RegistrationBody(), 202);
             Assert.Empty(await a.Content.ReadAsByteArrayAsync(Cancel));
@@ -269,7 +269,7 @@ public sealed partial class CatalogTests
             _ => string.Concat(Enumerable.Repeat(note, count - 1)) + "\U0001F3B6"
         };
         var confirmation = sample == "different" ? password[..^2] + note : password;
-        var body = new { username = "listener", email = "listener@example.invalid", password, confirmation };
+        var body = new { username = "listener", email = "listener@example.invalid", password, confirmation, adult = true };
         using var signup = await Post(client, "/auth/register", body, status);
         if (status == 422)
         {
@@ -326,6 +326,27 @@ public sealed partial class CatalogTests
         Assert.Equal(1, await seed.ExecuteNonQueryAsync(Cancel));
         using var reply = await Post(client, "/auth/login", new { identifier = "listener", password }, 204);
         Assert.Equal(stored, await Scalar(admin, "SELECT password_hash FROM accounts.member"));
+    }
+
+    // The form asks for the statement of age. A client that leaves it out or denies it opens no account.
+    [Theory]
+    [InlineData("", 422)]
+    [InlineData(",\"adult\":null", 422)]
+    [InlineData(",\"adult\":false", 422)]
+    [InlineData(",\"adult\":\"true\"", 400)]
+    [InlineData(",\"adult\":true", 202)]
+    public async Task ARegistrationStatesThatTheVisitorIsAnAdult(string said, int status)
+    {
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(await Published(), "test_account"), configure: provider.Configure);
+        using var client = await host.Client();
+        await RefreshToken(client);
+        using var payload = new StringContent(
+            $$"""{"username":"Listener","email":"listener@example.invalid","password":"{{Pass}}","confirmation":"{{Pass}}"{{said}}}""", Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync("/auth/register", payload, Cancel);
+        Assert.Equal(status, (int)response.StatusCode);
+        if (status == 202) await provider.ReadCode();
+        else Assert.False(provider.Attempt.Task.IsCompleted);
     }
 
     [Theory]
@@ -393,6 +414,34 @@ public sealed partial class CatalogTests
         await RefreshToken(other);
         await Request(other, HttpMethod.Delete, "me", 204);
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+    }
+
+    [Theory]
+    [InlineData("listener", "wrong", "password_wrong")]
+    [InlineData("LISTENER@example.invalid", "wrong", "password_wrong")]
+    [InlineData("stranger", Pass, "account_not_found")]
+    [InlineData("stranger@example.invalid", Pass, "account_not_found")]
+    public async Task ASignInSaysWhetherTheAccountOrThePasswordIsWrong(string identifier, string password, string said)
+    {
+        var db = await Published();
+        using var provider = new LocalAccess();
+        await using var host = new AccountHost(fixture.Connection(db, "test_account"), 1, provider.Configure);
+        using var client = await host.Client();
+        await Signup(client, provider);
+        using var answer = await Post(client, "/auth/login", new { identifier, password }, 401);
+        Assert.Equal(said, await Said(answer));
+        Assert.False(answer.Headers.Contains("Set-Cookie"));
+        Assert.Single(provider.Mails);
+        // A name without an account counts like any other: sixty attempts of one network and not one more.
+        await using var admin = await fixture.Connect(db);
+        await using (var count = new NpgsqlCommand("UPDATE accounts.throttle SET hits=59 WHERE bucket=$1 AND hits=1", admin))
+        {
+            count.Parameters.AddWithValue(host.Access.Index("login/net", "127.0.0.1"));
+            Assert.Equal(1, await count.ExecuteNonQueryAsync(Cancel));
+        }
+        await Post(client, "/auth/login", new { identifier, password, captcha = "action" }, 401);
+        using var limited = await Post(client, "/auth/login", new { identifier, password, captcha = "action-factor" }, 429);
+        Assert.Equal("600", Wait(limited));
     }
 
     [Theory]
@@ -519,20 +568,22 @@ public sealed partial class CatalogTests
         using var browser = await host.Client();
         await using var admin = await fixture.Connect(db);
         var csrf = (string)(await browser.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
-        FormUrlEncodedContent Form(string lang, string web = "true") => new(new Dictionary<string, string>
+        FormUrlEncodedContent Form(string lang, string web = "true", string adult = "true") => new(new Dictionary<string, string>
         {
-            ["__RequestVerificationToken"] = csrf, ["web"] = web, ["registerLanguage"] = lang, ["remember"] = "true"
+            ["__RequestVerificationToken"] = csrf, ["web"] = web, ["registerLanguage"] = lang, ["remember"] = "true", ["adult"] = adult
         });
         using var invalid = await browser.PostAsync("/auth/google", Form("../account"), Cancel);
         Assert.Equal(422, (int)invalid.StatusCode);
         using var missing = await browser.PostAsync("/auth/google", Form(language, "false"), Cancel);
         Assert.Equal(422, (int)missing.StatusCode);
-        foreach (var bad in new[] { "registerLanguage", "captcha" })
+        using var young = await browser.PostAsync("/auth/google", Form(language, adult: "false"), Cancel);
+        Assert.Equal(422, (int)young.StatusCode);
+        foreach (var bad in new[] { "registerLanguage", "captcha", "adult" })
         {
             using var malformed = new FormUrlEncodedContent(new List<KeyValuePair<string, string>>
             {
-                new("__RequestVerificationToken", csrf), new("web", "true"), new("registerLanguage", language),
-                new(bad, bad == "captcha" ? new string('a', 2049) : language)
+                new("__RequestVerificationToken", csrf), new("web", "true"), new("registerLanguage", language), new("adult", "true"),
+                new(bad, bad == "captcha" ? new string('a', 2049) : bad == "adult" ? "true" : language)
             });
             using var response = await browser.PostAsync("/auth/google", malformed, Cancel);
             Assert.Equal(422, (int)response.StatusCode);
@@ -583,7 +634,7 @@ public sealed partial class CatalogTests
         using var other = await host.Client();
         var csrf = (string)(await other.GetFromJsonAsync<JsonNode>("/auth/session", Cancel))!["csrfToken"]!;
         using var form = new FormUrlEncodedContent(new Dictionary<string,string> {
-            ["__RequestVerificationToken"] = csrf, ["web"] = "true", ["registerLanguage"] = "tr"
+            ["__RequestVerificationToken"] = csrf, ["web"] = "true", ["registerLanguage"] = "tr", ["adult"] = "true"
         });
         using var registration = await host.Login(other, "181", form: form);
         Assert.Equal("/tr/login#registered", registration.Headers.Location?.OriginalString);
@@ -709,14 +760,16 @@ public sealed partial class CatalogTests
             counter.Parameters.AddWithValue(attempt - 1);
             counter.Parameters.AddWithValue(expired);
             counter.Parameters.AddWithValue(network ? 3 : 2);
-            Assert.Equal(1, await counter.ExecuteNonQueryAsync(Cancel));
+            // A name has two counts: one asks for the challenge, the other ends the password checks.
+            Assert.Equal(network ? 1 : 2, await counter.ExecuteNonQueryAsync(Cancel));
         }
         using var next = await host.Client();
         await RefreshToken(next);
         var request = new { identifier = "Listener", password = Pass, captcha = attempt >= 20 && !expired ? "action" : null };
         using var result = await Post(next, "/auth/login", request, status);
         Assert.Equal(status == 429 ? "600" : null, Wait(result));
-        Assert.Equal(status == 204 && request.captcha != null ? 1 : 0, provider.Captchas);
+        // Only the limit of the network is judged before the challenge.
+        Assert.Equal(request.captcha != null && (status == 204 || !network) ? 1 : 0, provider.Captchas);
         await Request(first, HttpMethod.Get, "me", 200);
         await Request(next, HttpMethod.Get, "me", status == 204 ? 200 : 401);
         if (status != 204)
@@ -737,10 +790,28 @@ public sealed partial class CatalogTests
         Assert.Equal(status == 429 ? 3L : 4L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
     }
 
+    [Fact]
+    public async Task RequestsThatSolveNoChallengeCannotKeepAMemberOut()
+    {
+        await using var stage = await Opened(edge: true);
+        var (_, provider, host, admin) = stage;
+        using var member = await Guest(host, "198.51.100.1");
+        await Signup(member, provider);
+        await Execute(admin, "DELETE FROM accounts.throttle");
+        using var stranger = await Guest(host, "198.51.100.2");
+        for (int asked = 1; asked <= 30; asked++)
+            await Post(stranger, "/auth/login", new { identifier = "listener", password = "wrong" }, asked <= 3 ? 401 : 403);
+        // The member is asked for a challenge as well, and then signs in.
+        using var device = await Guest(host, "198.51.100.3");
+        await Post(device, "/auth/login", new { identifier = "listener", password = Pass }, 403);
+        await Post(device, "/auth/login", new { identifier = "listener", password = Pass, captcha = "action" }, 204);
+    }
+
     private static string? Wait(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Retry-After", out var values) ? string.Join(",", values) : null;
 
-    // The wait may not show whether an identifier has an account, or how long its count has been running.
+    // The wait is the same whether an identifier has an account or not, and does not show how long its count has
+    // been running.
     [Fact]
     public async Task ALimitedSignInAnswersTheSameForAnyIdentifier()
     {
@@ -750,7 +821,7 @@ public sealed partial class CatalogTests
         using var client = await host.Client();
         await Signup(client, provider);
         await using var admin = await fixture.Connect(db);
-        // Only the two identifier counts of this test stay at one.
+        // Only the two counts of each identifier stay at one.
         await Execute(admin, "UPDATE accounts.throttle SET hits=900");
         var identifiers = new[] { "listener", "stranger" };
         foreach (var identifier in identifiers)
@@ -765,12 +836,13 @@ public sealed partial class CatalogTests
                     THEN interval '1 minute' ELSE interval '9 minutes' END
             WHERE hits=1
             """, admin))
-            Assert.Equal(2, await counts.ExecuteNonQueryAsync(Cancel));
+            Assert.Equal(4, await counts.ExecuteNonQueryAsync(Cancel));
         var answers = new List<string>();
         foreach (var identifier in identifiers)
         {
             await RefreshToken(client);
-            using var limited = await Post(client, "/auth/login", new { identifier, password = Pass }, 429);
+            var captcha = identifier == "listener" ? "action" : "action-factor";
+            using var limited = await Post(client, "/auth/login", new { identifier, password = Pass, captcha }, 429);
             Assert.Equal("600", Wait(limited));
             Assert.False(limited.Headers.Contains("Set-Cookie"));
             var problem = (await limited.Content.ReadFromJsonAsync<JsonNode>(Cancel))!.AsObject();
@@ -822,7 +894,7 @@ public sealed partial class CatalogTests
             using var login = await Post(client, "/auth/login", new { identifier = "listener", password = Pass }, 429);
             Assert.Equal("1", Wait(login));
             using var register = await Post(client, "/auth/register", new {
-                username = "Second", email = "second@example.invalid", password = Pass, confirmation = Pass
+                username = "Second", email = "second@example.invalid", password = Pass, confirmation = Pass, adult = true
             }, 429);
             Assert.Equal("1", Wait(register));
         }
@@ -1000,7 +1072,7 @@ public sealed partial class CatalogTests
         var password = Pass + "e\u0301";
         var changed = change == "case" ? password.ToLowerInvariant() : password.Normalize();
         Assert.NotEqual(password, changed);
-        var body = new { username = "listener", email = "listener@example.invalid", password, confirmation = password };
+        var body = new { username = "listener", email = "listener@example.invalid", password, confirmation = password, adult = true };
         using var registration = await Post(client, "/auth/register", body, 202);
         using var verified = await Post(client, "/auth/verify-email", new { code = await provider.ReadCode() }, 204);
         using var different = await Post(client, "/auth/login", new { identifier = body.username, password = changed }, 401);

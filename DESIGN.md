@@ -51,11 +51,14 @@ Every button takes its look from one block in `services/web/app/atelier.module.c
 |---|---|---|---|
 | Filled | Only the one that acts | An iridescent rim around a pale film by day and lit dark glass at night | Fine stars drift over a faint frequency line, and the film keeps its color |
 | Plain | Every other button with words | A thin iridescent rim | The same stars and frequency line |
+| Raised | A place in the menu of a section | One flat tone inside a veiled rim, with a soft shadow under it. The current place takes the ice tone, which turns to champagne at its end | The same stars and frequency line |
 | Pressed | A chosen or pressed one | One flat ice tone inside the full rim | The same as before the press |
 | Small | An icon, or an action inside a line | A thin iridescent rim in a circle or a pill | The rim takes its full strength, without stars |
 | Final | One that deletes for good | A danger rim and danger words, with a softer rim inside a line | One soft danger tone, without stars |
 
 Nothing moves at rest, and only the button under the pointer moves. Reduced motion shows the same picture and holds it still. The words keep at least 4.5:1 over the film, and a halo keeps the stars away from the letters. The rim of a filled button keeps 3:1 against the surface behind it. A small button may be drawn smaller than 44 px, never pressed smaller. A final button is never filled, and no other button takes the danger color. A button that is shut for a while shows the time left in full ink.
+
+A notice is a pale ice tone that turns to champagne at its end, with the corner of a button and no line down its side. A refusal keeps that face and takes a danger rim. No color of the interface reads as brown: the danger color never tints a face, and a warm tone stays as light as champagne.
 
 Separate the rows of a list by 8, 12 or 16 px above and below the text.
 

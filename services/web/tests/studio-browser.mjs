@@ -2301,6 +2301,12 @@ async function behavior() {
     await page.goto(origin+"/"+lang+"/register?verify=google");
     const action=page.locator("form[action='/auth/google']");
     await action.locator("button:enabled").waitFor();
+    // The page after the human check is a new one: it sends nothing before its own question is answered.
+    const sent=registrations.length;
+    await action.locator("button").click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(registrations.length,sent);
+    await page.locator("input[name=adult][type=checkbox]").check();
     await action.locator("button").click();
     await page.waitForURL("**/"+lang+"/login*");
     await page.locator("form[action='/auth/google'] button:enabled").waitFor();
@@ -2317,6 +2323,7 @@ async function behavior() {
   const pass = "Studio test only 17";
   for (const [field,value] of Object.entries({username:"studio",email:"test@example.invalid",password:pass,confirmation:pass+" "}))
     await page.locator("[name="+field+"]").fill(value);
+  await page.getByRole("checkbox",{name:"I am 18 or older.",exact:true}).check();
   await button("Continue").click();
   await page.getByText("Passwords do not match.").waitFor();
   assert.equal(submitted,0);

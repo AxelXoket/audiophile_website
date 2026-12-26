@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2192_passed-success?style=flat-square" alt="2192 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-301_passed-success?style=flat-square" alt="301 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2210_passed-success?style=flat-square" alt="2210 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-303_passed-success?style=flat-square" alt="303 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -99,7 +99,7 @@ The account service is the only public entry. The renderer, the reader and Postg
 | [Architecture](docs/architecture.md) | Request and service boundaries |
 | [Database design](ddd.md) | Tables, roles and retention |
 | [Content permissions](docs/content.md) | What a source allows. Read it before changing a route or source |
-| [Deployment](docs/deployment.md) | One computer or a server |
+| [Deployment](docs/deployment.md) | One computer, a domain or a server |
 
 ## Privacy and Security
 
@@ -137,7 +137,7 @@ The first update ends with these lines:
 Ready. Run start.
 ```
 
-Open `https://localhost/en` or `https://localhost/tr`. The browser warns about the certificate until you trust it. The [deployment guide](docs/deployment.md#on-one-computer) covers that step, updates and backups.
+Open `https://localhost/en` or `https://localhost/tr`. The browser warns about the certificate until you trust it. The [deployment guide](docs/deployment.md#on-one-computer) covers that step, updates, backups and a [domain that leads to this computer](docs/deployment.md#under-a-domain-from-this-computer).
 
 ### Try the synthetic demo
 
@@ -209,13 +209,13 @@ The [catalog API guide](services/public-api/README.md) covers filters, search, p
 
 ## Verification
 
-The full run on 26 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
+The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,192 passed. Two of them carried an outdated expectation and passed after its correction |
+| Database and service tests | 2,210 passed. Two of them ran out of time while connecting on a busy computer and passed when they ran again on their own |
 | Catalog checks | No failures |
-| Web unit tests | 301 passed |
+| Web unit tests | 303 passed |
 | Content tests | 39 passed |
 | Browser checks | 17 separate checks passed |
 | Complete site over HTTPS | 2 passed |

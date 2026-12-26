@@ -7,8 +7,8 @@ import { drawingNote, drawingOf } from "./illustrations";
 import { LocalTime } from "./Reading";
 
 export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
-  // The line stands under the sourced measures of a card, so it names what it is about: the model itself.
-  if (!sources?.length) return <small>{tr ? "Model adı için dış kaynak yok" : "No external source for the model name"}</small>;
+  // These sources are store feeds. Without one the line stays away: the description below names the maker's page itself.
+  if (!sources?.length) return null;
   return <small>{sources.map(item => <span key={item.source}>
     {item.manufacturer ? (tr ? "Üretici" : "Manufacturer") : (tr ? "Kaynak" : "Source")}{" "}
     {item.url ? <a href={item.url} rel="noreferrer">{item.source}</a> : item.source}

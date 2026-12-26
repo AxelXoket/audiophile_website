@@ -284,7 +284,7 @@ export default function Member() {
       {siblings.length > 1 && <nav className={c.side} aria-label={tr ? "Hesap bölümleri" : "Account sections"}>
         {siblings.map(key =>
           <a href={workspaceUrl(key,page,(key === "assistant" || key === "research") ? target.ids : [])!}
-            key={key} aria-current={area === key ? "page" : undefined}>
+            key={key} className={s.raised} aria-current={area === key ? "page" : undefined}>
             {key === "premium" ? tr ? "Premium üyelik" : "Premium plan" : sections[key][tr ? 0 : 1]}
             {key === "notifications" && premium && unread !== null && <span>{unread}</span>}
           </a>)}

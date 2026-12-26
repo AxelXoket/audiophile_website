@@ -80,8 +80,9 @@ export function Story({ product: { editorial, reviews, opinions }, tr, apart = f
       {opinions && <Tally groups={opinions} tr={tr}/>}
       {documents.map(review => <p className={c.opinion} key={review.url}>
         {review.summary && <>{review.summary}<br /></>}
-        {review.category === "expert" ? tr ? "Uzman incelemesi" : "Expert review" : tr ? "Topluluk görüşü" : "Community opinion"}
-        <br />{tr ? "Kaynak" : "Source"} <a href={review.url} rel="noreferrer">{review.source} {review.license}</a> <LocalTime value={review.observedAt} tr={tr}/>
+        {/* The heading says that listeners speak here, so only a review by a professional is named. The record keeps a day, not an hour. */}
+        {review.category === "expert" && (tr ? "Uzman incelemesi · " : "Expert review · ")}
+        <a href={review.url} rel="noreferrer">{review.source} {review.license}</a> · <LocalTime day value={review.observedAt} tr={tr}/>
       </p>)}
     </section>}
   </>;

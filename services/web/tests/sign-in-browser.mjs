@@ -32,7 +32,7 @@ const open = async (lang,mode,script) => {
     route.fulfill({contentType:"text/javascript",body:widget}) : route.fulfill({status:503,body:""}));
   await page.goto(address("/"+lang+"/"+mode));
   await settled(page);
-  for (const [name,value] of Object.entries(forms[mode])) await page.locator("input[name="+name+"]").fill(value);
+  await fill(page,mode);
   const send = page.locator("button[type=submit]");
   await send.click();
   await page.getByText(words[lang].ask,{exact:true}).waitFor();
@@ -59,6 +59,8 @@ for (const lang of ["tr","en"]) for (const mode of ["login","register"])
     await page.locator("button[type=submit]:enabled").click();
     await finished();
     assert.deepEqual([seen.bodies.length,seen.bodies[1].captcha,seen.documents,seen.scripts],[2,"fresh answer",1,1]);
+    // The answer of the human check goes out with everything the first form said.
+    assert.deepEqual(seen.bodies.map(body => body.adult),mode === "register" ? [true,true] : [undefined,undefined]);
     await ctx.close();
   });
 
@@ -106,7 +108,10 @@ const visit = async (path,answer) => {
   await settled(page);
   return {ctx,page};
 };
-const fill = async (page,mode) => { for (const [name,value] of Object.entries(forms[mode])) await page.locator("input[name="+name+"]").fill(value); };
+const fill = async (page,mode) => {
+  for (const [name,value] of Object.entries(forms[mode])) await page.locator("input[name="+name+"]").fill(value);
+  if (mode === "register") await page.locator("input[name=adult][type=checkbox]").check();
+};
 const told = {
   tr:{mail:"E-posta doğrulandı. Giriş yap.",step:"Doğrulama adımının süresi doldu. Yeniden giriş yap.",code:"Kayıt süresi doldu. Formu yeniden gönder.",expired:"Kodun süresi doldu. Yeni kod gönder.",
 one:"1 saniye sonra dene.",soon:"89 saniye sonra dene.",next:"2 dakika sonra dene.",later:"11 dakika sonra dene.",wait:"Biraz bekleyip yeniden dene."},
@@ -162,6 +167,68 @@ for (const lang of ["tr","en"]) {
       await under(page,name);
       await ctx.close();
     }
+  });
+  check("both ways to an account ask for the age first, "+lang,async () => {
+    const tr = lang === "tr", sent = [];
+    const {ctx,page} = await visit("/"+lang+"/register",(request,url) => {
+      if (request.method() !== "POST") return;
+      sent.push([url.pathname,url.pathname === "/auth/register" ? request.postDataJSON().adult : new URLSearchParams(request.postData()).get("adult")]);
+      return url.pathname === "/auth/register" ? {status:202,headers:quiet,body:""} : {status:302,headers:{location:"/"+lang+"/login#registered"}};
+    });
+    const box = page.getByRole("checkbox",{name:tr ? "18 yaşında ya da daha büyüğüm." : "I am 18 or older.",exact:true});
+    const mail = page.locator("button[type=submit]:enabled").last(), google = page.locator('form[action="/auth/google"] button:enabled');
+    // A screen reader hears that the answer is needed before the first press.
+    assert.equal(await box.evaluate(node => node.required),true);
+    await fill(page,"register");
+    await box.uncheck();
+    // Without the tick neither button sends anything. The message stands at the box, once, and the box has the focus.
+    for (const button of [mail,google]) {
+      await button.click();
+      await page.getByRole("alert").filter({hasText:tr ? "Devam etmek için yaşını onayla." : "Confirm your age to continue."}).waitFor();
+      assert.deepEqual([await page.getByRole("alert").count(),await box.getAttribute("aria-invalid"),await box.getAttribute("aria-describedby"),
+        await page.evaluate(() => document.activeElement.name+" "+document.activeElement.type),sent.length],[1,"true","access-error","adult checkbox",0]);
+      const [said,tick,next] = await Promise.all([page.locator("#access-error"),box,google].map(place => place.boundingBox()));
+      assert.ok(said.y >= tick.y+tick.height && said.y+said.height <= next.y,JSON.stringify([said,tick,next]));
+      // The tick takes the message away, and taking it back alone says nothing yet.
+      await box.check(); await box.uncheck();
+      assert.equal(await page.getByRole("alert").count(),0);
+    }
+    // With the tick each way sends the word along.
+    await box.check();
+    await google.click();
+    await page.waitForURL("**/"+lang+"/login*"); await settled(page);
+    await page.goBack(); await settled(page);
+    await box.waitFor();
+    // The word stays in the form: a new page asks again and nothing is left in the browser.
+    assert.deepEqual([await box.isChecked(),await traces(page,["adult"])],[false,[]]);
+    await fill(page,"register");
+    assert.deepEqual(await traces(page,["adult"]),[]);
+    await mail.click();
+    await page.locator("input[name=code]").waitFor();
+    assert.deepEqual(sent,[["/auth/google","true"],["/auth/register",true]]);
+    await ctx.close();
+    // Signing in never asks, on its own page and on a page for members.
+    for (const place of ["login","account"]) {
+      const other = await visit("/"+lang+"/"+place);
+      await other.page.locator("input[name=identifier]").waitFor();
+      assert.equal(await other.page.locator("input[name=adult]").count(),0,place);
+      await other.ctx.close();
+    }
+  });
+  check("the question of the age keeps its place when the sign-in options arrive, "+lang,async () => {
+    let answer;
+    const held = new Promise(done => { answer = done; });
+    const ctx = await site.context("guest",{viewport:{width:390,height:844}},async (request,url) => { if (url.pathname === "/auth/session") await held; });
+    const page = await ctx.newPage();
+    await page.goto(address("/"+lang+"/register"));
+    const box = page.locator("input[name=adult][type=checkbox]"), top = async () => Math.round((await box.boundingBox()).y);
+    await box.waitFor();
+    const waiting = await top();
+    assert.equal(await page.locator('form[action="/auth/google"]').count(),0);
+    answer();
+    await page.locator('form[action="/auth/google"]').waitFor(); await settled(page);
+    assert.equal(await top(),waiting);
+    await ctx.close();
   });
   check("too many attempts show the wait, "+lang,async () => {
     // Seconds up to a minute and a half, then whole minutes that never promise too little.
@@ -228,9 +295,9 @@ for (const lang of ["tr","en"]) {
 }
 
 // One page whose account answers come from a table: a status, a whole answer, or a function of how often the address was asked.
-const flow = async (lang,mode,replies,clock) => {
+const flow = async (lang,mode,replies,clock,settings) => {
   const sent = [];
-  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false},(request,url) => {
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false,...settings},(request,url) => {
     if (!Object.hasOwn(replies,url.pathname)) return;
     sent.push({path:url.pathname,body:request.postData(),type:request.headers()["content-type"] ?? null});
     const reply = replies[url.pathname], answer = typeof reply === "function" ? reply(sent.filter(item => item.path === url.pathname).length) : reply;
@@ -243,6 +310,7 @@ const flow = async (lang,mode,replies,clock) => {
   return {ctx,page,sent};
 };
 const limit = seconds => ({status:429,headers:{...quiet,"Retry-After":String(seconds)},body:""});
+const refusal = (status,code) => ({status,headers:quiet,contentType:"application/problem+json",body:JSON.stringify({code})});
 const human = {status:403,headers:quiet,contentType:"application/problem+json",body:JSON.stringify({code:"captcha_required",action:"forgot",siteKey:"test"})};
 const secret = {email:forms.register.email,password:forms.register.password,code:"abcd efgh"};
 const said = {
@@ -253,7 +321,7 @@ const said = {
     differ:"Parolalar eşleşmiyor.",spent:"Deneme hakkın doldu. Yeni kod iste.",change:"Adresi değiştir",back:"Girişe dön",verify:"E-postanı doğrula",enter:"Giriş yap",old:"Formu yeniden gönder.",
     mail:"Geçerli bir e-posta adresi gir.",ten:"10 dakika sonra dene.",soon:"45 saniye sonra dene.",
     show:"Göster: ",secret:"Parola",copy:"Parolayı doğrula",next:"Yeni parola",nextCopy:"Yeni parolayı doğrula",
-    denied:"Giriş bilgilerini kontrol et.",fill:"Bu alanı doldur.",typed:"Yazdığın adres"},
+    denied:"Giriş bilgilerini kontrol et.",unknown:"Bu e-posta ya da kullanıcı adıyla hesap bulunamadı.",mistyped:"Parola yanlış.",create:"Hesap oluştur",fill:"Bu alanı doldur.",typed:"Yazdığın adres"},
   en:{forgot:"Forgot password",address:"Reset your password",fresh:"Set a new password",mailed:"If the email is registered, a code was sent.",
     changed:"Password changed. Sign in.",again:"Send a new code",resent:"A new code was sent.",google:"If you signed up with Google, sign in with Google.",
     wrong:"The code is wrong or expired. Ask for a new code.",refused:"Not this password. Choose a harder one, unlike your name and email.",
@@ -261,7 +329,7 @@ const said = {
     differ:"Passwords do not match.",spent:"No tries left. Ask for a new code.",change:"Change address",back:"Back to sign in",verify:"Verify your email",enter:"Sign in",old:"Submit the form again.",
     mail:"Enter a valid email address.",ten:"Retry in 10 minutes.",soon:"Retry in 45 seconds.",
     show:"Show: ",secret:"Password",copy:"Confirm password",next:"New password",nextCopy:"Confirm new password",
-    denied:"Check your sign-in details.",fill:"Fill in this field.",typed:"Address you entered"}
+    denied:"Check your sign-in details.",unknown:"No account has this email or username.",mistyped:"Wrong password.",create:"Create account",fill:"Fill in this field.",typed:"Address you entered"}
 };
 const heading = (page,name) => page.getByRole("heading",{name,exact:true,level:1}).waitFor();
 const focused = page => page.evaluate(() => { const node = document.activeElement;
@@ -694,6 +762,35 @@ for (const lang of ["tr","en"]) {
     assert.equal(await page.locator("input[name=code]").count(),0);
     await ctx.close();
   });
+  // Each refusal stands once, under the field it names. The field has the focus and every field keeps its text.
+  const refuses = async (page,mode,rows) => {
+    for (const [field,text] of rows) {
+      // The same refusal twice is told twice: the message is a new one, not the one that still stood there.
+      await page.evaluate(() => document.querySelector("#access-error")?.setAttribute("data-old",""));
+      await page.locator("button[type=submit]:enabled").click();
+      await page.locator("#access-error:not([data-old])").filter({hasText:text}).waitFor();
+      assert.equal(await page.getByRole("alert").count(),1,text);
+      await under(page,field);
+      for (const [name,value] of Object.entries(forms[mode])) assert.equal(await page.locator("input[name="+name+"]").inputValue(),value,name);
+    }
+  };
+  for (const registration of ["open","closed"]) check("signing in says whether the account or the password is wrong, "+lang+" "+registration,async () => {
+    const nobody = refusal(401,"account_not_found"), wrong = refusal(401,"password_wrong"), replies = [nobody,nobody,wrong,wrong,refusal(401,"something_new"),401];
+    const {ctx,page} = await flow(lang,"login",{"/auth/login":count => replies[count-1]},false,{registration});
+    await fill(page,"login");
+    // The way to a new account stands on the page only while there is one. No message offers it.
+    const offers = () => page.locator("main").getByText(w.create,{exact:false}).count(), before = await offers();
+    assert.equal(before,registration === "open" ? 1 : 0);
+    await refuses(page,"login",[["identifier",w.unknown],["identifier",w.unknown],["password",w.mistyped],["password",w.mistyped]]);
+    assert.equal(await offers(),before);
+    // A reason that the page does not know, and none at all, get the general words and no field.
+    for (let time = 0; time < 2; time++) {
+      await Promise.all([page.waitForResponse(reply => new URL(reply.url()).pathname === "/auth/login"),page.locator("button[type=submit]:enabled").click()]);
+      await page.getByRole("status").filter({hasText:w.denied}).waitFor();
+      assert.equal(await page.getByRole("alert").count(),0);
+    }
+    await ctx.close();
+  });
   check("the screen after the address step is the same for every address, "+lang,async () => {
     // What the card shows, without the seconds that run on the button and without the address that the reader typed.
     const card = page => page.locator("main h1").evaluate(node => {
@@ -740,7 +837,9 @@ const stand = () => {
   const heading = document.querySelector("main h1"), figure = document.querySelector("main figure"), art = figure.querySelector("[data-portrait]");
   // The picture drifts up and down. Its place at rest is what the page laid out.
   const rest = top => ({...box(art),top,bottom:top+art.offsetHeight});
-  const field = [...document.querySelectorAll("main form input:not([type=checkbox],[type=hidden])")][0];
+  // The first thing to fill in: the question of the age where there is one, or the first field.
+  const field = document.querySelector("main input[type=checkbox][name=adult]")?.closest("label") ??
+    document.querySelector("main form input:not([type=checkbox],[type=hidden])");
   return {width:document.documentElement.clientWidth,height:innerHeight,wide:document.documentElement.scrollWidth,
     header:box(document.querySelector("header")),heading:box(heading),card:box(heading.closest("main figure ~ *")),field:box(field),
     send:box([...document.querySelectorAll("main form button")].at(-1)),

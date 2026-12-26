@@ -70,7 +70,7 @@ try {
   const turkish = ["E-posta veya kullanıcı adı", "Parola", "Devam et"];
   stage = "old password";
   assert.equal(await enter(page, turkish, listener, pass), 401);
-  await text(page, "Giriş bilgilerini kontrol et.");
+  await text(page, "Parola yanlış.");
   assert.equal(await session(page), false);
   stage = "new password";
   assert.equal(await enter(page, turkish, listener, next), 204);
@@ -85,6 +85,7 @@ try {
   // The page counts the minute to a new code on this clock.
   await page.clock.install();
   await page.goto(origin + "/en/register");
+  await page.getByLabel("I am 18 or older.", { exact: true }).check();
   await fill(page, "Username", "second");
   await fill(page, "Email", second);
   await fill(page, "Password", pass);

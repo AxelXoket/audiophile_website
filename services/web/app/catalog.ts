@@ -274,9 +274,13 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
   }
 }
 
+/** Where the renderer reads the catalog: the reader beside it, or the public address of the site. */
+export const readOrigin = () => process.env.CATALOG_ORIGIN || process.env.BFF_ORIGIN || "";
+
 export function catalog(origin: string, send: typeof fetch = fetch) {
   const url = new URL(origin);
-  check(url.protocol === "https:" && url.origin === origin, 503);
+  // The renderer may read the catalog on its own computer. Everything else travels over HTTPS.
+  check((url.protocol === "https:" || url.hostname === "127.0.0.1") && url.origin === origin, 503);
   const client = createClient<paths>({ baseUrl: url.origin + "/api/v1",
     credentials: "omit", redirect: "error", cache: "no-store",
     fetch: async request => {

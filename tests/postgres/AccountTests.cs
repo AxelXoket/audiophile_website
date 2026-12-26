@@ -1,5 +1,10 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Catalog.Accounts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
 using static Catalog.Tests.DatabaseFixture;
@@ -261,6 +266,103 @@ public sealed partial class CatalogTests
         Assert.Equal(503, (int)result.StatusCode);
         await using var admin = await fixture.Connect(db);
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
+    }
+
+    // Gives every request the address of a visitor that no test can really have.
+    private sealed class Visitor(IPAddress address) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (http, following) => { http.Connection.RemoteIpAddress = address; await following(); });
+            next(app);
+        };
+    }
+
+    // An account service with the challenge keys, the trusted edge and the risk networks of a case. The account of
+    // the listener is there already.
+    private async Task<(LocalAccess Provider, AccountHost Host, string Db)> Unchallenged(string? site = null,
+        string? secret = null, IPAddress? edge = null, string? risk = null, IPAddress? visitor = null)
+    {
+        var db = await Published();
+        var provider = new LocalAccess();
+        await using (var open = new AccountHost(fixture.Connection(db, "test_account"), configure: provider.Configure))
+        {
+            using var client = await open.Client();
+            await Signup(client, provider);
+        }
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, "DELETE FROM accounts.throttle");
+        return (provider, new AccountHost(fixture.Connection(db, "test_account"), configure: services =>
+        {
+            provider.Configure(services);
+            services.AddSingleton(new AccessOptions(Convert.FromBase64String(provider.IndexKey), "test", "test@example.invalid",
+                site, secret, risk == null ? [] : [System.Net.IPNetwork.Parse(risk)], edge, true));
+            if (visitor != null) services.AddTransient<IStartupFilter>(_ => new Visitor(visitor));
+        }), db);
+    }
+
+    private static async Task<int> SignInStatus(HttpClient client)
+    {
+        await RefreshToken(client);
+        using var answer = await client.PostAsJsonAsync("/auth/login", new { identifier = "listener", password = Pass }, Cancel);
+        if ((int)answer.StatusCode == 429) Assert.Equal("600", Wait(answer));
+        return (int)answer.StatusCode;
+    }
+
+    [Fact]
+    public async Task WithoutAChallengeTheOwnComputerSignsInUpToTheCounts()
+    {
+        var (provider, host, db) = await Unchallenged();
+        using var mail = provider;
+        await using var service = host;
+        using var client = await host.Client();
+        for (int entered = 1; entered <= 20; entered++) Assert.Equal(204, await SignInStatus(client));
+        Assert.Equal(429, await SignInStatus(client));
+        // The count of the network holds as well, whatever name is given: sixty attempts and not one more.
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, "DELETE FROM accounts.throttle");
+        await Execute(admin, $"INSERT INTO accounts.throttle VALUES ('\\x{Convert.ToHexString(host.Access.Index("login/net", "127.0.0.1"))}',59," +
+            "now()+interval '10 minutes')");
+        foreach (int status in new[] { 204, 429 }) Assert.Equal(status, await SignInStatus(client));
+        Assert.Equal(0, provider.Captchas);
+    }
+
+    // Everything else keeps failing closed: the first number is the attempt that needs a challenge.
+    [Theory]
+    [InlineData("forwarded", 1)]
+    [InlineData("edge", 4)]
+    [InlineData("risk", 1)]
+    [InlineData("remote", 4)]
+    [InlineData("site key", 4)]
+    [InlineData("secret", 4)]
+    public async Task AMissingChallengeStaysClosedForEverythingElse(string scenario, int attempt)
+    {
+        var (provider, host, _) = await Unchallenged(scenario == "site key" ? "test" : null, scenario == "secret" ? "test" : null,
+            scenario == "edge" ? IPAddress.Loopback : null, scenario == "risk" ? "127.0.0.0/8" : scenario == "remote" ? "10.0.0.0/8" : null,
+            scenario == "remote" ? IPAddress.Parse("203.0.113.9") : null);
+        using var mail = provider;
+        await using var service = host;
+        using var client = await host.Client();
+        if (scenario == "forwarded") client.DefaultRequestHeaders.Add("X-Forwarded-For", "127.0.0.1");
+        if (scenario == "edge")
+        {
+            client.DefaultRequestHeaders.Add("X-Client-IP", "127.0.0.1");
+            client.DefaultRequestHeaders.Add("X-Network-Risk", "clear");
+        }
+        for (int entered = 1; entered <= attempt; entered++)
+            Assert.Equal(entered < attempt ? 204 : 503, await SignInStatus(client));
+    }
+
+    [Fact]
+    public async Task AMissingChallengeStaysClosedForMessages()
+    {
+        var (provider, host, _) = await Unchallenged();
+        using var mail = provider;
+        await using var service = host;
+        using var client = await host.Client();
+        await RefreshToken(client);
+        for (int asked = 1; asked <= 3; asked++)
+            using (await Post(client, "/auth/register", Other, asked <= 2 ? 202 : 503)) { }
     }
 
     [Fact]

@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 
-const { BFF_ORIGIN, PORT } = process.env;
+const { BFF_ORIGIN, CATALOG_ORIGIN, PORT } = process.env;
 if (!BFF_ORIGIN || new URL(BFF_ORIGIN).origin !== BFF_ORIGIN || !BFF_ORIGIN.startsWith("https://") ||
     !/^[1-9][0-9]{0,4}$/.test(PORT ?? "") || Number(PORT) > 65535)
   throw new Error("Set BFF_ORIGIN to an HTTPS origin and PORT to the local renderer port.");
+if (CATALOG_ORIGIN && !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(CATALOG_ORIGIN))
+  throw new Error("Set CATALOG_ORIGIN to the catalog reader on 127.0.0.1, or leave it out.");
 
 const child = spawn(process.execPath, ["node_modules/@react-router/serve/bin.cjs", "./build/server/index.js"], {
   env: { ...process.env, NODE_ENV: "production", HOST: "127.0.0.1" },

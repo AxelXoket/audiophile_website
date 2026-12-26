@@ -31,7 +31,6 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
     internal static void DeliveryFailed() => Failures.Add(1);
     internal bool MailEnabled => !string.IsNullOrWhiteSpace(options.MailKey) && !string.IsNullOrWhiteSpace(options.Sender);
     internal readonly SemaphoreSlim Hashing = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 16));
-    private readonly string dummy = Passwords.HashPassword(new object(), RandomToken());
     private readonly IDataProtector factors = protection.CreateProtector("accounts.totp.v1");
     internal readonly ITimeLimitedDataProtector Setup =
         protection.CreateProtector("accounts.enrollment.v1").ToTimeLimitedDataProtector();
@@ -44,21 +43,26 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
     internal long? Verify(byte[] encrypted, string? code) =>
         Authenticator.Match(factors.Unprotect(encrypted), code, clock.GetUtcNow());
 
-    internal async Task<string?> Password(string password, bool create, string? stored, CancellationToken ct)
+    // Without a stored hash this makes one. With one it answers that hash when the password is right, and an empty
+    // text when it is wrong. It answers nothing while the server is busy.
+    internal async Task<string?> Password(string password, string? stored, CancellationToken ct)
     {
         if (!await Hashing.WaitAsync(0, ct)) return null;
         try
         {
-            if (create) return Hash(password);
-            var checkedPassword = Passwords.VerifyHashedPassword(this, stored ?? dummy, password);
-            return checkedPassword == PasswordVerificationResult.Failed || stored == null ? "" : stored;
+            if (stored == null) return Hash(password);
+            return Passwords.VerifyHashedPassword(this, stored, password) == PasswordVerificationResult.Failed ? "" : stored;
         }
         finally { Hashing.Release(); }
     }
 
-    // A reached limit names the whole ten-minute window of accounts.hit. The wait is the same for the network
-    // and the identifier limit and for any identifier, so it tells nothing about an account. A busy server
-    // asks for a second. A second message to one address names the rest of its minute.
+    // A visitor is told what was wrong. The limits of Check hold back whoever asks for many names.
+    internal static IResult Told(int status, string code) =>
+        Results.Problem(statusCode: status, extensions: new Dictionary<string, object?> { ["code"] = code });
+
+    // A reached limit names the whole ten-minute window of accounts.hit, the same for the network and the
+    // identifier limit. A busy server asks for a second. A second message to one address names the rest of its
+    // minute.
     internal static IResult Limited(HttpContext http, int seconds = 600)
     {
         http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
@@ -95,26 +99,29 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         int count = await Hit(action + "/net", network, ct);
         if (count == int.MaxValue) return Results.Problem(statusCode: 503);
         if (count > (mail ? 12 : 60)) return Limited(http);
-        // Anyone may ask for a message to any address. Each asking is counted, and a request that is refused
-        // for a missing challenge spends none of the four messages. A new code has no challenge and spends one
-        // of the four registration messages of its address.
-        int identity = login == null || !challenge ? 0 : await Hit(mail ? "mail/seen" : action + "/login", login, ct);
-        if (!mail && identity > 20) return Limited(http);
-        async Task<IResult?> Spend() => mail && await Hit(action + "/mail", login!, ct) > 4 ? Limited(http) : null;
+        // Anyone may give any name or address, so each asking is counted and only asks for a challenge. Spend counts
+        // what goes on. A new code has no challenge and spends one of the four registration messages of its address.
+        int identity = login == null || !challenge ? 0 : await Hit((mail ? "mail" : action) + "/seen", login, ct);
         bool suspect = edge ? headers["X-Network-Risk"].ToString() != "clear" :
             headers.ContainsKey("Forwarded") || headers.ContainsKey("Via") ||
             headers.ContainsKey("X-Forwarded-For") || headers.ContainsKey("X-Network-Risk") ||
-            (options.RiskNetworks is not { Length: > 0 } && !IPAddress.IsLoopback(peer));
-        if (!challenge || (!suspect && options.RiskNetworks?.Any(r => r.Contains(peer)) != true &&
+            (options.RiskNetworks is not { Length: > 0 } && !IPAddress.IsLoopback(peer)) ||
+            options.RiskNetworks?.Any(r => r.Contains(peer)) == true;
+        if (!challenge || (!suspect &&
             count <= (mail ? 2 : 5) && identity <= (mail ? 2 : 3)))
         {
             // Requests without a challenge spend three of the four messages at most. The fourth is kept for a
             // request that solved one, so an address cannot be used up without a challenge. A request with no
             // place for an answer waits out the window.
-            if (!mail || await Hit(action + "/open", login!, ct) <= 3) return await Spend();
+            if (!mail || await Hit(action + "/open", login!, ct) <= 3)
+                return mail ? await Spend(http, action, login!) : null;
             if (!challenge) return Limited(http);
         }
 
+        // A service that was given no challenge can still be used from its own computer, by the counts alone.
+        // Nobody is mailed that way.
+        if (string.IsNullOrWhiteSpace(options.SiteKey) && string.IsNullOrWhiteSpace(options.ChallengeKey) &&
+            !mail && !edge && !suspect && IPAddress.IsLoopback(peer)) return null;
         if (string.IsNullOrWhiteSpace(options.SiteKey) || string.IsNullOrWhiteSpace(options.ChallengeKey))
             return Results.Problem(statusCode: 503);
         IResult Required() => Results.Problem(statusCode: 403, extensions: new Dictionary<string, object?>
@@ -139,8 +146,13 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
             !time.TryGetDateTimeOffset(out var issued) ||
             (clock.GetUtcNow() - issued).TotalSeconds is < 0 or >= 300 ||
             await Hit("captcha", token, ct) != 1) return Required();
-        return await Spend();
+        return mail ? await Spend(http, action, login!) : null;
     }
+
+    // One of the twenty password checks of a name, or of the four messages of an address, in a window. A request that
+    // is refused for a missing challenge spends none, so nobody is kept out by requests that solve nothing.
+    internal async Task<IResult?> Spend(HttpContext http, string action, string name) =>
+        await Hit(action + "/spent", name, http.RequestAborted) > (action == "login" ? 20 : 4) ? Limited(http) : null;
 
     // Both messages in both languages. English answers every language but Turkish.
     internal static (string Subject, string Text) Message(string code, string language, bool reset) =>

@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { HumanCheck, type Challenge } from "./challenge";
-import { authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
-  type Checkpoint, type Operation, type RegistrationField } from "./access";
+import { Refusal, authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
+  type Checkpoint, type Operation, type Reason } from "./access";
 import { arrival, carriedStep, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
 import { useRegistration } from "./Studio";
 import { AccountError } from "./account";
@@ -87,7 +87,9 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     return lapsed === "email" ? gone : !lapsed || lapsed === "forgot" || lapsed === "reset" ? reason :
       tr ? "Doğrulama adımının süresi doldu. Yeniden giriş yap." : "The verification step expired. Sign in again.";
   });
-  const [invalid, setInvalid] = useState<RegistrationField | "code">();
+  const [invalid, setInvalid] = useState<keyof typeof messages>();
+  const [adult, setAdult] = useState(false);
+  const age = useRef<HTMLInputElement>(null);
   const [challenge, setChallenge] = useState<Challenge>();
   const [captcha, setCaptcha] = useState("");
   const [google, setGoogle] = useState("");
@@ -98,17 +100,23 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     step === "login" && check === "google-check" && rememberGoogle("read"));
   const pending = useRef<AbortController | null>(null);
   const first = useRef<HTMLInputElement>(null);
+  const sheet = useRef<HTMLFormElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
   // The address typed for a code, at registration or for a reset. It lives in this page only, so a new reset code needs it typed again after a reload.
   const address = useRef("");
   const moved = useRef(false);
   const messages = {
+    adult: tr ? "Devam etmek için yaşını onayla." : "Confirm your age to continue.",
     code: tr ? "Kod sekiz karakter olmalı." : "The code has eight characters.",
     username: tr ? "3-32 karakter kullan. Harf veya rakamla başla." : "Use 3-32 characters. Start with a letter or digit.",
     email: tr ? "Geçerli bir e-posta adresi gir." : "Enter a valid email address.",
     password: tr ? "15-256 karakter ve en az iki farklı karakter kullan." : "Use 15-256 characters with at least two different characters.",
-    confirmation: tr ? "Parolalar eşleşmiyor." : "Passwords do not match."
-  };
+    confirmation: tr ? "Parolalar eşleşmiyor." : "Passwords do not match.",
+    account_not_found: tr ? "Bu e-posta ya da kullanıcı adıyla hesap bulunamadı." : "No account has this email or username.",
+    password_wrong: tr ? "Parola yanlış." : "Wrong password."
+  } satisfies Record<Reason, string> & Record<string, string>;
+  /** The field that a refusal of the server is about. The other messages carry the name of their field. */
+  const place: Partial<Record<keyof typeof messages, string>> = { account_not_found:"identifier", password_wrong:"password" };
   useEffect(() => {
     if (location.search) rememberStep(check);
     // A mark that is no longer a step has been told above. Another load is then an ordinary visit.
@@ -169,8 +177,17 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     if (!busy) { setNotice(""); move(next); }
   };
 
+  /** Both ways to an account ask for the age first. Without the tick nothing is sent. */
+  function unconfirmed() {
+    if (!registration || adult) return false;
+    setNotice("");
+    setInvalid("adult");
+    age.current?.focus();
+    return true;
+  }
+
   async function submit(form: HTMLFormElement) {
-    if (pending.current || busy) return;
+    if (pending.current || busy || unconfirmed()) return;
     const fields = new FormData(form);
     const field = (key: string) => String(fields.get(key) ?? "");
     const signup = { username:field("username"), email:field("email"),
@@ -194,7 +211,7 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       path:"/auth/login", body:{ identifier:field("identifier"), password:field("password"),
         remember:fields.has("remember"), captcha:proof }
     } : step === "register" ? {
-      path:"/auth/register", body:{ ...signup, captcha:proof, language:page.lang }
+      path:"/auth/register", body:{ ...signup, adult:true, captcha:proof, language:page.lang }
     } : step === "forgot" ? forgot() : step === "reset" ? {
       path:"/auth/password/reset", body:{ code:typed, password:signup.password, confirmation:signup.confirmation }
     } : step === "email" ? { path:"/auth/verify-email", body:{ code:typed } } : { path:"/auth/factor", body:{ code:field("code") } });
@@ -256,6 +273,7 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof AccountError ? error.status : 0;
+      const why = error instanceof Refusal ? error.reason : undefined;
       const wait = error instanceof AccountError && error.retryAfter;
       // A refused new code tells when the next one may be asked for. The button stays shut until then.
       if (resent && wait) move(check, { sent:clock.sent, open:Date.now() + wait * 1000 });
@@ -263,6 +281,9 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       const over = resent && status === 401 && step === "email";
       if (over) { rememberStep(); setCheck(undefined); }
       if (status === 422 && step === "forgot") { setInvalid("email"); first.current?.focus(); return; }
+      // The server named the field that is wrong.
+      const field = why && place[why] && sheet.current?.elements.namedItem(place[why]);
+      if (field instanceof HTMLInputElement) { setInvalid(why); field.focus(); return; }
       // A limit on new passwords ends with the code itself, so waiting would not help.
       const spent = step === "reset" && !resent && wait && wait >= 600;
       setNotice(spent ? tr ? "Deneme hakkın doldu. Yeni kod iste." : "No tries left. Ask for a new code." :
@@ -282,11 +303,12 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     }
   }
 
-  function errors(key: NonNullable<typeof invalid>) {
-    return invalid === key ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
+  const refused = invalid && (place[invalid] ?? invalid);
+  function errors(field: string) {
+    return refused === field ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
   }
   // The message stands with the field it is about.
-  const told = (key: NonNullable<typeof invalid>) => invalid === key && <p id="access-error" role="alert">{messages[key]}</p>;
+  const told = (field: string) => invalid && refused === field && <p id="access-error" role="alert">{messages[invalid]}</p>;
   const [title, lead] = {
     login: [tr ? "Giriş yap" : "Sign in"], register:[tr ? "Hesap oluştur" : "Create account"],
     email: [tr ? "E-postanı doğrula" : "Verify your email",
@@ -311,6 +333,15 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
     {step === "login" && shut && <p role="status">{
       tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." : "Sign in with your account. Registration is closed right now."}</p>}
+    {/* The question stands before both ways, and above the place that waits for the options, so it never moves. */}
+    {registration && <>
+      <label className={c.remember}><input ref={age} type="checkbox" name="adult" required checked={adult} {...errors("adult")} onChange={event => {
+        setAdult(event.currentTarget.checked);
+        setInvalid(undefined);
+      }}/>
+      {tr ? "18 yaşında ya da daha büyüğüm." : "I am 18 or older."}</label>
+      {told("adult")}
+    </>}
     {loading && (playback ? <div className={entry.options}><Pending tr={tr} compact/></div> : <Pending tr={tr} compact/>)}
     {credentials && failed && <div role="alert">
       <p>{tr ? "Giriş seçenekleri alınamadı." : "Sign-in options unavailable."}</p>
@@ -318,7 +349,7 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
     </div>}
     {credentials && google && <>
       <form method="post" action="/auth/google" onSubmit={event => {
-        if (busy || pending.current) { event.preventDefault(); return; }
+        if (busy || pending.current || unconfirmed()) { event.preventDefault(); return; }
         rememberGoogle(remember && !registration && challenge?.action !== "google" ? "save" : "clear");
         // The fixed address is no place to return to, so only a section page saves one.
         if (challenge?.action !== "google" && !legacy) {
@@ -331,7 +362,8 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
         <input type="hidden" name="__RequestVerificationToken" value={google}/>
         <input type="hidden" name="remember" value={String(!registration && remember)}/>
         <input type="hidden" name="web" value="true"/>
-        {registration && <input type="hidden" name="registerLanguage" value={page.lang}/>}
+        {registration && <><input type="hidden" name="registerLanguage" value={page.lang}/>
+          <input type="hidden" name="adult" value={String(adult)}/></>}
         {challenge?.action === "google" && <input type="hidden" name="captcha" value={captcha}/>}
         <button disabled={busy || (challenge?.action === "google" && !captcha)} className={ready ? c.google + " " + m.entryAction : c.google}>
           {registration ? tr ? "Google ile hesap oluştur" : "Sign up with Google" :
@@ -340,7 +372,7 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       </form>
       <div className={c.divider}>{tr ? "veya" : "or"}</div>
     </>}
-    <form key={step} method="post" {...refusals(tr, name => name === "email" ? messages.email : undefined)}
+    <form key={step} ref={sheet} method="post" {...refusals(tr, name => name === "email" ? messages.email : undefined)}
       onChange={() => setInvalid(undefined)} onSubmit={event => {
       event.preventDefault();
       void submit(event.currentTarget);
@@ -358,8 +390,9 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
             defaultValue={registration ? undefined : address.current} {...errors("email")}/></label>
         {told("email")}
       </>}
-      {step === "login" && <label>{tr ? "E-posta veya kullanıcı adı" : "Email or username"}
-        <input ref={first} name="identifier" autoComplete="username" required/></label>}
+      {step === "login" && <><label>{tr ? "E-posta veya kullanıcı adı" : "Email or username"}
+        <input ref={first} name="identifier" autoComplete="username" required {...errors("identifier")}/></label>
+        {told("identifier")}</>}
       {!credentials && step !== "forgot" && <>
         <label>{mailed ? tr ? "E-posta kodu" : "Email code" : tr ? "Doğrulama veya kurtarma kodu" : "Authenticator or recovery code"}
           {/* A pasted code may carry spaces, so the field does not cut a mailed code at eight. */}
@@ -370,14 +403,14 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       {(credentials || step === "reset") && <>
         <Secret tr={tr} label={step === "reset" ? tr ? "Yeni parola" : "New password" : tr ? "Parola" : "Password"}
           name="password" {...errors("password")} autoComplete={step === "login" ? "current-password" : "new-password"}/>
-        {step === "login" ? <div className={c.help}>
+        {step === "login" ? <>{told("password")}<div className={c.help}>
           <label className={c.remember}><input type="checkbox" name="remember" checked={remember} onChange={event => {
             setRemember(event.currentTarget.checked);
             if (check === "google-check") rememberGoogle(event.currentTarget.checked ? "save" : "clear");
           }}/>
           {tr ? "Beni 30 gün hatırla" : "Remember me for 30 days"}</label>
           <a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>{tr ? "Parolamı unuttum" : "Forgot password"}</a>
-        </div> : <>
+        </div></> : <>
           <small>{tr ? "15-256 karakter kullan." : "Use 15-256 characters."}</small>
           {told("password")}
           <Secret tr={tr} label={step === "reset" ? tr ? "Yeni parolayı doğrula" : "Confirm new password" : tr ? "Parolayı doğrula" : "Confirm password"}

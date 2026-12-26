@@ -12,6 +12,16 @@ const answers = {
   "/auth/register": [202, "email"], "/auth/register/resend": [202, "email"], "/auth/password/forgot": [202, "reset"],
   "/auth/verify-email": [204, "login"], "/auth/password/reset": [204, "login"]
 } as const;
+/** The refusals that the page explains in its own words. Any other one is only a status. */
+const reasons = ["account_not_found", "password_wrong"] as const;
+export type Reason = typeof reasons[number];
+export class Refusal extends AccountError {
+  readonly reason?: Reason;
+  constructor(status: number, retryAfter: string | null, code: unknown) {
+    super(status, retryAfter);
+    this.reason = reasons.find(reason => reason === code);
+  }
+}
 /** The name under which each address asks for a human check. */
 const challenges: Partial<Record<Operation["path"], string>> = {
   "/auth/login": "login", "/auth/register": "register", "/auth/password/forgot": "forgot" };
@@ -61,14 +71,14 @@ export async function authenticate(send: typeof fetch, action: Operation, signal
   const res = await privateFetch(send, action.path, signal, { method: "POST",
     headers: { "X-CSRF-Token": token, ...(action.body && { "Content-Type": "application/json" }) },
     body: action.body && JSON.stringify(action.body) });
-  if (res.status === 403 && res.headers.get("content-type")?.split(";")[0] === "application/problem+json") {
-    const error = await res.json();
+  if (!res.ok) {
+    const error = res.headers.get("content-type")?.split(";")[0] === "application/problem+json" ? await res.json().catch(() => null) : null;
     signal.throwIfAborted();
-    if (challenges[action.path] && error?.code === "captcha_required" && error.action === challenges[action.path] &&
+    if (res.status === 403 && challenges[action.path] && error?.code === "captcha_required" && error.action === challenges[action.path] &&
         typeof error.siteKey === "string" && error.siteKey)
       return { next: "captcha", action: error.action as string, siteKey: error.siteKey as string } as const;
+    throw new Refusal(res.status, res.headers.get("retry-after"), error?.code);
   }
-  if (!res.ok) throw new AccountError(res.status, res.headers.get("retry-after"));
   const done = Object.hasOwn(answers, action.path) && answers[action.path as keyof typeof answers];
   if (done && res.status === done[0]) return { next: done[1] };
   if (action.path === "/auth/login" && res.status === 202) {

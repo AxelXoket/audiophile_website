@@ -80,7 +80,7 @@ check("with registration closed no page offers an account, and its address carri
     await page.locator("form input[name=identifier]").waitFor();
     await settled(page);
     const way = new URL(await page.locator("header a[hreflang]").getAttribute("href"),origin);
-    assert.deepEqual([page.url(),await page.title(),await page.locator("form input[name=username]").count(),await offers(page),
+    assert.deepEqual([page.url(),await page.title(),await page.locator("input:is([name=username],[name=adult])").count(),await offers(page),
       await said(page).count(),way.pathname+way.hash],
       [typed,pageTitle("/"+lang+"/login"),0,0,1,entryUrl("login",{ ...chosen,page:homeMarket(other) })],lang);
     // A refused attempt leaves the sentence where it was.

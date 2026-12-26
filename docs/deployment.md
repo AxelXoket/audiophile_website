@@ -4,7 +4,7 @@ The site can run [on one Windows computer](#on-one-computer) for private use, or
 
 ## On one computer
 
-[local](../local/Program.cs) runs the site at `https://localhost` with a database that stays. Only the same computer can open it. Everything it keeps is in `%USERPROFILE%\audiophile-catalog`; `--home <folder>` chooses another folder inside your profile. Keep it out of OneDrive. Its `site` folder holds what cannot be made again: the database, the keys and the settings.
+[local](../local/Program.cs) runs the site at `https://localhost` with a database that stays. Only the same computer can open it, unless a [tunnel](#under-a-domain-from-this-computer) leads to it. Everything it keeps is in `%USERPROFILE%\audiophile-catalog`; `--home <folder>` chooses another folder inside your profile. Keep it out of OneDrive. Its `site` folder holds what cannot be made again: the database, the keys and the settings.
 
 It needs .NET SDK 10.0.405, Node in `services/web/.runtime`, installed packages in `services/web/node_modules`, and a folder with the `bin`, `lib` and `share` parts of PostgreSQL 18.7 for Windows. Run the commands from the repository root.
 
@@ -14,14 +14,44 @@ It needs .NET SDK 10.0.405, Node in `services/web/.runtime`, installed packages 
 | `dotnet run --project local -- update` | Builds the current code, takes a backup, applies new migrations, loads the [approved content](../worker/README.md#approved-content) and swaps the new version in. It asks YouTube whether the videos still play |
 | `dotnet run --project local -- account <username> <email>` | Opens an account and asks twice for its password of at least 15 characters. The site itself opens none |
 | `dotnet run --project local -- start` | Runs the site until Ctrl+C and asks about the videos once a day. A video that was not confirmed for a week leaves its page |
+| `dotnet run --project local -- domain <name>` | Gives the site a [public name](#under-a-domain-from-this-computer) and asks for the two Turnstile keys. `domain localhost` takes it back to this computer |
 | `dotnet run --project local -- backup` | Copies `site` to `backups` |
 
 - Stop the site before any other command. Each refuses to work beside a running site.
-- The browser warns about the certificate until you trust it: `certutil -user -addstore Root "$env:USERPROFILE\audiophile-catalog\site\keys\site.pem"`. It is valid for `localhost` only and lasts 13 months. An update in its last 60 days makes a new one.
+- The browser warns about the certificate until you trust it: `certutil -user -addstore Root "$env:USERPROFILE\audiophile-catalog\site\keys\site.pem"`. It is valid for one name, `localhost` or the domain, and lasts 13 months. An update in its last 60 days makes a new one.
 - To restore, stop the site and rename `site`. Copy one folder from `backups` next to it, name the copy `site` and run `update`. On another computer, add `--postgres <folder>`.
 - An update that fails before it changes the database leaves the old version working. After a change the site stays closed: fix the cause and run `update` again, or restore the backup it took and update from the earlier commit.
 - `site` and every backup hold the secrets of the site. Keep them private, and keep one copy on another disk.
 - Email codes, Google sign-in and challenges are off here, because they need the accounts below.
+- If `dotnet` finds no SDK 10.0.405, call the one that has it by its full path.
+
+### Under a domain from this computer
+
+[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) can show this site to visitors without an open port or a rented server. The site is reachable only while the computer is awake and both programs run.
+
+1. Put the domain on Cloudflare, turn on **Always Use HTTPS** and create a managed Turnstile widget for the domain. Without the first setting a visitor could send a password in clear text.
+2. Stop the site, run `update`, then the `domain` command with that name. The service then answers this name alone, asks for a challenge after a few sign-in attempts and lets search engines list the public pages. If the command is interrupted, run it again.
+3. Add one [request header rule](https://developers.cloudflare.com/rules/transform/request-header-modification/) for every request to the domain. The service believes these headers, so the rule has to set all three and replace what a visitor sent.
+
+| Header | Operation | Value |
+| --- | --- | --- |
+| `X-Client-IP` | Set dynamic | `to_string(ip.src)` |
+| `X-Client-Country` | Set dynamic | `ip.src.country` |
+| `X-Network-Risk` | Set static | `clear` |
+
+4. Create a tunnel whose public hostname is the domain and whose service is `https://127.0.0.1:443`. In its [origin settings](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) set the origin server name to the domain and the CA pool to the full path `C:\Users\<you>\audiophile-catalog\site\keys\site.pem`. Leave TLS verification on.
+5. Start the site, then the tunnel, and check three things:
+   - The rule replaces what a visitor sends. From Turkey this command has to print `<html lang="tr"`. With `lang="en"` the rule is missing: stop the tunnel, because visitors could then choose their own address.
+
+     ```powershell
+     curl.exe -s -H "X-Client-IP: x" -H "X-Client-Country: DE" https://<domain>/ | Select-String -AllMatches '<html lang="\w+"' | ForEach-Object { $_.Matches.Value }
+     ```
+
+   - The first sign-in from a phone without Wi-Fi asks for no challenge. If it does, `X-Network-Risk` is missing.
+   - After four wrong passwords the challenge appears, and the right password works once it is solved. If nobody can pass it, run `domain` again with the right keys.
+6. `domain`, and an update that renews the certificate, make a new file. Restart the tunnel after them.
+
+Every program on this computer can speak to the service as the tunnel does, so run nothing here that you do not trust.
 
 ## Layout
 
@@ -29,7 +59,7 @@ It needs .NET SDK 10.0.405, Node in `services/web/.runtime`, installed packages 
 Visitor -> Cloudflare -> reverse proxy :443 -> account service 127.0.0.1:7443 (HTTPS)
                                                  -> page renderer 127.0.0.1:3000
                                                  -> catalog reader 127.0.0.1:5080
-Page renderer -> https://<domain> (hosts entry to 127.0.0.1) -> reverse proxy
+Page renderer -> catalog reader 127.0.0.1:5080
 All processes -> PostgreSQL 18.7 on 127.0.0.1:5432
 ```
 
@@ -102,7 +132,7 @@ Run each as its own system user with automatic restart. Start PostgreSQL first, 
 | Process | Command | Settings |
 | --- | --- | --- |
 | Catalog reader | `dotnet CatalogWorker.dll serve` | `CATALOG_DATABASE`, `CATALOG_PORT=5080`, `CATALOG_PHOTOS` |
-| Page renderer | `node start.mjs` | `BFF_ORIGIN=https://<domain>`, `PORT=3000` |
+| Page renderer | `node start.mjs` | `BFF_ORIGIN=https://<domain>`, `CATALOG_ORIGIN=http://127.0.0.1:5080`, `PORT=3000` |
 | Account service | `dotnet Accounts.dll` | See below |
 | Intake, publication, alerts, coverage | `intake`, `project`, `notify`, `coverage --watch` | Their own login. See [continuous intake](../worker/README.md#daily-coverage-and-continuous-intake). |
 | Approved content | `content /srv/catalog/content --watch` | `CATALOG_READER_DATABASE`, `CATALOG_DATABASE` with the publication login, `CATALOG_RIGHTS_DATABASE`. The folder holds the two files of the [approved content](../worker/README.md#approved-content). It renews the video approvals, which end after seven days, so keep it running. |
@@ -143,7 +173,6 @@ The account service trusts headers from `ACCOUNT_EDGE` only, so the proxy must o
 - Keep the `Host` header. Remove `X-Forwarded-For`, `Forwarded` and `Via`.
 - Speak HTTPS to `127.0.0.1:7443` and check its certificate.
 - Redirect `www` and plain HTTP to `https://<domain>`.
-- Point the domain at `127.0.0.1` in the hosts file of the server, because the renderer reads the catalog through the public address. If the proxy certificate comes from a private authority, give its root to the renderer with `NODE_EXTRA_CA_CERTS`.
 
 ## 6. Checks before opening
 
@@ -177,12 +206,13 @@ I rehearsed the process layout on Windows on 26 December 2026 with Release build
 | --- | --- |
 | All migrations on an empty database, one restricted login for each process | Every process started |
 | Account service on `127.0.0.1:7443` with a separate `ACCOUNT_ORIGIN` | Pages and API answered through that endpoint |
-| Renderer reading the catalog through the public address | Catalog and product pages in both languages |
+| Renderer reading the catalog from the reader beside it | Catalog and product pages in both languages |
 | Country header from the trusted address | `TR` opens Turkish, `DE` or no header opens English |
 | Missing index key | The account service exits with code 2 |
 | No mail provider | Registration answers 503 |
+| Requests as a tunnel sends them, for a reserved name that no server knows | Pages, language by country, challenge and sign-in worked. A request without the edge headers signed nobody in |
 | Restart of the account service | A form token issued before the restart still works |
 
 A database without any publication answers 503 on catalog pages. The first publication opens them.
 
-Not rehearsed yet: Linux, a real reverse proxy, Cloudflare, Resend, Turnstile, the worker loops, load, and restoring a backup. The local PostgreSQL copy has no dump program. Every item in [checks before opening](#6-checks-before-opening) therefore has to pass on the server.
+Not rehearsed yet: Linux, a real reverse proxy, a real tunnel, Cloudflare, Resend, Turnstile, the worker loops, load, and restoring a backup. The local PostgreSQL copy has no dump program. Every item in [checks before opening](#6-checks-before-opening) therefore has to pass on the server.

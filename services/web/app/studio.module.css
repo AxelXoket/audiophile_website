@@ -23,7 +23,7 @@ a.switchEntry,.plans a{color:var(--signal)}
 .paths svg{transition:transform .26s var(--motion)}
 .paths a:focus-visible svg{transform:translateX(4px)}
 .paths a:focus-visible h2{color:var(--signal)}
-@media(hover:hover){.paths a:hover svg{transform:translateX(4px)}.paths a:hover h2,.side a:hover,.desk a:hover{color:var(--signal)}}
+@media(hover:hover){.paths a:hover svg{transform:translateX(4px)}.paths a:hover h2,.body a:hover{color:var(--signal)}}
 .paths p{font-size:16px;max-width:38ch}
 .paths a:before,.paths a:after{content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;opacity:0;padding:1.5px;mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);mask-composite:exclude;background:conic-gradient(from var(--ring),var(--tide));transition:opacity .24s}
 .paths a:before{inset:-4px;padding:4px;filter:blur(6px)}
@@ -34,7 +34,6 @@ a.switchEntry,.plans a{color:var(--signal)}
 }
 .tail{border-top:1px solid var(--line);padding-block:16px;gap:0 28px}.tail a:last-child{margin-left:auto}
 .links{margin:18px 0;gap:10px}.links a,.links button{padding:10px 16px}
-.side a[aria-current]{background:var(--soft);color:var(--signal)}
 .desk{display:grid;grid-template-columns:minmax(185px,20%) minmax(0,1fr);gap:6%;padding-block:clamp(24px,3vw,60px);align-items:start}
 /* A visitor may turn out to be a guest or a member. Show neither layout before the answer. */
 .unsettled{min-height:60svh;padding-block:clamp(24px,3vw,60px)}
@@ -43,10 +42,8 @@ a.switchEntry,.plans a{color:var(--signal)}
 .unsettled a{display:flex;align-items:center;width:max-content;min-height:44px;margin-top:12px;animation:late 1.5s step-end both}
 @keyframes late{from{visibility:hidden}}
 .desk:not(:has(>.side)){grid-template-columns:minmax(0,1fr)}
-.side{display:grid;gap:4px}
-.side a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border-radius:6px;text-decoration:none;font-weight:500}
-.side a[aria-current]{box-shadow:inset 3px 0 var(--signal)}
-.side a:focus-visible{outline-offset:2px}
+.side{display:grid;gap:8px}
+.side a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:10px 14px;text-decoration:none;font-weight:500}
 .side a span{font-variant-numeric:tabular-nums}
 .body{max-width:980px;width:100%}
 .body h1 span{font-size:.42em;vertical-align:top;margin-left:.3em;color:var(--signal);font-variant-numeric:tabular-nums}
@@ -74,8 +71,12 @@ a.switchEntry,.plans a{color:var(--signal)}
 .desk li:has(>.portrait){flex-wrap:nowrap;min-height:77px;padding-block:7px;&>button{flex:none}}
 .desk .portrait{flex:none;width:clamp(32px,calc(18vw - 26px),48px);height:44px;margin-inline-end:-4px;object-fit:contain}
 .body p,.art p,.auth p{font-size:16px;margin-block:9px}
-.body [role=status]:not(:empty):not(.wait,.pulse),.warning,:is(.auth,.block,.product) [role=alert],.auth [role=status]:not(:empty){padding:12px 16px;border-inline-start:3px solid var(--signal);background:var(--soft);color:var(--ink)}
-:is(.auth,.block,.product) [role=alert]{border-color:var(--danger)}
+.body [role=status]:not(:empty):not(.wait,.pulse),.warning,:is(.auth,.block,.product) [role=alert],.auth [role=status]:not(:empty){
+  padding:12px 16px;border:1px solid var(--brink,color-mix(in srgb,var(--wave-hi) 30%,#0000));border-radius:var(--corner);color:var(--ink);
+  background:linear-gradient(104deg,#0000 42%,color-mix(in srgb,var(--warm) 60%,#0000)) padding-box,var(--note)
+}
+/* A refusal is told by its rim. The danger color never tints a face, because it turns brown on a dark ground. */
+:is(.auth,.block,.product) [role=alert]{--brink:color-mix(in srgb,var(--danger) 72%,#0000)}
 .product [role=alert]{margin-top:12px}
 .desk .block ul+*{margin-top:16px}
 /* The way to the catalog stands above the list and is no row of it. */
@@ -227,11 +228,11 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .discussion .replies>article:first-child{border-top:0}
 .discussion .replies>article:last-child{padding-bottom:0}
 /* Each level moves in a little. The deepest levels keep the line length and name the comment they answer. */
-.replies{margin-inline-start:clamp(4px,2.4cqi,20px);padding-inline-start:clamp(8px,2.2cqi,16px);border-inline-start:1px solid var(--line)}
+.replies{margin-inline-start:clamp(4px,2.4cqi,20px);padding-inline-start:clamp(8px,2.2cqi,16px)}
 .reading.reading{max-width:68ch;margin-block:14px;color:var(--ink);line-height:1.7}
 .opinion.opinion{margin-block:10px}
 .tally{margin-block:10px;padding:0;list-style:none}
-.replies[data-deep]{margin-inline-start:0;padding-inline-start:0;border:0}
+.replies[data-deep]{margin-inline-start:0;padding-inline-start:0}
 @container (max-width:200px){.replies{margin-inline-start:0;padding-inline-start:7px}}
 .discussion .origin{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .reactions{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--sub);font-size:13px}

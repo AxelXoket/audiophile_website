@@ -63,6 +63,22 @@ function look(index) {
     edge:css.borderTopColor,height:number(area.height),place:[area.x,area.y,area.width,area.height,text.x+number(type.paddingLeft),text.y].map(number),
     hint:node.placeholder ? getComputedStyle(node,"::placeholder").color : null,rings};
 }
+/** What reads as brown among the words, faces, edges and rims on the screen. A drawing keeps its own colors. */
+const browns = () => {
+  const pen = new OffscreenCanvas(1,1).getContext("2d",{willReadFrequently:true}), base = getComputedStyle(document.querySelector("[class*=_site_]")).backgroundColor, known = new Map();
+  const brown = color => {
+    if (known.has(color)) return known.get(color);
+    for (const tone of [base,color]) { pen.fillStyle = tone; pen.fillRect(0,0,1,1); }
+    const [r,g,b] = pen.getImageData(0,0,1,1).data, high = Math.max(r,g,b), low = Math.min(r,g,b), gap = high-low, light = (high+low)/510;
+    // A dark face reads as brown from a pink hue on. A brighter rose is no brown.
+    const hue = (g-b)/gap*60, found = high === r && gap >= 9 && light > .06 && light < .62 && gap/255/(1-Math.abs(2*light-1)) >= .07 && hue <= 48 && hue >= (light < .35 ? -30 : -8);
+    known.set(color,found); return found;
+  };
+  return [...new Set([...document.querySelectorAll("body *")].filter(el => !el.closest("svg,[data-artwork]") && el.checkVisibility()).flatMap(el => {
+    const css = getComputedStyle(el);
+    return [css.color,css.backgroundColor,...parseFloat(css.borderTopWidth) ? [css.borderTopColor] : [],...css.backgroundImage.match(/(rgba?|color)\([^)]*\)/g) ?? []].filter(brown).map(color => el.localName+"."+String(el.className).slice(0,24)+" "+color);
+  }))];
+};
 const frames = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 /** The painted pixels of one part of the screen, row by row, and how far apart the tones of a list of them lie. */
 const pixels = async (page,clip) => page.evaluate(async bytes => {
@@ -97,6 +113,8 @@ async function phone({name,main,view:[width,height]}) {
   const menu = root.querySelector("[class*=_side_]"), items = [...menu?.querySelectorAll("a") ?? []];
   if (menu && (new Set(items.map(el => Math.round(box(el).top))).size > 2 || box(menu).height > 110)) say("menu",[Math.round(box(menu).height)]);
   say("menu item",items.filter(el => lines(el) > 1 || box(el).height < 44 || box(el).right > width || (el.children[0] && box(el.children[0]).left-(range => (range.selectNode(el.firstChild),range.getBoundingClientRect().right))(document.createRange()) > 12)).map(label));
+  // Every place in the menu floats: a shadow falls under it, and nothing is drawn along an edge inside it.
+  say("menu lift",items.filter(el => { const cast = getComputedStyle(el).boxShadow; return cast === "none" || cast.includes("inset"); }).map(label));
   // What follows a list stands clear of its last line.
   say("list end",[...root.querySelectorAll("main [class*=_block_] ul+*")].filter(shown).filter(el => box(el).top-box(el.previousElementSibling).bottom < 15.5).map(label));
   // The way to the catalog is no row of the list under it.
@@ -236,7 +254,7 @@ try {
   // Every visible button of the site has one paint for its kind in each theme: the film of the one that acts, the flat tone of a pressed one, the danger rim of a final one, strong or soft, and the plain face of the rest. The cover of a photo and the large name on the home page are the only ones without the look.
   const census = await parallel([["light",1440],["dark",1440],["light",390]].flatMap(([theme,width]) => Object.entries(rooms).map(([name,room]) => ({name,room,theme,width}))),6,async ({name,room:[role,path,open],theme,width}) => {
     const ctx = await site.context(role,{theme,viewport:{width,height:1000},reducedMotion:"reduce"},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+theme+" "+width;
-    await page.goto(address(path)); await settled(page); await open?.(page); await page.keyboard.press("Tab");
+    await page.goto(address(path)); await settled(page); await open?.(page); assert.deepEqual(await page.evaluate(browns),[],at+" has a brown paint"); await page.keyboard.press("Tab");
     const seen = await page.evaluate(() => {
       const paint = el => { const css = getComputedStyle(el); return {back:css.backgroundImage,edge:css.borderTopWidth,ink:css.color,corner:css.borderRadius,glow:css.boxShadow !== "none",stars:getComputedStyle(el,"::before").opacity,dust:getComputedStyle(el,"::after").backgroundImage}; };
       const shown = el => !el.closest("[inert]") && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
@@ -288,8 +306,10 @@ try {
     assert.ok(rest.spread <= 2 && over.spread <= 2 && rest.tone !== over.tone,theme+" face of a final button: "+JSON.stringify([rest,over])); assert.ok(contrast(ink,over.tone) >= 4.5,theme+" words of a final button "+ink+" on "+over.tone);
     // It stands clear of the list above it, and the last question stands out from the text around it.
     assert.ok(await erase.evaluate(el => el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom) >= 16,theme+" room above a final button");
-    await erase.click(); const [words,edge,title] = await page.getByRole("alert").evaluate(el => { const css = getComputedStyle(el); return [css.color,css.borderInlineStartColor,getComputedStyle(el.closest("main").querySelector("h2")).color]; });
-    assert.deepEqual([words,edge],[title,ink],theme+" last question before a deletion");
+    await erase.click(); const [words,edge,title,paper,plain] = await page.getByRole("alert").evaluate(el => { const css = getComputedStyle(el), soft = document.createElement("i"); soft.style.background = "var(--soft)"; el.append(soft); const told = [css.color,css.borderInlineStartWidth === css.borderInlineEndWidth,getComputedStyle(el.closest("main").querySelector("h2")).color,css.backgroundColor,getComputedStyle(soft).backgroundColor]; soft.remove(); return told; });
+    assert.deepEqual([words,edge],[title,true],theme+" last question before a deletion"); assert.ok(paper !== plain && paper !== "rgba(0, 0, 0, 0)",theme+" the tone of a last question "+[paper,plain]); assert.deepEqual(await page.evaluate(browns),[],theme+" brown beside a last question");
+    // The control: the tone that a refusal had before must show up.
+    if (theme === "dark") { const old = await page.addStyleTag({content:"[role=alert]{background:#32292b!important}"}); assert.equal((await page.evaluate(browns)).length,1,"the control for brown"); await old.evaluate(node => node.remove()); }
     // A shadow over Apply says that the choices go on below it.
     const [role,path,open] = rooms.filters, hand = await site.context(role,{theme,hasTouch:true,isMobile:true,viewport:{width:320,height:568},reducedMotion:"reduce"}), small = await hand.newPage(); await small.goto(address(path)); await settled(small); await open(small); await frames(small);
     const apply = await small.getByRole("button",{name:"Uygula"}).boundingBox(), column = (await pixels(small,{x:apply.x+apply.width-18,y:apply.y-12,width:1,height:12})).flat(), tones = [column[2][0],column[8][0]];
@@ -315,7 +335,10 @@ try {
   // A phone gets its own sizes, gaps and places from the same rules.
   const act = {home:"Kataloğu aç",catalog:"Karşılaştır",filters:"Uygula",look:"Ürünü incele",login:"Devam et",product:"Karşılaştır",register:"Devam et",watches:"Takibi kaydet"}, finger = {hasTouch:true,isMobile:true,reducedMotion:"reduce"};
   const screens = await parallel(Object.entries({...rooms,register:pages.register.toSpliced(2,1)}).filter(([name]) => name !== "missing").flatMap(([name,room]) => [[320,568],[390,844]].map(view => ({name,room,view}))),6,async ({name,room:[role,path,open],view}) => {
-    const ctx = await site.context(role,{theme:"light",...finger,viewport:{width:view[0],height:view[1]}},(request,url) => request.method() === "GET" ? rich(url) : undefined), page = await ctx.newPage(), at = name+" "+view[0];
+    // The registration form is the longest one. Without the way through Google its button stands on the first screen of a 390 x 844 phone.
+    const plain = name === "register" && view[0] === 390;
+    const ctx = await site.context(role,{theme:"light",...finger,viewport:{width:view[0],height:view[1]}},(request,url) => request.method() !== "GET" ? undefined :
+      plain && url.pathname === "/auth/session" ? {headers,json:{csrfToken:"synthetic",google:false,challengeSiteKey:"test"}} : rich(url)), page = await ctx.newPage(), at = name+" "+view[0];
     // Every room is measured the way a visitor sees it, without the strip that names sample data.
     await page.goto(address(path)); await settled(page); await page.addStyleTag({content:"[class*=_notice_],main [role=note]{display:none!important}"}); await open?.(page); if (!["filters","look"].includes(name)) await page.evaluate(() => scrollTo(0,0)); await frames(page);
     // The two longest forms need a taller phone than 320 x 568.
@@ -383,7 +406,7 @@ try {
     await open("/tr/assistant"); const shut = await page.locator("[class*=_suggestions_] button").evaluateAll(list => list.map(el => { const css = getComputedStyle(el); return [css.color,css.backgroundColor,Number(css.opacity)]; }));
     say("a shut choice",shut.length > 1 && shut.every(([ink,paper,opacity]) => opacity === 1 && contrast(ink,paper) >= 4.5),shut);
     await open("/tr/products/one"); await page.locator("[class*=_controls_] button[class*=_save_]").click(); const alert = page.getByRole("alert").filter({hasText:"Koleksiyon"}); await alert.waitFor();
-    const words = [await gap(page.locator("[class*=_controls_]").first(),alert),await alert.evaluate(el => { const css = getComputedStyle(el); return parseFloat(css.borderInlineStartWidth) >= 3 && parseFloat(css.paddingInlineStart) >= 12; })]; say("a refused bookmark",words[0] >= 8 && words[1],words);
+    const words = [await gap(page.locator("[class*=_controls_]").first(),alert),await alert.evaluate(el => { const css = getComputedStyle(el); return css.borderInlineStartWidth === css.borderInlineEndWidth && parseFloat(css.borderRadius) >= 8 && parseFloat(css.paddingInlineStart) >= 12; })]; say("a refused bookmark",words[0] >= 8 && words[1],words);
     const apart = await alert.evaluate(el => { const text = document.createRange(), button = el.querySelector("button").getBoundingClientRect(); text.selectNode(el.firstChild); const box = text.getBoundingClientRect(); return button.top >= box.bottom ? button.top-box.bottom : button.left-box.right; }); say("a refusal and its button",apart >= 8,apart);
     const below = await gap(page.locator("[class*=_noReadings_]").last(),page.locator("[class*=_discussion_]")); say("the comments under the readings",below >= 16,below);
     await page.evaluate(() => sessionStorage.setItem("catalog.compare",JSON.stringify(["two","three","four","five","six"]))); await page.reload(); await settled(page); const full = page.locator("[class*=_controls_] button:disabled"); await full.waitFor();

@@ -10,3 +10,4 @@ TestResults/
 *.pem
 /demo/originals/
 /AGENTS.md
+/.serena/

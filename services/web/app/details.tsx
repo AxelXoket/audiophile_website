@@ -17,7 +17,7 @@ import { data, redirect, useLoaderData, useRouteLoaderData } from "react-router"
 import type { loader as documentLoader } from "./root";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
-import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery } from "./catalog";
+import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery, readOrigin } from "./catalog";
 
 /** The compared models that are still in the catalog, and the address that shows them. */
 type Rest = { names: string[]; href: string };
@@ -93,7 +93,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   const placed = homeAddress(new URL(request.url));
   if (placed) throw redirect(placed);
   try {
-    return await readDetails(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
+    return await readDetails(readOrigin(), new URL(request.url), params, request.signal);
   } catch (error) {
     request.signal.throwIfAborted();
     const { status, ...why } = reason(error);
@@ -247,7 +247,6 @@ function DetailPage({ params }: DetailProps) {
           !page.readings[index]?.length ? <p>{tr ? "Ölçüm yok." : "No measurements."}</p> :
           page.readings[index]?.map((field,i) => <Measurement key={i} field={field} tr={tr} />)}
       </>}
-      <p>{tr ? "Katalog kodu" : "Catalog ID"} {row.variant.id}</p>
       <Story product={row} tr={tr} apart={!params.id}/>
       {params.id && !hidden && <VideoReview tr={tr} clip={row.reviewVideo}
         key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,

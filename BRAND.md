@@ -16,7 +16,7 @@ The [catalog stylesheet](services/web/app/atelier.module.css) scopes tokens to t
 | Ink | `--ink` | #191a1c · 16.82:1 | #fafafa · 18.48:1 | Model and specifications |
 | Action | `--signal` | #3d616e · 6.47:1 | #c6e2ec · 14.23:1 | Links, selected items and sources |
 | Accent | `--wave-hi` | #4d93a9 · 3.35:1 | #c8eef9 · 15.66:1 | Signal highlight |
-| Danger | `--danger` | #a12c32 · 6.94:1 | #ffaca5 · 10.74:1 | Refused field or destructive action, always with text |
+| Danger | `--danger` | #a82340 · 6.81:1 | #ff9fb2 · 9.97:1 | Refused field or destructive action, always with text |
 | Secondary | `--sub` | #606164 · 5.98:1 | #b8b8bf · 9.78:1 | Units and credits |
 | Focus | `--focus` | #2e7288 · 5.23:1 | #a6dcee · 12.94:1 | Keyboard outline |
 
@@ -39,7 +39,7 @@ Use local fallbacks while loading. Check İ, ı, Ş, Ğ, Ü, 32 Ω and ATH-CKS30
 
 ## 4. Shape, space and light
 
-Use an 8 px corner for product surfaces, fields and buttons. Work in 4, 8, 12, 16, 24 and 32 px intervals. Keep the product plane consistent between cards. Light belongs at the edge, with a quiet neutral center. Use `--shade` (#21170c12 or #0003) for separation. Avoid a new shadow on every text group. Align the name, key fact and action across a row even if a photo is missing.
+Use an 8 px corner for product surfaces, fields and buttons. Work in 4, 8, 12, 16, 24 and 32 px intervals. Keep the product plane consistent between cards. Light belongs at the edge, with a quiet neutral center. Use `--shade` (#0f232b12 or #0003) for separation. Avoid a new shadow on every text group. Align the name, key fact and action across a row even if a photo is missing.
 
 ## 5. Voice
 

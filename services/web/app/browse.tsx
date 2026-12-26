@@ -6,7 +6,7 @@ import type { Route } from "./+types/browse";
 import { useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket } from "./journey";
 import { distinguishTab } from "./selection";
-import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, type Page } from "./catalog";
+import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
@@ -44,7 +44,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const placed = homeAddress(new URL(request.url));
   if (placed) throw redirect(placed);
   try {
-    return await readBrowse(process.env.BFF_ORIGIN ?? "", new URL(request.url), params, request.signal);
+    return await readBrowse(readOrigin(), new URL(request.url), params, request.signal);
   } catch (error) {
     request.signal.throwIfAborted();
     const code = error instanceof CatalogError ? error.status : 503;

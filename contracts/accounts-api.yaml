@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.29.0
+  version: 1.31.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -128,7 +128,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [username, email, password, confirmation]
+              required: [username, email, password, confirmation, adult]
               properties:
                 username: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,31}$' }
                 email: { type: string, format: email, maxLength: 254 }
@@ -136,6 +136,7 @@ paths:
                 confirmation: { type: string, format: password, minLength: 15, maxLength: 256, description: Must match the password exactly. }
                 captcha: { type: string, maxLength: 2048 }
                 language: { type: string, enum: [tr, en], default: en, description: Language of the verification message. }
+                adult: { type: boolean, const: true, description: The visitor states an age of 18 or more. The statement is not stored. }
       responses:
         '202': { description: "Generic receipt. The pending registration is bound to this browser for thirty minutes. A delivered code is valid for ten minutes. Each browser has a pending registration of its own, and the first one confirmed gets the account." }
         '400': { description: The body is not valid JSON. }
@@ -201,7 +202,7 @@ paths:
       responses:
         '204': { description: Session cookie issued. }
         '202': { $ref: '#/components/responses/SecondFactor' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '401': { $ref: '#/components/responses/AccountAnswer' }
         '403': { $ref: '#/components/responses/Challenge' }
         '422': { description: Missing or oversized credentials. }
         '429': { $ref: '#/components/responses/Waited' }
@@ -362,6 +363,7 @@ paths:
                 web: { type: boolean, description: Return to the account document when the web gateway is enabled. }
                 remember: { type: boolean, default: false }
                 captcha: { type: string, maxLength: 2048 }
+                adult: { type: boolean, description: Register only. The visitor states an age of 18 or more. The statement is not stored. }
                 registerLanguage:
                   type: string
                   enum: [tr, en]
@@ -369,9 +371,10 @@ paths:
               if:
                 required: [registerLanguage]
               then:
-                required: [web]
+                required: [web, adult]
                 properties:
                   web: { const: true }
+                  adult: { const: true }
           application/json:
             schema:
               type: object
@@ -380,7 +383,7 @@ paths:
                 captcha: { type: string, maxLength: 2048 }
       responses:
         '302': { description: Continue to Google or return to the matching web form for human verification. }
-        '422': { description: Invalid registration language or missing web gateway. }
+        '422': { description: Invalid registration language or missing web gateway or age statement. }
         '403': { $ref: '#/components/responses/Challenge' }
         '429': { $ref: '#/components/responses/Waited' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -912,7 +915,7 @@ components:
           schema: { $ref: '#/components/schemas/JobReceipt' }
     Limited: { description: Too many requests. Wait before retrying. }
     Waited:
-      description: A sign-in limit was reached, or the server is busy. The wait is 600 seconds for either limit and for any identifier, and 1 second when busy. It says nothing about an account.
+      description: A sign-in limit was reached, or the server is busy. The wait is 600 seconds for either limit and for any identifier, and 1 second when busy.
       headers:
         Retry-After: { required: true, schema: { type: integer, enum: [1, 600] } }
     Spaced:
@@ -930,6 +933,17 @@ components:
             required: [next]
             properties:
               next: { const: authenticator }
+    AccountAnswer:
+      description: The code names the reason. Without a code, try again.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [status, title]
+            properties:
+              status: { type: integer }
+              title: { type: string }
+              code: { type: string, enum: [account_not_found, password_wrong] }
     Unauthenticated: { description: Sign in again. }
     Forbidden: { description: Missing Premium access or invalid anti-forgery token. }
     Unavailable: { description: Operation unavailable. }

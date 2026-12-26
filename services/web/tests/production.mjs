@@ -232,6 +232,7 @@ try {
   page.on("request",req => {
     if (req.method()==="POST" && new URL(req.url()).pathname==="/auth/register") registrationPosts++;
   });
+  await page.getByLabel("I am 18 or older.", { exact: true }).check();
   await fill("Username", "newlistener");
   await fill("Email", email);
   await fill("Password", pass);
@@ -520,7 +521,7 @@ try {
       const entry=await commentBar.evaluate(link=>{
         const article=document.querySelector("article:has(>h1)");
         const video=article.lastElementChild.querySelector("section[aria-label] button");
-        const code=article.lastElementChild.querySelector(":scope > p");
+        const first=article.lastElementChild.firstElementChild;
         const left=node=>node.getBoundingClientRect().left;
         const summary=article.querySelector('a[href="#offers"]').parentElement;
         const box=link.getBoundingClientRect();
@@ -532,7 +533,7 @@ try {
           active:document.activeElement===link && link.matches(":focus-visible"),
           hit:document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===link,
           comments:link.parentNode.querySelectorAll("article").length,summary:left(summary),
-          code:left(code),video:left(video),inside:video.getBoundingClientRect().right<=summary.getBoundingClientRect().right};
+          first:left(first),video:left(video),inside:video.getBoundingClientRect().right<=summary.getBoundingClientRect().right};
       });
       await productScreen(guestTest,lang+"-guest-comments-"+width);
       await commentBar.click();
@@ -1275,9 +1276,13 @@ try {
   passed("account erasure invalidates the synthetic session");
   stage = "Google registration";
   await page.goto(origin+"/tr/register");
-  const signup = button("Google ile hesap oluştur");
+  const signup = button("Google ile hesap oluştur"), adult = page.getByLabel("18 yaşında ya da daha büyüğüm.", { exact: true });
+  await adult.check();
   await signup.click();
   await page.locator('form[action="/auth/google"] input[name="captcha"]').waitFor({state:"attached"});
+  // The human check came with a new page, and a new page asks for the age again.
+  assert.equal(await adult.isChecked(), false);
+  await adult.check();
   assert.equal(await form.locator("[name=registerLanguage]").inputValue(),"tr");
   await signup.click();
   await page.getByText("Kayıt tamamlandı. Google ile giriş yap.").waitFor();
@@ -1760,7 +1765,7 @@ try {
               const rect = element => element.getBoundingClientRect();
               const save = rect(card.querySelector(":scope > button[aria-pressed]"));
               const actions = rect(card.querySelector("input[type=checkbox]").closest("div"));
-              const facts = rect(card.querySelector("[id^=story-] > div > small").parentElement);
+              const facts = rect(card.querySelector("[class*=_facts_]"));
               return {
                 margin: Math.round(rect(card).right - save.right),
                 actions: Math.round(actions.width),
@@ -1949,7 +1954,7 @@ try {
   sameSize(blankSize,await missing(single,"empty"));
   await productScreen(page,"en-empty");
   const layoutFaults=guestLayout.filter(r=>r.linkHeight<44 || r.linkWidth<44 || !r.active || !r.hit ||
-    !r.next || !r.clicked || r.overlaps || !r.comments || r.code!==r.summary || r.video!==r.summary || !r.inside);
+    !r.next || !r.clicked || r.overlaps || !r.comments || r.first!==r.summary || r.video!==r.summary || !r.inside);
   passed("filled entry fault count "+layoutFaults.length);
   assert.equal(layoutFaults.length,0);
   passed("withdrawn image absent on restore and history navigation");

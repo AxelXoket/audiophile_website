@@ -172,7 +172,8 @@ export function Specs({ product, tr }: { product: Product; tr: boolean }) {
         <dt>{title}</dt><dd>{value}<References field={field}/></dd>
       </div>)}
     </dl>
-    {!specs.length && <p>{tr ? "Doğrulanmış teknik veri bulunmuyor." : "No verified specifications available."}</p>}
+    {/* A description brings the measured values with their source, so the empty list needs no word beside it. */}
+    {!specs.length && !product.editorial?.length && <p>{tr ? "Doğrulanmış teknik veri bulunmuyor." : "No verified specifications available."}</p>}
     <ModelSources sources={product.identitySources} tr={tr}/>
   </>;
 }

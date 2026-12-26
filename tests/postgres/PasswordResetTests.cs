@@ -14,7 +14,7 @@ public sealed partial class CatalogTests
     private const string Listener = "listener@example.invalid";
     private const string Next = "Another synthetic phrase 58!";
     private static readonly object Other =
-        new { username = "other", email = "other@example.invalid", password = Pass, confirmation = Pass };
+        new { username = "other", email = "other@example.invalid", password = Pass, confirmation = Pass, adult = true };
 
     // One account service with its local stand-ins, and a privileged connection to its database.
     private sealed record Stage(string Db, LocalAccess Provider, AccountHost Host, NpgsqlConnection Admin) : IAsyncDisposable
@@ -93,6 +93,10 @@ public sealed partial class CatalogTests
     private static string Wrong(string code) => (code[0] == '2' ? '3' : '2') + code[1..];
 
     private static string To(JsonNode mail) => (string)mail["to"]![0]!;
+
+    // The reason that an answer names.
+    private static async Task<string?> Said(HttpResponseMessage response) =>
+        (string?)(await response.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["code"];
 
     // What the headers of an answer show: every value but the date, and how many cookies it sets.
     private static string Fixed(HttpResponseMessage response) =>
@@ -274,7 +278,7 @@ public sealed partial class CatalogTests
         await Post(client, "/auth/register", RegistrationBody(), 202);
         var first = await provider.ReadCode();
         object Renamed(string password) =>
-            new { username = "second.listener", email = Listener, password, confirmation = password };
+            new { username = "second.listener", email = Listener, password, confirmation = password, adult = true };
         // The message for the new name could not leave yet, and the code that left belongs to the first name.
         using (var early = await Post(client, "/auth/register", Renamed(Next), 429)) Assert.Equal("60", Wait(early));
         Later(provider);
@@ -310,7 +314,7 @@ public sealed partial class CatalogTests
         using var a = await Guest(host);
         using var b = await Guest(host);
         object Second(string? captcha = null) =>
-            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, captcha };
+            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, captcha, adult = true };
         await Post(a, "/auth/register", RegistrationBody(), 202);
         var first = await provider.ReadCode();
         // The second browser asks inside the minute of the address. No message leaves, but its place is kept.
@@ -376,7 +380,7 @@ public sealed partial class CatalogTests
         var code = await provider.ReadCode();
         for (int tried = 1; tried <= 5; tried++) await Post(client, "/auth/verify-email", new { code = Wrong(code) }, 401);
         var replaced = await Scalar(admin, "SELECT password_hash FROM accounts.registration");
-        await Post(client, "/auth/register", new { username = "Listener", email = Listener, password = Next, confirmation = Next }, 202);
+        await Post(client, "/auth/register", new { username = "Listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
         await Settled(admin, $"SELECT count(*) FROM accounts.registration WHERE password_hash='{replaced}'", 0L);
         // The form brought a new password and nothing else. The code is still the one that used up its tries.
         await Post(client, "/auth/verify-email", new { code }, 401);
@@ -620,7 +624,7 @@ public sealed partial class CatalogTests
         // No message leaves for any of them.
         using var stranger = await Guest(host);
         using var sent = await Post(stranger, "/auth/register",
-            new { username = "second.listener", email = Listener, password = Next, confirmation = Next }, 202);
+            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
         var receipt = Receipt(sent);
         foreach (var (wait, status) in new[] { (60, 202), (0, 202), (0, 429), (60, 429) })
         {
@@ -688,7 +692,7 @@ public sealed partial class CatalogTests
         // The fourth request without a challenge is refused and spends nothing.
         using var stranger = await Guest(host, "203.0.113.1");
         using var sent = await Post(stranger, "/auth/register",
-            new { username = "second.listener", email = Listener, password = Next, confirmation = Next }, 202);
+            new { username = "second.listener", email = Listener, password = Next, confirmation = Next, adult = true }, 202);
         await provider.ReadCode();
         var receipt = Receipt(sent);
         foreach (var (wait, status) in new[] { (60, 202), (0, 202), (0, 429) })
@@ -768,7 +772,7 @@ public sealed partial class CatalogTests
                     continue;
                 }
                 using (await Post(guest, "/auth/register", new { username = "listener" + asked,
-                    email = $"listener{asked}@example.invalid", password = Pass, confirmation = Pass }, 202)) { }
+                    email = $"listener{asked}@example.invalid", password = Pass, confirmation = Pass, adult = true }, 202)) { }
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
                 limit.CancelAfter(TimeSpan.FromSeconds(5));
                 while (Volatile.Read(ref provider.Held) <= asked) await Task.Delay(10, limit.Token);
@@ -1228,7 +1232,7 @@ public sealed partial class CatalogTests
         var (db, provider, host, admin) = stage;
         const string name = "long.listener.name", address = "long.listener@example.invalid";
         using var client = await Guest(host);
-        await Post(client, "/auth/register", new { username = name, email = address, password = Pass, confirmation = Pass }, 202);
+        await Post(client, "/auth/register", new { username = name, email = address, password = Pass, confirmation = Pass, adult = true }, 202);
         await Post(client, "/auth/verify-email", new { code = await provider.ReadCode() }, 204);
         Later(provider);
         await Forgot(client, 202, address);
@@ -1269,7 +1273,7 @@ public sealed partial class CatalogTests
         string spoken = language ?? "en";
         using var client = await Guest(host);
         await Post(client, "/auth/register",
-            new { username = "Listener", email = Listener, password = Pass, confirmation = Pass, language }, 202);
+            new { username = "Listener", email = Listener, password = Pass, confirmation = Pass, language, adult = true }, 202);
         var first = await provider.ReadCode();
         var second = await NextCode(provider, client);
         await Post(client, "/auth/verify-email", new { code = second }, 204);
@@ -1289,7 +1293,7 @@ public sealed partial class CatalogTests
         var (_, provider, host, _) = stage;
         using var client = await Guest(host);
         await Post(client, "/auth/register",
-            new { username = "Listener", email = Listener, password = Pass, confirmation = Pass, language = "de" }, 422);
+            new { username = "Listener", email = Listener, password = Pass, confirmation = Pass, language = "de", adult = true }, 422);
         await Post(client, "/auth/password/forgot", new { email = Listener }, 422);
         await Forgot(client, 422, language: "de");
         await Forgot(client, 422, "listener");

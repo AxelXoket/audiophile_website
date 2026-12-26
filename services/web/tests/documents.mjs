@@ -33,7 +33,7 @@ async function headOf(path, { answer, hint, render = createRequestHandler(build,
     const asked = new URL(req.url), last = asked.pathname.split("/").at(-1);
     const context = Object.fromEntries([...asked.searchParams].filter(([key]) => ["lang", "market", "shipTo", "currency"].includes(key)));
     const reply = data => Response.json({ ...envelope, context, data });
-    return answer?.(last, reply) ?? reply(last === "unit" ? listed : last === "filters" ? { brands: [], forms: [] } : last === "products" ? [listed] : []);
+    return answer?.(last, reply, asked.origin) ?? reply(last === "unit" ? listed : last === "filters" ? { brands: [], forms: [] } : last === "products" ? [listed] : []);
   };
   try {
     const response = await render(new Request(origin + path, { headers: { "X-Document-Nonce": "a".repeat(32), ...(hint ? { "X-Document-Language": hint } : {}) } }));
@@ -68,6 +68,18 @@ for (const [path, lang, title, said, address, options] of [
   else assert.ok(head.said[0] && head.said[0] !== siteLead(false), head.said[0]);
   assert.deepEqual([head.titled, head.shared], [[title], ["title " + title, "description " + head.said[0]]]);
   assert.deepEqual([head.own, head.both, head.hidden], [[origin + address(lang)], ["tr " + origin + address("tr"), "en " + origin + address("en")], []]);
+});
+test("The renderer reads the catalog beside it, and the page keeps its public address", async () => {
+  const beside = "http://127.0.0.1:5080", asked = new Set();
+  process.env.CATALOG_ORIGIN = beside;
+  try {
+    for (const path of ["/en/catalog", "/en/products/unit"]) {
+      const head = await headOf(path + words, { answer: (last, reply, from) => { asked.add(path + " " + from); } });
+      assert.equal(head.status, 200);
+      assert.ok(head.own[0]?.startsWith(origin + path), head.own[0]);
+    }
+  } finally { delete process.env.CATALOG_ORIGIN; }
+  assert.deepEqual([...asked], ["/en/catalog " + beside, "/en/products/unit " + beside]);
 });
 const gone = last => last === "unit" ? Response.json({}, { status: 404 }) : undefined;
 for (const [path, status, answer] of [["/en/login", 200], ["/tr/register", 200], ["/account", 200], ["/tr/collection", 200], ["/en/catalog?market=DE", 400],

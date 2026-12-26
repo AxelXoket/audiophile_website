@@ -66,13 +66,16 @@ function formatTimes(tr:boolean, day:boolean, timeZone?:string) {
 
 const clocks = [false,true].map(tr => [false,true].map(day => ({ fallback:formatTimes(tr,day,"UTC"), local:formatTimes(tr,day) })));
 
+// A record that knows only its day arrives as midnight UTC. It has no hour to show, and it is the same day in every zone.
+const dayOnly = /T00:00(:00(\.0+)?)?(Z|\+00:00)$/;
+
 /** With `day` the hour is left out. The full time stays in the title. */
 export function LocalTime({ value,tr,day = false }: { value:string; tr:boolean; day?:boolean }) {
   // The first render is identical on the server and the client.
   const [local,setLocal] = useState(false);
   useEffect(() => setLocal(true), []);
-  const zone = clocks[+tr][+day];
-  return <time dateTime={value} title={value}>{(local ? zone.local : zone.fallback).format(new Date(value))}</time>;
+  const bare = dayOnly.test(value), zone = clocks[+tr][+(day || bare)];
+  return <time dateTime={value} title={value}>{(local && !bare ? zone.local : zone.fallback).format(new Date(value))}</time>;
 }
 
 function Sources({ list,tr }: { tr:boolean; list: {source:string; url:string; observedAt:string; expiresAt:string; license?:string}[] }) {
