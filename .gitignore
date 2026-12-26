@@ -9,3 +9,4 @@ TestResults/
 *.key
 *.pem
 /demo/originals/
+/AGENTS.md
