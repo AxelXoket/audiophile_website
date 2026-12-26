@@ -1,6 +1,6 @@
 # Catalog screen specification
 
-This is the implementation brief for the catalog. [Brand](BRAND.md) defines color, type and voice. [Reference decisions](docs/design/references.md) assign a specific purpose to each example. [Routes](services/web/app/routes.ts) define the page addresses. These checks are acceptance criteria, not a claim that every screen has passed them.
+This page describes the screens of the catalog. [Brand](BRAND.md) defines color, type and voice. [Routes](services/web/app/routes.ts) define the page addresses. The checks below are acceptance criteria, not a claim that every screen has passed them.
 
 ## Layout and navigation
 

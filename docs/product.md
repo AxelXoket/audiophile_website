@@ -26,19 +26,18 @@ Server policy decides each action. Never infer authority from a visible button, 
 | Where did this come from? | Claim-level citation and licensing record | Forum opinion labeled as measured fact | Keep observations, measurements and opinions separate |
 | Can another account see my data? | Member identity on each private request | Delayed save completes after logout | Clear stale responses, cookies and announcements from the old session |
 
-## Engineering review
+## Rules the services share
 
-| Decision | Check |
+| Question | Answer |
 | --- | --- |
 | Which interface receives the request? | [Page routes](../services/web/app/routes.ts), [public API](../contracts/public-api.yaml) and [account API](../contracts/accounts-api.yaml) agree on the effective path, method and errors. The JPEG path is at the origin root. |
 | Where does a rule live? | Parse transport once, scope database reads in CatalogRequest, select authorized media in PhotoSelection and apply resource authorization again at delivery. |
 | Which data is durable? | A local preview may use a synthetic snapshot. Real keys and constraints live in the [data dictionary](../ddd.md). Keep a PostgreSQL test separate from the in-memory service. |
 | How do two interfaces use one result? | Compare the product page and comparison screen for a single variant and source snapshot. Allow different presentation, never a second claim with different units or rights. |
 | What if a dependency fails? | A malformed upstream cannot become an empty result. Never charge twice, create phantom stock or serve a previous member's answer. |
-| When can a change ship? | Check both interfaces, source credits, account separation, migrations, negative controls and rollback. Record exact versions and independent review before deployment. |
 
 ## Visible quality criteria
 
-Evaluate on the named set of models, with extras reported separately. Count listings by unique model and condition, live prices by active permission, technical completeness by supported claims, and photos by distinct approved views per variant. A URL count cannot substitute for any of these measures. Keep source provenance, missing fields and licensing constraints visible. The three-view target is an editorial completion metric, not a reason to block legitimate partial information.
+Count listings by unique model and condition, live prices by active permission, technical completeness by supported claims, and photos by distinct approved views per variant. A URL count cannot substitute for any of these measures. Keep source provenance, missing fields and licensing constraints visible. The three-view target is an editorial completion metric, not a reason to block legitimate partial information.
 
 Use [design](../DESIGN.md) for screen states, [architecture](architecture.md) for service responsibilities and [content](content.md) for provenance.

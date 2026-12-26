@@ -95,7 +95,7 @@ The account service is the only public entry. The renderer, the reader and Postg
 | Guide | Covers |
 | --- | --- |
 | [Product scope](docs/product.md) | What the catalog does and for whom |
-| [Brand](BRAND.md), [screens](DESIGN.md) and [references](docs/design/references.md) | Colors, type, layout and motion |
+| [Brand](BRAND.md) and [screens](DESIGN.md) | Colors, type, layout and motion |
 | [Architecture](docs/architecture.md) | Request and service boundaries |
 | [Database design](ddd.md) | Tables, roles and retention |
 | [Content permissions](docs/content.md) | What a source allows. Read it before changing a route or source |
