@@ -1,44 +1,148 @@
-<h1 align="center">The Audiophile Catalog</h1>
-<p align="center"><strong>A headphone catalog for verified products and offers</strong></p>
+<p align="center">
+  <h1 align="center">The Audiophile Catalog</h1>
+  <p align="center">
+    <strong>An independent headphone catalog that links every model, opinion and review to its source</strong>
+  </p>
+  <p align="center">
+    <img src="https://img.shields.io/badge/models-28_reviewed-4d93a9?style=flat-square" alt="28 reviewed models">
+    <img src="https://img.shields.io/badge/forum_opinions-117_linked-4d93a9?style=flat-square" alt="117 linked forum opinions">
+    <img src="https://img.shields.io/badge/languages-Turkish_%7C_English-a88f5f?style=flat-square" alt="Turkish and English">
+    <img src="https://img.shields.io/badge/status-pre--launch-a88f5f?style=flat-square" alt="Status: pre-launch">
+  </p>
+  <p align="center">
+    <img src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10">
+    <img src="https://img.shields.io/badge/PostgreSQL-18.7-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 18.7">
+    <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19">
+    <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9">
+    <img src="https://img.shields.io/badge/Node.js-24.24-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 24.24">
+    <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
+  </p>
+  <p align="center">
+    <img src="https://img.shields.io/badge/database_tests-2192_passed-success?style=flat-square" alt="2192 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-301_passed-success?style=flat-square" alt="301 web tests passed">
+  </p>
+  <p align="center">
+    <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
+  </p>
+</p>
 
 ---
 
-The Audiophile Catalog verifies headphone listings against manufacturer and independent sources, then publishes matching models and current offers. The local demo uses synthetic listings. The account service stores personal headphone collections separately from the public catalog.
+The Audiophile Catalog helps a listener identify an exact headphone, compare it with others and see where each claim comes from. It opens with 28 reviewed models from nine brands. Each has a description in Turkish and English and a credited video review, and 27 of them have forum opinions that link to the original post. The catalog sells nothing.
+
+The site runs on one Windows computer today, with a database that stays. Prices and stock stay empty until a store feed is connected.
+
+## What's New
+
+26 December 2026:
+
+- **Reviewed content.** 28 models, 56 texts, 117 opinions from five communities and one video for each model, loaded from one [approved file](services/ingestion/README.md#descriptions-opinions-and-videos).
+- **One computer.** A [launcher](docs/deployment.md#on-one-computer) builds the site, opens an account, starts it and backs it up.
+- **Save anywhere.** Save a model from its card or its product page. A guest signs in and returns to the same model.
+- **Password reset.** A mailed code sets a new password, and a new registration code can be requested after a minute.
+- **Phone layout.** Phones from 320 px have [a layout of their own](DESIGN.md#phone).
+- **Deep research.** The page is in the menu, says that it is closed and that it will require Premium.
 
 ## Features
 
-- [Browse and search](services/public-api/README.md#paging-and-filters) verified variants by form, driver, enclosure, weight, stock and delivered price. Compare specifications and compatible measurements for up to five products.
-- [Preview two live directories](worker/README.md#directory-discovery) or refresh a private review list. Directory matches alone cannot publish products or prices.
-- Read a description, forum opinions with a link to each post, and a video review for 28 models in Turkish and English. Every text comes from one [reviewed file](services/ingestion/README.md).
-- Sign in with Google or verify an email address and sign in with a username or email and password. New accounts stay closed until the [account service](services/accounts/README.md) is told to open them. Add an authenticator app and generate one-time recovery codes.
-- Read offers by seller market, shipping destination, and currency. Offers disappear from current results when they expire.
-- Prefer native Full HD photos, credit each source and label any approved enhancement. See [Product Photos](services/ingestion/README.md#product-photos).
-- Save a personal collection with a free or Premium account. The web app previews chat and research without accepting requests. The account API can still process Premium requests when enabled. The [local worker](services/intelligence/README.md) uses catalog data only.
-- Check a budget against delivered prices and see [verified specifications](services/intelligence/README.md#catalog-evidence) with source dates. A matching wireless product already in the collection is identified at read time.
-- Set [Premium watches](services/accounts/README.md#watches-and-notifications) for delivered prices, restocks, cheaper alternatives and reviewed updates.
+**Catalog**
+
+- [Browse, search and filter](services/public-api/README.md#paging-and-filters) by brand, form, driver, enclosure, weight, stock and delivered price.
+- Scroll inside a card to read its specifications, description, opinions, video and comments without leaving the list.
+- Compare two to five models side by side, with one of them as the reference.
+- Turn the spiral of 24 illustrated headphones on the home page and open a model from it.
+- Use every page in Turkish or English, in a light or a dark theme, on a desktop or a phone.
+
+**Evidence**
+
+- Read [forum opinions](services/publication/README.md#review-documents) as positive, mixed and negative counts per topic, each with its post. There is no combined score.
+- Watch a [video review](services/ingestion/README.md#review-playback) that names its channel, its date and its ties to the maker. Listing a product sends no request to the video host.
+- See [verified specifications](services/intelligence/README.md#catalog-evidence) with their source dates. A missing value stays empty.
+- Prefer native Full HD photos, credit each source and label any approved enhancement. A model without a [product photo](services/ingestion/README.md#product-photos) shows a drawing that is labeled as an AI illustration.
+- Read offers by seller market, shipping destination and currency once a feed is connected. Offers disappear from current results when they expire.
+
+**Account**
+
+- Sign in with a username or email and password, or with Google when it is configured. Add an authenticator app and one-time recovery codes.
+- Keep a personal collection, and [comment](services/accounts/README.md#product-comments), reply and like. Guests read comments without author names.
+- Review sessions, [export private data](services/accounts/README.md#private-account-export) and delete the account.
+
+**Built, closed for now**
+
+- New accounts stay closed until the [account service](services/accounts/README.md) is told to open them.
+- The web app previews chat and [research](services/intelligence/README.md) without accepting requests. The account API can still process Premium requests when enabled. The local worker uses catalog data only.
+- [Premium watches](services/accounts/README.md#watches-and-notifications) cover delivered prices, restocks, cheaper alternatives and reviewed updates. A budget is checked against delivered prices, and a matching wireless product already in the collection is identified at read time.
+- [Two live directories](worker/README.md#directory-discovery) feed a private review list. Directory matches alone cannot publish products or prices.
 
 ## Architecture
 
-Start with the [product scope](docs/product.md), [brand guide](BRAND.md), [screen specification](DESIGN.md) and [design references](docs/design/references.md). Follow [request and service boundaries](docs/architecture.md), the [database design](ddd.md) and [content permissions](docs/content.md) before changing a route or source.
-
-```text
-Approved product lists -> Collection and validation -> PostgreSQL publication -> Public catalog API
-Headphone directories -> Private review list
-                                             Separate account service -> Personal collections
-                                                   Premium requests -> Job queue -> Research worker
+```mermaid
+flowchart LR
+  visitor([Visitor]) -->|HTTPS| accounts[Account service]
+  accounts --> renderer[Page renderer]
+  accounts --> reader[Catalog reader]
+  renderer --> reader
+  reader --> database[(PostgreSQL)]
+  accounts --> database
+  approved[Approved content file] --> content[Content process] --> database
+  lists[Approved product lists] --> intake[Collection and validation] --> publication[Publication] --> database
+  directories[Headphone directories] --> review[Private review list]
+  accounts -. Premium requests .-> jobs[Job queue] -.-> research[Research worker]
 ```
 
-The [catalog worker](worker/README.md) runs separate discovery, collection, publication, and read processes. Publication checks source rights and product evidence before updating the catalog. The [account service](services/accounts/README.md) reads published variant IDs and controls access to private collections.
+The account service is the only public entry. The renderer, the reader and PostgreSQL listen on loopback. The [catalog worker](worker/README.md) runs separate discovery, collection, publication and read processes, and publication checks source rights and product evidence before it updates the catalog. The [account service](services/accounts/README.md) reads published variant IDs and keeps personal collections apart from the public catalog.
+
+| Guide | Covers |
+| --- | --- |
+| [Product scope](docs/product.md) | What the catalog does and for whom |
+| [Brand](BRAND.md), [screens](DESIGN.md) and [references](docs/design/references.md) | Colors, type, layout and motion |
+| [Architecture](docs/architecture.md) | Request and service boundaries |
+| [Database design](ddd.md) | Tables, roles and retention |
+| [Content permissions](docs/content.md) | What a source allows. Read it before changing a route or source |
+| [Deployment](docs/deployment.md) | One computer or a server |
+| [Handoff](docs/handoff.md) | The state of this branch and its known limits |
 
 ## Privacy and Security
 
-Both APIs send `Cache-Control: private, no-store`, disable MIME sniffing and omit the referrer. Their content security policy blocks embedded pages, resource loading, base URL changes and form submissions. Unexpected errors return a generic 500 problem before the first byte. An interrupted stream closes without a second response body. The optional [web gateway](services/web/README.md) applies its document policy only to rendered HTML.
+- **Separate data.** The public API serves catalog data and handles no account session. Each process has its own restricted database login.
+- **Accounts.** The account service uses HTTPS and does not store Google email addresses, profile photos or access tokens. Local registration sends a verification code through a configured mail provider. Risky requests require a verified challenge.
+- **Responses.** Both APIs send `Cache-Control: private, no-store`, disable MIME sniffing and omit the referrer. Their content security policy blocks embedded pages, resource loading, base URL changes and form submissions. The [web gateway](services/web/README.md#privacy-and-security) applies its document policy only to rendered HTML.
+- **Errors.** Unexpected errors return a generic 500 problem before the first byte. An interrupted stream closes without a second response body.
+- **Demo.** The local demo listens on loopback and uses test data.
 
-The public API serves catalog data and does not handle account sessions. The account service uses HTTPS and does not store Google email addresses, profile photos, or access tokens. Local registration sends a verification code through a configured mail provider. Risky requests require a verified challenge. The local demo listens on loopback and uses test data. See the [account service instructions](services/accounts/README.md) for deployment requirements.
+See the [account service limits](services/accounts/README.md#deployment-limits) for deployment requirements.
 
 ## Quick Start
 
-Install .NET SDK 10.0.405 and use PowerShell from the repository root. Choose the PostgreSQL demo or the in-memory demo before running the commands. For PostgreSQL, start Docker with Linux containers. For the in-memory demo, skip `docker pull` and replace `--postgres` with `--demo` in the launch command. [Prepare the original product photos](services/ingestion/README.md#product-photos) before running tests that use them.
+### Run the site
+
+Prepare these on Windows:
+
+- .NET SDK 10.0.405
+- Node.js 24.24.0 and npm 12.2.3, placed as the [web guide](services/web/README.md#quick-start) describes
+- A folder with the `bin`, `lib` and `share` parts of PostgreSQL 18.7 for Windows
+
+Run the commands in PowerShell from the repository root. The account command asks twice for a password of at least 15 characters.
+
+```powershell
+Push-Location services/web; .\.runtime\node.exe web.mjs ci; Pop-Location
+dotnet run --project local -- update --postgres <folder>
+dotnet run --project local -- account <username> <email>
+dotnet run --project local -- start
+```
+
+The first update ends with these lines:
+
+```text
+28 models, 56 texts, 117 opinions, 28 videos, 353 changes
+Ready. Run start.
+```
+
+Open `https://localhost/en` or `https://localhost/tr`. The browser warns about the certificate until you trust it. The [deployment guide](docs/deployment.md#on-one-computer) covers that step, updates and backups.
+
+### Try the synthetic demo
+
+The demo serves the catalog API with synthetic listings and needs no web client. Choose the PostgreSQL demo or the in-memory demo before running the commands. For PostgreSQL, start Docker with Linux containers. For the in-memory demo, skip `docker pull` and replace `--postgres` with `--demo` in the launch command.
 
 ```powershell
 dotnet --version
@@ -60,17 +164,27 @@ France returns a total of 515 EUR. The total for Turkey is empty because shippin
 
 ## Stack
 
-C# and .NET 10, ASP.NET Core, and PostgreSQL 18.7. The public and account APIs have separate OpenAPI 3.1 contracts. Source Link is disabled because the GitHub provider in SDK 10.0.405 rejects 64-character Git revisions. The repository uses SHA-256.
+| Part | Built with |
+| --- | --- |
+| Services | C#, .NET 10, ASP.NET Core, Npgsql and Entity Framework Core |
+| Database | PostgreSQL 18.7 with `pg_trgm` |
+| Web | React 19, React Router 8 with server rendering, TypeScript 5.9, Vite and ECharts |
+| Contracts | OpenAPI 3.1, one for the public API and one for accounts |
+| Checks | xUnit, the Node test runner, Playwright and Python |
+
+Source Link is disabled because the GitHub provider in SDK 10.0.405 rejects 64-character Git revisions. The repository uses SHA-256.
 
 ## Repository Layout
 
 | Directory | Purpose |
 | --- | --- |
+| [assets](assets/) | The banner of this page |
 | [contracts](contracts/Catalog.cs) | Shared types and [API contracts](contracts/) |
 | [database](database/) | Schemas, roles, publication, and catalog reads. See [migration order](worker/README.md#processes) |
 | [demo](demo/Program.cs) | Local catalog entry point for synthetic data |
+| [docs](docs/) | Guides for the product, its architecture, deployment and [metrics](docs/metrics.md) |
 | [local](local/Program.cs) | Runs the site on one computer with a [database that stays](docs/deployment.md#on-one-computer) |
-| [ingestion](services/ingestion/README.md) | Sample observations and review of original photos |
+| [ingestion](services/ingestion/README.md) | Approved content, sample observations and review of original photos |
 | [publication](services/publication/README.md) | Variant, price, sequence, and source-rights checks |
 | [public-api](services/public-api/README.md) | Catalog, offers, and comparisons |
 | [accounts](services/accounts/README.md) | Sessions, personal collections, and membership access |
@@ -81,40 +195,33 @@ C# and .NET 10, ASP.NET Core, and PostgreSQL 18.7. The public and account APIs h
 
 ## API Endpoints
 
-The [catalog API guide](services/public-api/README.md) covers filters, search, product details, offers, and comparisons. See the [public contract](contracts/public-api.yaml) and [account contract](contracts/accounts-api.yaml) for request and response schemas.
-
-## Database Metrics
-
-Npgsql reports database command time in seconds through `db.client.operation.duration`.
-Six application paths set a fixed `db.client.connection.pool.name` label for this metric.
-They use `catalog.read`, `catalog.worker`, `catalog.observer`, `accounts`, `membership` and `research`.
-The local PostgreSQL demo and test connections fall outside this list.
-The accounts, research and catalog worker checks use a single probe query per data source.
-They do not measure the number of commands in a full workflow.
-The driver also reports the database system, server address and port.
-Before enabling any export, keep only approved pool names and discard the other labels.
-No exporter is configured here.
-
-## HTTP Metrics
-
-Both API processes expose the `Catalog.Http` meter. Subscribe to `catalog.http.requests` for counts and `catalog.http.duration` for elapsed seconds. No exporter or storage is configured. The measurements use four labels.
-
-| Label | Meaning |
+| Public route | Returns |
 | --- | --- |
-| `service` | `catalog` or `accounts` |
-| `operation` | A fixed action such as `products`, `password` or `google_callback`. Unclassified requests use `other`. |
-| `status` | Application response code from 100 to 599, or zero if unavailable |
-| `state` | `complete`, `cancelled`, `timeout` or `faulted` |
+| `GET /api/v1/products` | A catalog page |
+| `GET /api/v1/products/{id}` | One model with its evidence |
+| `GET /api/v1/products/{id}/offers` | Current offers for a market, destination and currency |
+| `GET /api/v1/products/{id}/measurements` | Published measurements |
+| `GET /api/v1/search` | Matching models |
+| `GET /api/v1/filters` | Filter options |
+| `POST /api/v1/comparisons` | Two to five models together |
+| `GET /media/products/{id}/{hash}.jpg` | An authorized photo |
 
-Read the status and state together. An interruption before headers start records zero. An empty success keeps the code selected by the application. A handled error can finish as `503 complete`. A stream that fails after its 200 headers keeps 200 and records the final state.
-
-Timing ends when the application returns or throws. It cannot confirm delivery to the client. Requests rejected by Kestrel before the application runs are outside this meter.
-
-These labels exclude request paths, query values, account identifiers, credentials, headers, bodies and exception details. The built-in ASP.NET Core metrics have a separate set of labels. Review the instruments and labels before configuring an exporter.
+The [catalog API guide](services/public-api/README.md) covers filters, search, product details, offers, and comparisons. See the [public contract](contracts/public-api.yaml) and [account contract](contracts/accounts-api.yaml) for request and response schemas. Both processes report [request and database metrics](docs/metrics.md).
 
 ## Verification
 
-Run the catalog checks and PostgreSQL integration tests from the root. The PostgreSQL tests use the original photo files locally and do not download them.
+The full run on 26 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
+
+| Suite | Result |
+| --- | --- |
+| Database and service tests | 2,192 passed. Two of them carried an outdated expectation and passed after its correction |
+| Catalog checks | No failures |
+| Web unit tests | 301 passed |
+| Content tests | 39 passed |
+| Browser checks | 17 separate checks passed |
+| Complete site over HTTPS | 2 passed |
+
+Run the catalog checks and PostgreSQL integration tests from the root. The PostgreSQL tests use the [original photo files](services/ingestion/README.md#product-photos) locally and do not download them.
 
 ```powershell
 dotnet restore tests/Checks.csproj --locked-mode -m:1
@@ -125,18 +232,21 @@ dotnet tests/bin/Debug/net10.0/Checks.dll --photos
 dotnet tests/postgres/bin/Debug/net10.0/PostgresTests.dll -noColor -reporter verbose
 ```
 
+The [web guide](services/web/README.md#verification) lists the unit, document and browser checks.
+
 ## Known Limitations
 
-The 28 reviewed models carry no price, because no store feed is connected yet.
-
-PostgreSQL selects [catalog pages and filter options](services/public-api/README.md#database-reads). Broad searches can still scan many candidates. See [operation summaries](worker/README.md#operation-summaries) for queue and source health.
-
-The browser client covers the initial catalog and account flows. A live directory entry does not establish store availability, a price, or permission to display a product photo.
-
-The demo contains no live feed configuration. Its prices, stock, and dates are synthetic. Do not use them to make purchase decisions. The demo has no login, persistent account, or payment flow. The temporary database uses local connections without TLS. Keep the demo off the public internet.
+- The 28 reviewed models carry no price, stock or measurement, because no store feed is connected yet.
+- Email codes, Google sign-in and challenges need outside accounts, so they are off on one computer.
+- Playing a video needs a connection to YouTube.
+- PostgreSQL selects [catalog pages and filter options](services/public-api/README.md#database-reads). Broad searches can still scan many candidates. See [operation summaries](worker/README.md#operation-summaries) for queue and source health.
+- The browser client covers the initial catalog and account flows. A live directory entry does not establish store availability, a price, or permission to display a product photo.
+- The demo contains no live feed configuration. Its prices, stock, and dates are synthetic. Do not use them to make purchase decisions. The demo has no login, persistent account, or payment flow. The temporary database uses local connections without TLS. Keep the demo off the public internet.
 
 ## Troubleshooting
 
+- A command refuses to run beside a running site. Stop it with Ctrl+C first.
+- If `dotnet` finds no SDK 10.0.405, call the one that has it by its full path.
 - If current offers disappear, restart the demo. Offers expire 30 minutes after observation, and the fixtures start one minute old.
 - Each PostgreSQL demo run creates a temporary container with a random port and separate role passwords. A normal shutdown removes its data. If a forced shutdown leaves a container running, stop only the container whose ID matches the startup log.
 - The demo reports PostgreSQL errors in PostgreSQL mode. Use `--demo` to request in-memory data explicitly.
