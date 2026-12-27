@@ -381,9 +381,10 @@ static async Task<Dictionary<string, string>> Content(NpgsqlConnection admin) =>
 
 static string Secret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
 
+// The database takes a hundred connections in all. With a share of its own, a busy process waits for its turn and no page fails.
 static string Connection(string login, string password, string database) => new NpgsqlConnectionStringBuilder
 {
-    Host = "127.0.0.1", Port = Port, Database = database, Username = login, Password = password, SslMode = SslMode.Disable, Pooling = login != "postgres"
+    Host = "127.0.0.1", Port = Port, Database = database, Username = login, Password = password, SslMode = SslMode.Disable, Pooling = login != "postgres", MaxPoolSize = 30
 }.ConnectionString;
 
 Settings Read(string site) => JsonSerializer.Deserialize<Settings>(File.ReadAllText(At(site, "config.json"))) ?? throw new InvalidOperationException("config.json is empty.");
