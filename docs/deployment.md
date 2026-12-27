@@ -62,6 +62,7 @@ It needs .NET SDK 10.0.405, Node and npm as the [quick start](../README.md#run-t
    - By the fourth wrong password for one account the challenge appears, and the right password works once it is solved. If nobody can pass it, stop the site, run `domain` again with the right keys, start it and restart the tunnel as in step 7.
 6. For visitors who type `www`, add a proxied `CNAME` record with the name `www` and the domain as its target, and the rule [Redirect from WWW to root](https://developers.cloudflare.com/rules/url-forwarding/examples/redirect-www-to-root/). The service itself refuses that name.
 7. `domain`, and an update that renews the certificate, make a new certificate file. Run `Restart-Service cloudflared` as administrator after them.
+8. Cloudflare can keep pictures, fonts and scripts for up to a year. To withdraw a picture, start the updated site, then choose **Purge Everything** under **Caching**, **Configuration**.
 
 Every program on this computer can speak to the service as the tunnel does, so run nothing here that you do not trust.
 
