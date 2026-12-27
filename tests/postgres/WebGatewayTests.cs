@@ -49,6 +49,9 @@ public class WebGatewayTests
     [InlineData("drawing")]
     [InlineData("drawing-wrong")]
     [InlineData("unknown-drawing")]
+    [InlineData("script")]
+    [InlineData("script-gone")]
+    [InlineData("typeface-cut")]
     [InlineData("style-media")]
     [InlineData("style-redirect")]
     [InlineData("style-map")]
@@ -109,7 +112,17 @@ public class WebGatewayTests
                 leaked |= context.Request.Headers.ContainsKey("X-Document-Nonce") ||
                     context.Request.Path != "/assets/main-1_a.css" || context.Request.QueryString.HasValue;
             context.Response.Headers.SetCookie = "example=wrong";
+            if (scenario == "typeface-cut")
+            {
+                // The file breaks off after its first byte.
+                (context.Response.ContentType, context.Response.ContentLength) = ("font/ttf", 3);
+                await context.Response.Body.WriteAsync(new byte[] { 1 }, ct);
+                await context.Response.Body.FlushAsync(ct);
+                return;
+            }
             var result = scenario switch {
+                "script" => Results.Content("/* fixture */", "text/javascript"),
+                "script-gone" => Results.NotFound(),
                 _ when entry || scenario == "document" => Results.Content("<html></html>", "text/html"),
                 "typeface" => Results.Bytes([1, 2, 3], "font/ttf"),
                 "cover" => Results.Bytes([4, 5, 6], "image/webp"),
@@ -129,7 +142,7 @@ public class WebGatewayTests
         });
         await server.StartAsync(ct);
         var url = server.Urls.Single();
-        bool render = entry || scenario is "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "style" or "style-media" or "style-redirect" ||
+        bool render = entry || scenario is "script" or "script-gone" or "typeface-cut" or "cover" or "typeface" or "typeface-wrong" or "cover-wrong" or "unknown-font" or "document" or "style" or "style-media" or "style-redirect" ||
             scenario.Contains("drawing", StringComparison.Ordinal);
         const string closed = "http://127.0.0.1:1";
         await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
@@ -146,7 +159,8 @@ public class WebGatewayTests
             "document" => "/account",
             "style" or "style-media" or "style-redirect" => "/assets/main-1_a.css",
             "style-map" => "/assets/main-1_a.css.map",
-            "typeface" or "typeface-wrong" => "/assets/plex-2_test55.ttf",
+            "script" or "script-gone" => "/assets/main-1_a.js",
+            "typeface" or "typeface-wrong" or "typeface-cut" => "/assets/plex-2_test55.ttf",
             "cover" or "cover-wrong" => "/assets/hero-A_123456.webp",
             "unknown-font" => "/assets/other-2_test55.ttf",
             "drawing" or "drawing-wrong" => "/assets/stars-C6qu89il.svg",
@@ -169,13 +183,15 @@ public class WebGatewayTests
         };
         var expected = moved ? 302 : scenario switch {
             "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" => 400, "private-body" or "invalid-selection" => 422,
-            "missing" or "unknown-font" or "unknown-drawing" or "style-map" or "photo-404" or "photo-frame" => 404, "photo-503" => 503,
+            "missing" or "unknown-font" or "unknown-drawing" or "style-map" or "script-gone" or "photo-404" or "photo-frame" => 404, "photo-503" or "typeface-cut" => 503,
             "cover-wrong" or "typeface-wrong" or "drawing-wrong" or "style-redirect" or "style-media" or "redirect" or "wrong-media" => 502, _ => 200
         };
         Assert.Equal(expected, (int)response.StatusCode);
+        // Only a built file that arrived is kept.
+        Assert.Equal(scenario is "script" or "style" or "typeface" or "cover" or "drawing" ? "public, max-age=31536000, immutable" : "private, no-store",
+            response.Headers.NonValidated["Cache-Control"].ToString());
         Assert.Equal(moved || scenario is "missing" or "unknown-font" or "unknown-drawing" or "style-map" or "private-query" or "campaign-query" or "photo-extra" or "photo-duplicate" or "photo-sort" or "private-body" or "invalid-selection" ? 0 : 1, calls);
         Assert.False(leaked);
-        Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.False(response.Headers.Contains("Link"));
         using var arrived = moved ? await client.GetAsync(response.Headers.Location, ct) : null;
@@ -562,7 +578,7 @@ public class WebGatewayTests
         renderer.Run(async context =>
         {
             var headers = context.Request.Headers;
-            string[] privateFields = ["X-Client-IP", "X-Client-Country", "X-Original-For", "X-Forwarded-For",
+            string[] privateFields = [WebGateway.AddressHeader, "X-Client-Country", "X-Original-For", "X-Forwarded-For",
                 "CF-IPCountry", "Accept-Language", "Cookie"];
             var invalid = privateFields.Any(headers.ContainsKey) || context.Request.QueryString.HasValue ||
                 headers["X-Document-Nonce"].ToString().Length != 32;
@@ -589,7 +605,7 @@ public class WebGatewayTests
             Add("X-Forwarded-For", "127.0.0.1");
             Add("Cookie", "selection=tr");
             if (rewritten) Add("X-Original-For", "127.0.0.1");
-            if (address != null) foreach (var ip in address.Split(',')) Add("X-Client-IP", ip);
+            if (address != null) foreach (var ip in address.Split(',')) Add(WebGateway.AddressHeader, ip);
             if (country != null) foreach (var code in country.Split(',')) Add("X-Client-Country", code);
 
             using var response = await browser.SendAsync(request, ct);

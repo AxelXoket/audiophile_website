@@ -331,6 +331,7 @@ public sealed partial class CatalogTests
     [Theory]
     [InlineData("forwarded", 1)]
     [InlineData("edge", 4)]
+    [InlineData("edge without an address", 1)]
     [InlineData("risk", 1)]
     [InlineData("remote", 4)]
     [InlineData("site key", 4)]
@@ -338,15 +339,15 @@ public sealed partial class CatalogTests
     public async Task AMissingChallengeStaysClosedForEverythingElse(string scenario, int attempt)
     {
         var (provider, host, _) = await Unchallenged(scenario == "site key" ? "test" : null, scenario == "secret" ? "test" : null,
-            scenario == "edge" ? IPAddress.Loopback : null, scenario == "risk" ? "127.0.0.0/8" : scenario == "remote" ? "10.0.0.0/8" : null,
+            scenario.StartsWith("edge") ? IPAddress.Loopback : null, scenario == "risk" ? "127.0.0.0/8" : scenario == "remote" ? "10.0.0.0/8" : null,
             scenario == "remote" ? IPAddress.Parse("203.0.113.9") : null);
         using var mail = provider;
         await using var service = host;
         using var client = await host.Client();
         if (scenario == "forwarded") client.DefaultRequestHeaders.Add("X-Forwarded-For", "127.0.0.1");
-        if (scenario == "edge")
+        if (scenario.StartsWith("edge"))
         {
-            client.DefaultRequestHeaders.Add("X-Client-IP", "127.0.0.1");
+            if (scenario == "edge") client.DefaultRequestHeaders.Add(WebGateway.AddressHeader, "127.0.0.1");
             client.DefaultRequestHeaders.Add("X-Network-Risk", "clear");
         }
         for (int entered = 1; entered <= attempt; entered++)

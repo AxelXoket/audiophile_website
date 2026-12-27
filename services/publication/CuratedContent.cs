@@ -240,6 +240,8 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         var catalog = await CatalogAsync(cancel);
         if (catalog == null || !catalog.Variants.ToHashSet().SetEquals(variants))
         {
+            // The prices of a model that leaves go first. After an interruption the catalog still names it to the next run.
+            await PriceAsync([.. (catalog?.Variants ?? []).Where(old => variants.All(kept => kept.Id != old.Id)).Select(old => (old.Id, Array.Empty<ListPrice>()))], cancel);
             await using var writer = await projection.OpenConnectionAsync(cancel);
             await PostgresPublisher.PublishAsync(writer, new((catalog?.PublicationVersion ?? 0) + 1, await RightsVersion(cancel), variants,
                 ImmutableDictionary<string, Grant>.Empty, [], []), cancel);
@@ -375,13 +377,16 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
     }
 
     /// <summary>Writes the list prices of each model whose page has others. A page carries those of every country.</summary>
-    private async Task<int> ListAsync(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages, CancellationToken cancel)
+    private Task<int> ListAsync(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages, CancellationToken cancel) =>
+        PriceAsync([.. models.Where(model => !pages[model.Variant.Id]["TR"].ListPrices.GetValueOrDefault(model.Variant.Id, []).ToHashSet().SetEquals(model.Prices))
+            .Select(model => (model.Variant.Id, model.Prices))], cancel);
+
+    private async Task<int> PriceAsync((string Id, ListPrice[] Prices)[] due, CancellationToken cancel)
     {
-        var due = models.Where(model => !pages[model.Variant.Id]["TR"].ListPrices.GetValueOrDefault(model.Variant.Id, []).ToHashSet().SetEquals(model.Prices)).ToArray();
         if (due.Length == 0) return 0;
         await using var desk = await rights.OpenConnectionAsync(cancel);
-        foreach (var model in due)
-            await Ask(desk, "rights.set_list_prices($1,$2)", cancel, model.Variant.Id, JsonSerializer.SerializeToDocument(model.Prices));
+        foreach (var (id, prices) in due)
+            await Ask(desk, "rights.set_list_prices($1,$2)", cancel, id, JsonSerializer.SerializeToDocument(prices));
         return due.Length;
     }
 

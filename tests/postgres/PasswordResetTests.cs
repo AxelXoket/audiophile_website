@@ -42,7 +42,7 @@ public sealed partial class CatalogTests
         client.Timeout = TimeSpan.FromSeconds(patience);
         if (network != null)
         {
-            client.DefaultRequestHeaders.Add("X-Client-IP", network);
+            client.DefaultRequestHeaders.Add(WebGateway.AddressHeader, network);
             client.DefaultRequestHeaders.Add("X-Network-Risk", "clear");
         }
         await RefreshToken(client);
@@ -674,7 +674,7 @@ public sealed partial class CatalogTests
         {
             Later(provider, wait);
             using var replay = await Copy(host, receipt);
-            replay.DefaultRequestHeaders.Add("X-Client-IP", "203.0.113.1");
+            replay.DefaultRequestHeaders.Add(WebGateway.AddressHeader, "203.0.113.1");
             replay.DefaultRequestHeaders.Add("X-Network-Risk", "clear");
             using var answer = await Resend(replay, status);
             if (status == 202) await provider.ReadCode();

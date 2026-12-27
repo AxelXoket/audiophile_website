@@ -11,7 +11,7 @@ using Npgsql;
 // The "site" folder holds everything that cannot be made again: the database, the keys and the settings.
 const int Port = 15432;
 // Raise it when a start needs something that an earlier build of the site does not know.
-const string Build = "2 ";
+const string Build = "3 ";
 var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 string? home = null, source = null;
 var words = args is ["update" or "start" or "backup", ..] ? 1 : args is ["domain", _, ..] ? 2 : args is ["account", _, _, ..] ? 3 : 0;

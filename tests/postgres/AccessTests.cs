@@ -323,11 +323,14 @@ public sealed partial class CatalogTests
         await Execute(admin, "UPDATE accounts.registration SET expires_at=now(),code_expires_at=now()");
         // A second message to the address leaves a minute after the first, and its code has a life of its own.
         Later(provider);
-        await Post(a, "/auth/register", RegistrationBody(), 202);
+        using var sent = await Post(a, "/auth/register", RegistrationBody(), 202);
         var next = new { code = await provider.ReadCode() };
-        var tasks = Enumerable.Range(0, 2).Select(_ =>
-            a.PostAsJsonAsync("/auth/verify-email", next, Cancel)).ToArray();
-        Assert.Equal(new[] { 204, 401 }, (await Task.WhenAll(tasks)).Select(r => (int)r.StatusCode).Order());
+        // Each browser has a receipt of its own. The later one learns that the address has its account by now, and neither
+        // receipt opens anything after that.
+        using var twin = await Copy(host, Receipt(sent));
+        var tasks = new[] { a, twin }.Select(browser => browser.PostAsJsonAsync("/auth/verify-email", next, Cancel)).ToArray();
+        Assert.Equal(new[] { 204, 409 }, (await Task.WhenAll(tasks)).Select(r => (int)r.StatusCode).Order());
+        await Post(a, "/auth/verify-email", next, 401);
         Assert.Equal(1L, await Scalar(admin, "SELECT count(*) FROM accounts.member"));
         Assert.Equal(0L, await Scalar(admin, "SELECT count(*) FROM accounts.session"));
         Assert.Equal(0, provider.Captchas);

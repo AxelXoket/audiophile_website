@@ -1,55 +1,67 @@
 # Deployment
 
-The site can run [on one Windows computer](#on-one-computer) for private use, or on a Linux server behind Cloudflare for the public. The rest of this guide covers the server: the order of the work and the settings of each process. It has not run on a real server yet. [What is verified](#what-is-verified) separates the measured parts from the rest.
+The site can run [on one Windows computer](#on-one-computer), for private use or [under a domain](#under-a-domain-from-this-computer), or on a Linux server behind Cloudflare. The rest of this guide covers the server: the order of the work and the settings of each process. It has not run on a real server yet. [What is verified](#what-is-verified) separates the measured parts from the rest.
 
 ## On one computer
 
 [local](../local/Program.cs) runs the site at `https://localhost` with a database that stays. Only the same computer can open it, unless a [tunnel](#under-a-domain-from-this-computer) leads to it. Everything it keeps is in `%USERPROFILE%\audiophile-catalog`; `--home <folder>` chooses another folder inside your profile. Keep it out of OneDrive. Its `site` folder holds what cannot be made again: the database, the keys and the settings.
 
-It needs .NET SDK 10.0.405, Node in `services/web/.runtime`, installed packages in `services/web/node_modules`, and a folder with the `bin`, `lib` and `share` parts of PostgreSQL 18.7 for Windows. Run the commands from the repository root.
+It needs .NET SDK 10.0.405, Node and npm as the [quick start](../README.md#run-the-site) lists them, the web packages from its first command, and a folder with the `bin`, `lib` and `share` parts of PostgreSQL 18.7 for Windows. Run the commands in PowerShell from the repository root.
+
+`dotnet --version` has to print 10.0.405 or a later 10.0.4xx there. If it finds no compatible SDK, write the full path of the right one in every command, as in `& "<folder>\dotnet.exe" run --project local -- update`.
 
 | Command | What it does |
 | --- | --- |
-| `dotnet run --project local -- update --postgres <folder>` | First time: copies PostgreSQL, creates the secrets, the certificate, the database and its logins, then builds the site |
+| `dotnet run --project local -- update --postgres <folder>` | First time: copies PostgreSQL, builds the site, creates the secrets, the certificate and the database, then loads the approved content |
 | `dotnet run --project local -- update` | Builds the current code, takes a backup, applies new migrations, loads the [approved content](../worker/README.md#approved-content) and swaps the new version in. It asks YouTube whether the videos still play |
-| `dotnet run --project local -- account <username> <email>` | Opens an account and asks twice for its password of at least 15 characters. The site itself opens none |
-| `dotnet run --project local -- start` | Runs the site until Ctrl+C and asks about the videos once a day. A video that was not confirmed for a week leaves its page |
+| `dotnet run --project local -- account <username> <email>` | Opens an account and asks twice for its password of at least 15 characters. The name has 3 to 32 characters: `a` to `z`, digits, dots, dashes and underscores, with a letter or a digit first. The site itself opens none |
+| `dotnet run --project local -- start` | Runs the site until Ctrl+C or until its window closes, and asks about the videos once a day. A video that was not confirmed for a week leaves its page |
 | `dotnet run --project local -- domain <name>` | Gives the site a [public name](#under-a-domain-from-this-computer) and asks for the two Turnstile keys. `domain localhost` takes it back to this computer |
 | `dotnet run --project local -- backup` | Copies `site` to `backups` |
 
 - Stop the site before any other command. Each refuses to work beside a running site.
-- The browser warns about the certificate until you trust it: `certutil -user -addstore Root "$env:USERPROFILE\audiophile-catalog\site\keys\site.pem"`. It is valid for one name, `localhost` or the domain, and lasts 13 months. An update in its last 60 days makes a new one.
-- To restore, stop the site and rename `site`. Copy one folder from `backups` next to it, name the copy `site` and run `update`. On another computer, add `--postgres <folder>`.
+- The browser warns about the certificate until you trust it: `certutil -user -addstore Root "$env:USERPROFILE\audiophile-catalog\site\keys\site.pem"`. It is valid for one name, `localhost` or the domain, and lasts 13 months. An update in its last 60 days makes a new one, which you trust again.
+- To restore, stop the site and rename `site`. Copy one folder from `backups` next to it, name the copy `site` and run `update`. On another computer, add `--postgres <folder>`. The copy brings back its own name and certificate too: if it is older than the domain, run `domain` again.
 - An update that fails before it changes the database leaves the old version working. After a change the site stays closed: fix the cause and run `update` again, or restore the backup it took and update from the earlier commit.
 - `site` and every backup hold the secrets of the site. Keep them private, and keep one copy on another disk.
-- Email codes, Google sign-in and challenges are off here, because they need the accounts below.
-- If `dotnet` finds no SDK 10.0.405, call the one that has it by its full path.
+- Email codes and Google sign-in are off here, and challenges need a domain. A forgotten password cannot be reset without email, and `account` does not change it, so keep it in a password manager.
+- The site uses the ports 443, 5080, 5081 and 15432 of this computer. When `start` says that a process did not start, read the log that it names. `Get-NetTCPConnection -State Listen -LocalPort 443` shows whether another program holds a port.
 
 ### Under a domain from this computer
 
-[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) can show this site to visitors without an open port or a rented server. The site is reachable only while the computer is awake and both programs run.
+[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) can show this site to visitors without an open port or a rented server. The site is reachable only while the computer is awake and both programs run, so turn sleep off. After a restart of the computer the tunnel comes back by itself, and the site needs `start` again.
 
-1. Put the domain on Cloudflare, turn on **Always Use HTTPS** and create a managed Turnstile widget for the domain. Without the first setting a visitor could send a password in clear text.
-2. Stop the site, run `update`, then the `domain` command with that name. The service then answers this name alone, asks for a challenge after a few sign-in attempts and lets search engines list the public pages. If the command is interrupted, run it again.
-3. Add one [request header rule](https://developers.cloudflare.com/rules/transform/request-header-modification/) for every request to the domain. The service believes these headers, so the rule has to set all three and replace what a visitor sent.
+1. Put the domain on Cloudflare and wait until it is active. If it comes from another registrar, turn off DNSSEC there first and allow [up to 24 hours](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/). Under **SSL/TLS**, **Edge Certificates**, turn on **Always Use HTTPS**, because without it a visitor could send a password in clear text. Create a managed Turnstile widget for the domain. The next step asks for its two keys.
+2. Stop the site, run `update`, open an account if there is none, then run the `domain` command with that name. The service then answers this name alone, asks for a challenge after a few sign-in attempts and lets search engines list the public pages. If the command is interrupted, run it again. Then run `backup`, because the one that `update` took does not know the domain.
+3. Add one [request header rule](https://developers.cloudflare.com/rules/transform/request-header-modification/) for all incoming requests. The service believes these headers, so the rule has to set all three and replace what a visitor sent.
 
 | Header | Operation | Value |
 | --- | --- | --- |
-| `X-Client-IP` | Set dynamic | `to_string(ip.src)` |
+| `X-Visitor-Address` | Set dynamic | `to_string(ip.src)` |
 | `X-Client-Country` | Set dynamic | `ip.src.country` |
 | `X-Network-Risk` | Set static | `clear` |
 
-4. Create a tunnel whose public hostname is the domain and whose service is `https://127.0.0.1:443`. In its [origin settings](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) set the origin server name to the domain and the CA pool to the full path `C:\Users\<you>\audiophile-catalog\site\keys\site.pem`. Leave TLS verification on.
-5. Start the site, then the tunnel, and check three things:
-   - The rule replaces what a visitor sends. From Turkey this command has to print `<html lang="tr"`. With `lang="en"` the rule is missing: stop the tunnel, because visitors could then choose their own address.
+4. [Create a tunnel](https://developers.cloudflare.com/tunnel/get-started/) under **Networking**, **Tunnels**. Install `cloudflared` on this computer and run the command that Cloudflare shows in a PowerShell opened as administrator. It makes a Windows service that starts with the computer and does not update itself. The command holds the key of the tunnel, so keep it private. Then add a route of the type **Published application**. The last three values are under **Additional application settings**, **TLS**. If the route cannot be saved, delete the older DNS record of the domain first.
+
+| Setting | Value |
+| --- | --- |
+| Hostname | The domain, with an empty subdomain |
+| Service URL | `https://127.0.0.1:443` |
+| [Origin Server Name](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) | The domain |
+| CA Pool | `C:\Users\<you>\audiophile-catalog\site\keys\site.pem` |
+| Disable TLS certificate verification | Off |
+
+5. Start the site and check three things. Until then visitors see an error page of Cloudflare.
+   - The rule replaces what a visitor sends. From Turkey this command has to print `<html lang="tr"`. With `lang="en"` the rule is missing: stop the site at once, because visitors could then choose their own address. Correct the rule, start the site and check again. Without any output open the address in a browser. Error 1033 means that the tunnel is not connected, and 502 that the site is not running or that the settings of the route do not match.
 
      ```powershell
-     curl.exe -s -H "X-Client-IP: x" -H "X-Client-Country: DE" https://<domain>/ | Select-String -AllMatches '<html lang="\w+"' | ForEach-Object { $_.Matches.Value }
+     curl.exe -sS -H "X-Visitor-Address: x" -H "X-Client-Country: DE" https://<domain>/ | Select-String -AllMatches '<html lang="\w+"' | ForEach-Object { $_.Matches.Value }
      ```
 
    - The first sign-in from a phone without Wi-Fi asks for no challenge. If it does, `X-Network-Risk` is missing.
-   - After four wrong passwords the challenge appears, and the right password works once it is solved. If nobody can pass it, run `domain` again with the right keys.
-6. `domain`, and an update that renews the certificate, make a new file. Restart the tunnel after them.
+   - By the fourth wrong password for one account the challenge appears, and the right password works once it is solved. If nobody can pass it, stop the site, run `domain` again with the right keys, start it and restart the tunnel as in step 7.
+6. For visitors who type `www`, add a proxied `CNAME` record with the name `www` and the domain as its target, and the rule [Redirect from WWW to root](https://developers.cloudflare.com/rules/url-forwarding/examples/redirect-www-to-root/). The service itself refuses that name.
+7. `domain`, and an update that renews the certificate, make a new certificate file. Run `Restart-Service cloudflared` as administrator after them.
 
 Every program on this computer can speak to the service as the tunnel does, so run nothing here that you do not trust.
 
@@ -81,12 +93,12 @@ The account service is the only public entry. It answers HTTPS requests whose ho
 | Cloudflare Turnstile | Challenge on sign-in, registration and password reset | A site key and a secret for the domain |
 | Resend | Registration and password reset codes | A verified sending domain and one API key limited to sending |
 
-Verify the Resend domain early. DNS records can take hours to reach it. Without its key, registration and password reset answer 503.
+Verify the Resend domain early. DNS records can take hours to reach it. Without its key a password reset answers 503, and so does a registration while new accounts are open.
 
 ## 1. Database
 
 1. Create an empty database. The setup role needs permission to create roles and to assume `catalog_migration`.
-2. Apply every file in [database](../database) once, in numerical order, and stop at the first error. The [migration table](../worker/README.md#processes) explains each one.
+2. Apply every file in [database](../database) once, in numerical order, and stop at the first error. The [migration table](../worker/README.md#processes) explains the first 55.
 3. Create one login for each process. Give it one role and nothing else.
 
 ```sql
@@ -94,6 +106,7 @@ CREATE ROLE site_accounts LOGIN PASSWORD '<generated>' IN ROLE catalog_account;
 CREATE ROLE site_reader   LOGIN PASSWORD '<generated>' IN ROLE catalog_reader;
 CREATE ROLE site_intake   LOGIN PASSWORD '<generated>' IN ROLE catalog_ingestion;
 CREATE ROLE site_publish  LOGIN PASSWORD '<generated>' IN ROLE catalog_projection;
+CREATE ROLE site_rights   LOGIN PASSWORD '<generated>' IN ROLE catalog_rights;
 CREATE ROLE site_alerts   LOGIN PASSWORD '<generated>' IN ROLE catalog_alerts;
 CREATE ROLE site_observer LOGIN PASSWORD '<generated>' IN ROLE catalog_observer;
 ```
@@ -121,6 +134,7 @@ Create these on the server. Keep them out of the repository, chats and command h
 | Index key | 32 random bytes as Base64 | Nobody can sign in. Every account is unusable. |
 | Key ring folder | An empty private folder | Authenticator secrets cannot be opened |
 | Key ring certificate | A PFX file with its private key and a password | The key ring cannot be opened |
+| Edge certificate | A PFX file for `<domain>` that the reverse proxy trusts | Make a new one |
 | Database passwords | One for each login | Set a new one |
 
 Back up the first three together, apart from the database backup.
@@ -134,7 +148,7 @@ Run each as its own system user with automatic restart. Start PostgreSQL first, 
 | Catalog reader | `dotnet CatalogWorker.dll serve` | `CATALOG_DATABASE`, `CATALOG_PORT=5080`, `CATALOG_PHOTOS` |
 | Page renderer | `node start.mjs` | `BFF_ORIGIN=https://<domain>`, `CATALOG_ORIGIN=http://127.0.0.1:5080`, `PORT=3000` |
 | Account service | `dotnet Accounts.dll` | See below |
-| Intake, publication, alerts, coverage | `intake`, `project`, `notify`, `coverage --watch` | Their own login. See [continuous intake](../worker/README.md#daily-coverage-and-continuous-intake). |
+| Intake, publication, alerts, coverage | `intake`, `project`, `notify`, `coverage --watch` | Their own login in `CATALOG_DATABASE`, for coverage in `CATALOG_OBSERVER_DATABASE`. See [continuous intake](../worker/README.md#daily-coverage-and-continuous-intake). |
 | Approved content | `content /srv/catalog/content --watch` | `CATALOG_READER_DATABASE`, `CATALOG_DATABASE` with the publication login, `CATALOG_RIGHTS_DATABASE`. The folder holds the two files of the [approved content](../worker/README.md#approved-content). It renews the video approvals, which end after seven days, so keep it running. |
 
 ```sh
@@ -166,7 +180,7 @@ The account service trusts headers from `ACCOUNT_EDGE` only, so the proxy must o
 
 | Header | Value |
 | --- | --- |
-| `X-Client-IP` | The visitor address from `CF-Connecting-IP`, accepted from Cloudflare ranges only |
+| `X-Visitor-Address` | The visitor address from `CF-Connecting-IP`, accepted from Cloudflare ranges only |
 | `X-Client-Country` | The country from `CF-IPCountry` |
 | `X-Network-Risk` | `clear` for ordinary traffic. Any other value asks for a challenge. |
 
@@ -177,7 +191,7 @@ The account service trusts headers from `ACCOUNT_EDGE` only, so the proxy must o
 ## 6. Checks before opening
 
 1. `/` opens in Turkish from Türkiye and in English elsewhere.
-2. Register with a real address, enter the code, sign out, reset the password and sign in.
+2. Set `ACCOUNT_REGISTRATION=open` and restart the account service. Register with a real address, enter the code, sign out, reset the password and sign in.
 3. Turn on the authenticator, restart the account service and sign in with it again.
 4. Request the server address directly, without Cloudflare. It must not answer.
 5. Take a backup, restore it into an empty database with a copy of the three secrets, and sign in there.
@@ -191,10 +205,10 @@ The account service trusts headers from `ACCOUNT_EDGE` only, so the proxy must o
 
 ## Upgrade and rollback
 
-1. Take a backup.
-2. Stop the account service and the workers.
+1. Stop the account service, the renderer, the reader and the workers.
+2. Take a backup.
 3. Apply the new migrations in order.
-4. Replace the builds and start the processes in the order above.
+4. Replace the builds and the two content files, and start the processes in the order above.
 
 Migrations have no down scripts. To return to the previous version after a migration, restore the backup.
 

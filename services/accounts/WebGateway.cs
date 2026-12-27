@@ -17,6 +17,8 @@ internal static class WebGateway
     }
 
     internal const string CountryHeader = "X-Client-Country";
+    // Cloudflare refuses a rule that sets a common name for the address of a visitor, so this one is of its own.
+    internal const string AddressHeader = "X-Visitor-Address";
     private static readonly string[] Areas = ["account", "login", "register", "collection", "premium", "research",
         "assistant", "watches", "notifications", "history", "privacy", "security"];
 
@@ -51,7 +53,7 @@ internal static class WebGateway
 
         // Only an explicitly configured edge may replace visitor-supplied country information.
         var headers = http.Request.Headers;
-        var client = headers["X-Client-IP"];
+        var client = headers[AddressHeader];
         if (headers.ContainsKey("X-Original-For") || client.Count != 1 || !IPAddress.TryParse(client[0], out _))
             return "en";
         var country = headers[CountryHeader];
@@ -226,6 +228,13 @@ internal static class WebGateway
             {
                 await Results.Problem(statusCode: 502).ExecuteAsync(http);
                 return;
+            }
+            // The name of a built file carries a code of its content, so a browser keeps the file. It has to be whole before its
+            // answer starts, because nothing could take back the answer of a part.
+            if (path.StartsWith("/assets/", StringComparison.Ordinal))
+            {
+                await result.Content.LoadIntoBufferAsync(timeout.Token);
+                response.Headers.CacheControl = "public, max-age=31536000, immutable";
             }
             response.StatusCode = status;
             response.ContentType = media!.ToString();

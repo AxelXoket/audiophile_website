@@ -100,7 +100,7 @@ public sealed class AccessSecurity(AccessOptions options, NpgsqlDataSource datab
         if (peer?.IsIPv4MappedToIPv6 == true) peer = peer.MapToIPv4();
         bool edge = peer != null && peer.Equals(options.Edge);
         var headers = http.Request.Headers;
-        if (edge && !IPAddress.TryParse(headers["X-Client-IP"].ToString(), out peer))
+        if (edge && !IPAddress.TryParse(headers[WebGateway.AddressHeader].ToString(), out peer))
             return Results.Problem(statusCode: 503);
         if (peer == null) return Results.Problem(statusCode: 503);
         if (peer.IsIPv4MappedToIPv6) peer = peer.MapToIPv4();

@@ -584,6 +584,36 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task AModelThatLeavesTheSetTakesItsListPricesAlong()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var desk = new ContentDesk(fixture, db);
+        await using var admin = await fixture.Connect(db);
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Priced("One", ContentFolder.Price("DE", "EUR", 199.9m), ContentFolder.Price("US", "USD", 219m)));
+        folder.Entries.Add(ContentFolder.Priced("Two", ContentFolder.Price("DE", "EUR", 99m)));
+        const string All = "maker-one DE maker-one US maker-two DE";
+        Task<object?> Rows() => Scalar(admin, "SELECT string_agg(id || ' ' || country,' ' ORDER BY id,country) FROM projection.list_price");
+        await desk.Settle(folder.Approve().Read());
+        Assert.Equal(All, await Rows());
+
+        // A run that breaks off at the prices leaves the model in the catalog, so the next run takes both down.
+        var gone = folder.Entries[0]!;
+        folder.Entries.RemoveAt(0);
+        var rest = folder.Approve().Read();
+        await Execute(admin, "REVOKE EXECUTE ON FUNCTION rights.set_list_prices FROM catalog_rights");
+        await Assert.ThrowsAsync<PostgresException>(() => desk.Load(rest));
+        Assert.Equal(All, await Rows());
+        await Execute(admin, "GRANT EXECUTE ON FUNCTION rights.set_list_prices TO catalog_rights");
+        await desk.Settle(rest);
+        Assert.Equal("maker-two DE", await Rows());
+
+        folder.Entries.Insert(0, gone);
+        await desk.Settle(folder.Approve().Read());
+        Assert.Equal(All, await Rows());
+    }
+
+    [Fact]
     public async Task EveryChangeOfAListPriceReachesThePage()
     {
         var db = await fixture.CreateDatabase();
