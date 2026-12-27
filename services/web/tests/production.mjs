@@ -187,6 +187,27 @@ try {
   // The line that reports a failure carries the names, so it says which file is missing.
   failures.push(...served.filter(([file, status, type]) => status !== 200 || !kinds[file.split(".").at(-1)]?.test(type)).map(row => row.join(" ")));
   assert.equal(failures.length, 0);
+  stage = "browser cache";
+  // A tab without a route, because a route turns the cache of the browser off.
+  const fresh = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    const tab = await fresh.newPage();
+    const load = async path => {
+      await tab.goto(origin + path);
+      return tab.evaluate(async () => {
+        await document.fonts.ready;
+        const mark = getComputedStyle(document.querySelector("header [class*=crest]")).backgroundImage.slice(5, -2);
+        const files = performance.getEntriesByType("resource").filter(row => row.name.startsWith(location.origin + "/assets/"));
+        return { mark, files: files.map(row => [row.name, row.transferSize]) };
+      });
+    };
+    const first = await load("/en/catalog?market=DE&shipTo=FR&currency=EUR"), second = await load("/en/compare?market=DE&shipTo=FR&currency=EUR&id=" + id + "&id=airpods-pro-3");
+    const known = new Set(first.files.map(([name]) => name)), again = second.files.filter(([name]) => known.has(name));
+    assert.ok(first.files.every(([, size]) => size > 0), "a first visit loads every file");
+    assert.ok(again.length > 5 && again.some(([name]) => name === second.mark), "the pages share their files and the logo");
+    assert.deepEqual(again.filter(([, size]) => size > 0), []);
+    passed("a second page loads none of its " + again.length + " known files again, " + Math.round(first.files.reduce((sum, [, size]) => sum + size, 0) / 1024) + " KiB on the first");
+  } finally { await fresh.close(); }
   stage = "anonymous";
   const text = value => page.getByText(value, { exact: true }).waitFor();
   await text("Signed out");
