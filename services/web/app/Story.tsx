@@ -52,9 +52,13 @@ const Origin = ({ item, tr }: { item: Text; tr: boolean }) => <>
   {item.kind === "description" ? tr ? "Özetimiz. Teknik veri:" : "Our summary. Technical data:" : tr ? "Kaynak" : "Source"}{" "}
   <a href={item.url} rel="noreferrer">{item.source} {item.license}</a></>;
 
-/** A description in five named parts, one paragraph each, and the line of its source: six pieces. Any other text has none. */
-function pieces(item: Text, tr: boolean) {
-  return item.kind === "description" && parts(item.body,item.lang)?.map(([name,words]) => <p className={c.reading} key={name}><strong>{name}</strong><br />{words}</p>)
+/** A description in five named parts, one paragraph each, and the line of its source: six pieces. Any other text has none.
+    With `joined` the parts that say the same share one paragraph under their names. */
+function pieces(item: Text, tr: boolean, joined = false) {
+  const told = item.kind === "description" ? parts(item.body,item.lang) : undefined;
+  const same = (words: string) => told!.filter(part => part[1] === words).map(([name]) => name);
+  const rows = joined ? told?.filter(([name,words]) => same(words)[0] === name).map(([,words]) => [same(words).join(" · "),words] as const) : told;
+  return rows?.map(([name,words]) => <p className={c.reading} key={name}><strong>{name}</strong><br />{words}</p>)
     .concat(<p className={c.reading} key="origin"><Origin item={item} tr={tr}/></p>);
 }
 
@@ -71,7 +75,7 @@ export function Story({ product: { editorial, reviews, opinions }, tr, apart = f
   return <>
     {editorial?.map(item => {
       // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
-      const blocks = pieces(item,tr);
+      const blocks = pieces(item,tr,true);
       return blocks ? !apart && <Fragment key={item.digest}>{blocks}</Fragment> :
         <p className={c.reading} key={item.digest}>{item.body}<br /><Origin item={item} tr={tr}/></p>;
     })}

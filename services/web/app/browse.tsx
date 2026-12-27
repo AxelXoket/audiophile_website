@@ -6,7 +6,7 @@ import type { Route } from "./+types/browse";
 import { useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket } from "./journey";
 import { distinguishTab } from "./selection";
-import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
+import { catalog, CatalogError, displayTime, optionalSection, pageLimit, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
@@ -24,7 +24,8 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   const query = parsePage(params.lang ?? "", url.searchParams);
   const reader = catalog(origin);
   const [page, filters] = await Promise.all([
-    reader.browse(query, signal),
+    // As many models as one answer may hold, so the count is the real one for as long as they fit.
+    reader.browse({ ...query, limit: query.limit ?? pageLimit }, signal),
     optionalSection(reader.filters(query, signal))
   ]);
   signal.throwIfAborted();

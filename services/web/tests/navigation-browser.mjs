@@ -1125,6 +1125,9 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
     assert.deepEqual([empty.titles,empty.links,first.pieces-empty.pieces],[[],0,6],where+" no summary");
     assert.ok([empty,third].every(column => Math.abs(column.after-first.after) <= 1),where+" "+[first.after,empty.after,third.after].join(" "));
     assert.equal(await page.evaluate(() => { scrollTo({left:1e6,behavior:"instant"}); return scrollX; }),0,where+" sideways");
+    // Two parts that say the same keep their own rows here: each one is read against the same part of the other model.
+    state.words = [names[lang].map((name,at) => name+": "+long(0,at === 3 ? 1 : at)).join(" "),null,1];
+    assert.deepEqual((await columns()).map(column => column.titles),[names[lang],[],names[lang]],where+" the same words twice");
     // A summary in one piece and somebody else's words stay whole, once, and open no rows of parts.
     state.words = [whole,null,"excerpt"];
     const plain = await columns();

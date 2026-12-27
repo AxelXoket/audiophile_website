@@ -32,8 +32,8 @@ async function headOf(path, { answer, hint, render = createRequestHandler(build,
     // Each answer repeats the market and the language it was asked for, as the catalog does.
     const asked = new URL(req.url), last = asked.pathname.split("/").at(-1);
     const context = Object.fromEntries([...asked.searchParams].filter(([key]) => ["lang", "market", "shipTo", "currency"].includes(key)));
-    const reply = data => Response.json({ ...envelope, context, data });
-    return answer?.(last, reply, asked.origin) ?? reply(last === "unit" ? listed : last === "filters" ? { brands: [], forms: [] } : last === "products" ? [listed] : []);
+    const reply = (data, more) => Response.json({ ...envelope, context, data, ...more });
+    return answer?.(last, reply, asked.origin, asked.searchParams) ?? reply(last === "unit" ? listed : last === "filters" ? { brands: [], forms: [] } : last === "products" ? [listed] : []);
   };
   try {
     const response = await render(new Request(origin + path, { headers: { "X-Document-Nonce": "a".repeat(32), ...(hint ? { "X-Document-Language": hint } : {}) } }));
@@ -78,6 +78,19 @@ test("The document of a product and of the catalog carries the list price of the
       assert.equal(status, 200);
       assert.deepEqual([body.split(line).length, body.replace(/<[^>]*>/g, "").split(place).length], [2, 2], lang + path);
     }
+});
+test("The catalog says how many models there are for as long as one answer holds them all", async () => {
+  // The stand-in answers as the contract says: 24 models when no limit is asked for, 50 at most, and a cursor while models are left.
+  const shelf = count => (last, reply, _, asked) => {
+    if (last !== "products") return undefined;
+    const limit = +(asked.get("limit") ?? 24), all = Array.from({ length: count }, (_, i) => ({ variant: { ...product.variant, id: "unit-" + i, form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null, listPrice: null }));
+    assert.ok(limit <= 50);
+    return reply(all.slice(0, limit), count > limit ? { nextCursor: "later" } : {});
+  };
+  for (const [count, own, said] of [[1, "", "1 model"], [28, "", "28 model"], [50, "", "50 model"], [60, "", "50+ model"], [28, "&limit=10", "10+ model"]]) {
+    const { status, body } = await headOf("/tr/catalog" + words + own, { answer: shelf(count) });
+    assert.deepEqual([status, /<span class="[^"]*">(\d+\+? model)<\/span>/.exec(body)?.[1], (body.match(/<li id="card-/g) ?? []).length], [200, said, Math.min(count, own ? 10 : 50)]);
+  }
 });
 test("The renderer reads the catalog beside it, and the page keeps its public address", async () => {
   const beside = "http://127.0.0.1:5080", asked = new Set();

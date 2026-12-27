@@ -65,6 +65,9 @@ function check(ok: unknown, status = 502): asserts ok {
   if (!ok) throw new CatalogError(status);
 }
 
+/** The most models one answer may hold, as the contract says. */
+export const pageLimit = 50;
+
 export function parsePage(lang: string, params: URLSearchParams): Page {
   check(lang === "tr" || lang === "en", 400);
   const page: Record<string, unknown> = { lang };
@@ -87,7 +90,7 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
       case "inStock": check(value === "true" || value === "false", 400); page.inStock = value === "true"; break;
       case "limit": case "maxTotal": case "maxWeight":
         check(/^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)), 400);
-        if (key === "limit") check(/^\d+$/.test(value) && Number.isInteger(+value) && +value >= 1 && +value <= 50, 400);
+        if (key === "limit") check(/^\d+$/.test(value) && Number.isInteger(+value) && +value >= 1 && +value <= pageLimit, 400);
         page[key] = Number(value);
         break;
       default: throw new CatalogError(400);

@@ -27,12 +27,15 @@ public sealed partial class CatalogTests
         return listener;
     }
 
+    // The one limit of a browser script. Only the run that takes pictures of every screen has a longer one.
+    private const int ScriptSeconds = 180;
+
     // Runs one browser script of the web tests against the HTTPS origin and returns its PASS lines.
     // The script asks for what only this side knows, one word a line. `answer` gives the reply, or null for none.
     // Each line carries the second it came in, so a slow walk and a hanging one can be told apart. The limit is for the hanging one:
     // the longest walk takes about 70 seconds alone and more than 90 beside other suites.
     private static async Task<string> RunBrowserScript(string script, AccountHost host, int port, TcpListener renderer,
-        int renderPort, object input, Func<string, Task<string?>> answer, int seconds = 180)
+        int renderPort, object input, Func<string, Task<string?>> answer, int seconds = ScriptSeconds)
     {
         var web = Path.GetFullPath("../../../../../services/web", AppContext.BaseDirectory);
         Assert.True(File.Exists(Path.Combine(web, "build/server/index.js")));
@@ -257,7 +260,7 @@ public sealed partial class CatalogTests
         {
             output = await RunBrowserScript("tests/production.mjs", host, port, renderer, renderPort, new {
                 a = a.Cookie, b = b.Cookie, discussionSession = discussionCookie.Split(';')[0], c = paidSession.Cookie, d = remove.Cookie, screens, job, pass = Pass, factor = Code(uri, local.Clock.Now)
-            }, Answer, capturing ? 900 : 90);
+            }, Answer, capturing ? 900 : ScriptSeconds);
         }
         finally
         {

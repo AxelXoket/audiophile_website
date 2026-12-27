@@ -870,6 +870,14 @@ const scenarios = {
       assert.equal(await inside.getByText(talk.words).count(),0,"the line of five parts is not shown whole as well");
       assert.equal(await inside.locator("p:has(> strong:first-child)").last().evaluate(el => el.nextElementSibling.innerText),source+" Fixture Test","the source follows the blocks");
     }
+    // Two parts that say the same share one block, in the place of the first.
+    const listed = en.split(", "), again = conversation(chain);
+    again.words = listed.map((name,i) => name+": "+words[i === 3 ? 1 : i]).join(" ");
+    const shared = await visit("/en/catalog",{ talk:again });
+    await more(shared.page).click();
+    inside = opened(shared.page);
+    await inside.getByText(words[0]).waitFor();
+    assert.deepEqual(await blocks(inside),[[0],[1,3],[2],[4]].map(at => at.map(i => listed[i]).join(" · ")+"\n"+words[at[0]]),"one block for the same words");
     const plain = await visit("/en/catalog",{ talk:conversation(chain) });
     inside = await openCard(plain.page);
     assert.deepEqual(await blocks(inside),[]);
@@ -2267,8 +2275,8 @@ const scenarios = {
         assert.equal(await page.locator("#story-one").getByRole("link",{ name:"headphones.long-maker-name.example", exact:true }).count(),1,fail("the source in the story"));
       }
       // A row of the list has no story, so it names the source as well, and it has room for the day on every screen.
+      const view = name => page.getByRole("button",{ name, exact:true });
       if (width === 1440 || width === 320) {
-        const view = name => page.getByRole("button",{ name, exact:true });
         await view(tr ? "Liste" : "List").click();
         const [line,source] = (await read())[0];
         assert.deepEqual([line,source.includes("headphones.long-maker-name.example")],[listWords(tr)[0].join("\n"),true],fail("a row of the list"));
@@ -2282,6 +2290,11 @@ const scenarios = {
       const [one,two] = (await read()).map(card => card.join("\n"));
       assert.deepEqual([one.includes(listWords(tr)[0][0]),two.includes(listWords(tr)[1][0]),two.includes("Proof shop")],[true,false,true],fail("a delivered price alone"));
       const beside = await height();
+      if (width === 1440) {
+        await view(tr ? "Liste" : "List").click();
+        assert.equal((await read())[1].join().includes(listWords(tr)[1][0]),false,fail("a delivered price alone in its row"));
+        await view(tr ? "Izgara" : "Grid").click();
+      }
       state.prices = [];
       await page.reload();
       await settled(page);
@@ -2296,6 +2309,8 @@ const scenarios = {
     const block = page => page.locator("article a[href^='https://maker.example/']").evaluateAll(links => links.map(link => [...link.closest("div").parentElement.innerText.split("\n"),link.href,link.rel]));
     for (const i of lists.keys()) await screens("/products/one",Object.assign(conversation(),{ price:() => ({ listPrice:lists[i] }) }),async (page,fail,tr) => {
       assert.deepEqual(await block(page),[[...expected(tr,i),lists[i].url,"noreferrer"]],fail("list "+i));
+      const link = page.locator("article a[href^='https://maker.example/']");
+      for (const part of [link,link.locator("xpath=..")]) assert.ok(await legible(part) >= 4.5,fail("legible "+i));
       // It takes the place of no delivered price: the sentence stays, and nothing offers to watch it.
       assert.deepEqual([await page.getByText(priceWords(tr)[1],{ exact:true }).count(),await page.getByText(priceWords(tr)[0]).count(),
         await page.getByRole("link",{ name:/^(Fiyatı takip et|Watch price)/ }).count()],[1,0,0],fail("no offer "+i));
@@ -2316,19 +2331,24 @@ const scenarios = {
     });
   },
   async "the quick view repeats the list price of the card"() {
+    // The Turkish pages are dark and their model has a delivered price as well, which stands beside the maker's price here.
     for (const tr of [true,false]) for (const i of [...lists.keys(),lists.length]) {
       const listPrice = lists[i] ?? null, words = tr => listWords(tr)[i] ?? [unknown(tr)];
-      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ talk:Object.assign(conversation(),{ shelf:() => [item("one","Reference 01",{ listPrice })], price:() => ({ listPrice }) }) });
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ theme:tr ? "dark" : "light",
+        talk:Object.assign(conversation(),{ shelf:() => [item("one","Reference 01",{ listPrice })], price:context => ({ listPrice, ...(tr && priced(context)) }) }) });
       await settled(page);
+      assert.ok(await legible(first(page).locator("small").first()) >= 4.5,(tr ? "tr " : "en ")+i+" legible on the card");
       await page.getByRole("button",{ name:(tr ? "Hızlı incele " : "Quick view ")+"Reference 01", exact:true }).click();
       const line = page.getByRole("dialog").locator("small").filter({ hasText:words(tr)[0] });
       await line.waitFor().catch(() => {});
       assert.deepEqual(await line.allInnerTexts(),[words(tr).join("\n")],(tr ? "tr " : "en ")+i);
+      assert.equal(await page.getByRole("dialog").getByText("Proof shop").count(),+tr,(tr ? "tr " : "en ")+i+" beside a delivered price");
+      assert.ok(await legible(line) >= 4.5,(tr ? "tr " : "en ")+i+" legible");
       await page.context().close();
     }
   },
   async "a compared model without a price says so where the price of the others stands"() {
-    const rows = context => [{ ...item("one","Reference 01"), ...priced(context) },item("two","Monitor 02")];
+    const rows = context => [{ ...item("one","Reference 01"), ...priced(context), listPrice:lists[0] },item("two","Monitor 02")];
     const none = tr => priceWords(tr)[1];
     await screens("/compare",Object.assign(conversation(),{ rows }),async (page,fail,tr) => {
       const total = priceWords(tr)[0], price = page.getByText(total);
@@ -2336,6 +2356,7 @@ const scenarios = {
       const columns = page.getByRole("region",{ name:tr ? "Ürün karşılaştırması" : "Product comparison" }).locator(":scope > article");
       assert.deepEqual(await columns.evaluateAll((nodes,[none,total]) => nodes.map(node => [node.innerText.split(none).length-1,node.innerText.includes(total)]),[none(tr),total]),
         [[0,true],[1,false]],fail("only the model without a price"));
+      assert.deepEqual(await columns.evaluateAll((nodes,words) => nodes.map(node => node.innerText.split(words).length-1),listWords(tr)[0][0]),[1,0],fail("the maker's price beside a delivered one, once"));
       // The sentence takes the slot of the price: the same child of the same block in the column of its own model.
       const line = columns.nth(1).getByText(none(tr),{ exact:true });
       const slot = place => place.evaluate(node => [[...node.parentElement.children].indexOf(node),node.parentElement.className,node.className,node.getBoundingClientRect().height > 0]);
