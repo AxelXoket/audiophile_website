@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.24.0
+  version: 1.25.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -374,6 +374,7 @@ components:
           format: date-time
           description: Exclusive upper bound on display of this response. Recheck for earlier withdrawals.
         nextCursor: { type: [string, 'null'], description: Null on the final page and unpaged responses. }
+        total: { type: [integer, 'null'], minimum: 0, description: 'Models that match the query on all pages of a list or a search. Null on other responses.' }
         context:
           type: object
           required: [lang, market, shipTo, currency]
@@ -693,7 +694,6 @@ components:
       then:
         properties:
           proofs:
-            minItems: 2
             uniqueItems: true
           value:
             properties:
@@ -702,7 +702,7 @@ components:
       properties:
         value:
           type: object
-          description: Connection labels carry up to six distinct, ascending ASCII codes separated by +. Missing fields convey no conclusion.
+          description: Labels of connections and codecs carry up to six distinct, ascending ASCII codes separated by +. A codec is aac, aptx, aptx-adaptive, aptx-hd, aptx-ll, lc3, ldac or sbc. The label of a frequency range is its lower and its upper end with a hyphen, and that of bluetooth is the version. Missing fields convey no conclusion.
           allOf:
             - if: { properties: { kind: { const: device-plug } } }
               then:
@@ -728,8 +728,8 @@ components:
           required: [revision, kind, unit, number, label, curve]
           properties:
             revision: { type: string, minLength: 1 }
-            kind: { enum: [weight, impedance, sensitivity, driver, enclosure, frequency-response, isolation, distortion, device-plug, headphone-plug, wireless] }
-            unit: { enum: [g, ohm, dB/V, dB/mW, category, dB, '%'] }
+            kind: { enum: [weight, impedance, sensitivity, driver, enclosure, frequency-response, isolation, distortion, device-plug, headphone-plug, wireless, driver-size, frequency-range, cable, bluetooth, codecs, battery] }
+            unit: { enum: [g, ohm, dB/V, dB/mW, category, dB, '%', mm, Hz, m, version, h] }
             number: { type: [number, 'null'], exclusiveMinimum: 0 }
             label: { type: [string, 'null'] }
             curve:

@@ -31,7 +31,10 @@ const answers = {
   "member-comments/one":{items:Array.from({length:25},(_,index) => note(25-index)),next:id(1),myName:"Listener",remainingMs:55000},
   "member-comments/two":{items:[],next:null,myName:"Listener",remainingMs:55000}
 };
-const rich = url => { const key = url.pathname.slice("/api/v1/".length); return Object.hasOwn(answers,key) && !url.searchParams.has("parent") ? {headers,json:answers[key]} : undefined; };
+/** A model with a summary of its own. The other models of this file have specifications alone. */
+const described = url => { const reply = productReply(url,{id:"two",brand:"Studio",model:"Monitor 02",form:"over-ear"});
+  reply.json.data.editorial = [{variantId:"two",revision:"r1",source:"Fixture",license:"Test",url:"https://example.org/text",expiresAt:"2026-12-22T12:00:00Z",lang:url.searchParams.get("lang"),kind:"description",body:"A closed studio headphone.",digest:"a".repeat(64),reviewedAt:"2026-12-20T11:00:00Z"}]; return reply; };
+const rich = url => { const key = url.pathname.slice("/api/v1/".length); if (key === "products/two") return described(url); return Object.hasOwn(answers,key) && !url.searchParams.has("parent") ? {headers,json:answers[key]} : undefined; };
 // room: who reads it, its address, and what brings more buttons into view.
 const rooms = {
   home:["guest","/tr"], login:["guest","/tr/login"], missing:["guest","/tr/nowhere"], filters:pages.filters.toSpliced(2,1),
@@ -409,7 +412,9 @@ try {
     await open("/tr/products/one"); await page.locator("[class*=_controls_] button[class*=_save_]").click(); const alert = page.getByRole("alert").filter({hasText:"Koleksiyon"}); await alert.waitFor();
     const words = [await gap(page.locator("[class*=_controls_]").first(),alert),await alert.evaluate(el => { const css = getComputedStyle(el); return css.borderInlineStartWidth === css.borderInlineEndWidth && parseFloat(css.borderRadius) >= 8 && parseFloat(css.paddingInlineStart) >= 12; })]; say("a refused bookmark",words[0] >= 8 && words[1],words);
     const apart = await alert.evaluate(el => { const text = document.createRange(), button = el.querySelector("button").getBoundingClientRect(); text.selectNode(el.firstChild); const box = text.getBoundingClientRect(); return button.top >= box.bottom ? button.top-box.bottom : button.left-box.right; }); say("a refusal and its button",apart >= 8,apart);
-    const below = await gap(page.locator("[class*=_noReadings_]").last(),page.locator("[class*=_discussion_]")); say("the comments under the readings",below >= 16,below);
+    const over = async part => { const comments = page.locator("[class*=_discussion_]"); await comments.waitFor(); const above = comments.locator("xpath=preceding-sibling::*[1]"), below = await gap(above,comments);
+      say("the comments under the "+part,below >= 16 && await above.evaluate(el => el.className.includes("_noReadings_")) === (part === "readings"),below); };
+    await over("links"); await open("/tr/products/two"); await over("readings"); await open("/tr/products/one");
     await page.evaluate(() => sessionStorage.setItem("catalog.compare",JSON.stringify(["two","three","four","five","six"]))); await page.reload(); await settled(page); const full = page.locator("[class*=_controls_] button:disabled"); await full.waitFor();
     const faded = await full.evaluate(el => { const css = getComputedStyle(el), paper = getComputedStyle(el.closest("article")).backgroundColor, read = color => color.match(/[\d.]+/g).slice(0,3).map(Number); return ["rgb("+read(css.color).map((part,i) => Math.round(part*css.opacity+read(paper)[i]*(1-css.opacity)))+")",paper]; }); say("a shut comparison",contrast(...faded) >= 4.5,faded);
     const list = await gap(page.locator("[class*=_controls_]").first(),page.locator("[class*=_specifications_] dl").first()); say("the measures under the buttons",list >= 14,list);
@@ -419,6 +424,14 @@ try {
     await ctx.close(); return faults.map(fault => theme+" "+width+" "+fault);
   });
   assert.deepEqual(parts.flat(),[],"small parts");
+  // The number beside the heading of a collection keeps its own spacing. The tight one of the heading would push its two digits into each other.
+  const digits = await parallel([["light",1440],["dark",390]],2,async ([theme,width]) => {
+    const ctx = await site.context("premium",{theme,viewport:{width,height:844},deviceScaleFactor:4},(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:Array.from({length:12},(_,i) => ({variantId:"saved-"+i,available:false}))} : undefined), page = await ctx.newPage();
+    await page.goto(address("/tr/collection")); await settled(page); const mark = page.locator("h1 > span"); await mark.waitFor(); const {x,y,width:wide,height} = await mark.boundingBox(), seen = await pixels(page,{x:x-1,y,width:wide+2,height});
+    const inked = seen[0].map((ground,i) => seen.some(row => row[i].reduce((sum,value,part) => sum+Math.abs(value-ground[part]),0) > 120)), signs = inked.filter((ink,i) => ink && !inked[i-1]).length;
+    const text = await mark.innerText(); await ctx.close(); return [theme,width,text,signs].join(" ");
+  });
+  assert.deepEqual(digits,["light 1440 12 2","dark 390 12 2"],"the digits beside a heading");
   // The tray of chosen models covers a part of the page. It stays low, leaves the end of the page in view and never hides the control that holds the keyboard.
   const trays = await parallel(["tr","en"].flatMap(lang => [390,768,1180,1181,1440].flatMap(width => [3,5].map(count => [lang,width,count]))),4,async ([lang,width,count]) => {
     const ctx = await site.context("guest",{viewport:{width,height:844},reducedMotion:"reduce"}), page = await ctx.newPage(), faults = [], say = (part,ok,seen) => ok || faults.push([lang,width,count,part,JSON.stringify(seen)].join(" "));

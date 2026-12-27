@@ -45,9 +45,9 @@ Each server accepts four concurrent photo downloads through the response write. 
 
 ## Paging and Filters
 
-Use `limit` from 1 to 50 on product and search pages. The default is 24. Pass the returned `nextCursor` as `after` with the same query until the server returns null. A changed request returns 422. An expired page, an unknown position or a changed publication or rights version returns 409. Start again from page one on 409.
+Use `limit` from 1 to 50 on product and search pages. The default is 24. `total` counts the matching models on all pages. A row names the driver, the enclosure, the weight and the connections of a model, and the page of the model names every value. Pass the returned `nextCursor` as `after` with the same query until the server returns null. A changed request returns 422. An expired page, an unknown position or a changed publication or rights version returns 409. Start again from page one on 409.
 
-Repeated values of `brand`, `form`, `driver` or `enclosure` are alternatives. Combine different filters to narrow the results. `maxWeight` uses grams. Field filters require independent evidence and search permission. `maxTotal` requires a confirmed, in-stock offer with all delivered costs in the requested currency. `inStock=true` requires positive stock. `sort=price-asc` places unknown totals last. Filter options come from the entire matching set.
+Repeated values of `brand`, `form`, `driver` or `enclosure` are alternatives. Combine different filters to narrow the results. `maxWeight` uses grams. Field filters require a [published value](../publication/README.md#evidence-and-revisions) and search permission. `maxTotal` requires a confirmed, in-stock offer with all delivered costs in the requested currency. `inStock=true` requires positive stock. `sort=price-asc` places unknown totals last. Filter options come from the entire matching set.
 
 ## Device Support
 
@@ -65,7 +65,7 @@ After [072](../../database/072_list_prices.sql), every product carries `listPric
 
 [053](../../database/053_connections.sql) publishes three independent categories in `fields`. Use `device-plug` for the device end, `headphone-plug` for the headphone end and `wireless` for radio or infrared links. A model can support both cable and wireless audio. Missing fields mean unknown. A connector alone says nothing about feature compatibility or charging.
 
-Record each complete set on the current hardware binding. For example, `3.5mm+4.4mm` is one device-end claim. Use one to six distinct codes in ascending ASCII order. Two approved sources with distinct roots, hosts and document digests must agree on the full set. Never combine partial lists. Browse and search also require search permission. Withdrawing one field does not revoke the others. Apply the migration and update readers before recording these categories.
+Record each complete set on the current hardware binding. For example, `3.5mm+4.4mm` is one device-end claim. Use one to six distinct codes in ascending ASCII order. One reviewed document, or two approved sources with distinct roots, hosts and document digests, must name the full set. Never combine partial lists. Browse and search also require search permission. Withdrawing one field does not revoke the others. Apply the migration and update readers before recording these categories.
 
 [054](../../database/054_connections.sql) adds connector families listed in [the public contract](../../contracts/public-api.yaml). Keep headphone sockets separate from amplifier plugs. Use the generic mini XLR code when the pin count is unknown. A recessed two-pin socket does not imply compatibility with every flat cable. Never infer a connector from an adapter. Each display grant needs a nonblank license and both versions in 1..9007199254740991. Older invalid grants are hidden. Withdrawal remains possible.
 

@@ -1,14 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAccount } from "../app/account.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts, placeName } from "../app/catalogDesign.ts";
 
-// A picture stands for its own address here, as it does in the build.
-registerHooks({ load:(url,context,next) => url.endsWith(".webp") ? { format:"module",shortCircuit:true,source:"export default "+JSON.stringify(url) } : next(url,context) });
+// The build finds the pictures by their folders. Here the same pattern reads the disk, and a picture stands for its own address.
+const globbed = `import { globSync } from "node:fs"; import { sep } from "node:path";
+import.meta.glob = pattern => Object.fromEntries(globSync(pattern,{ cwd:import.meta.dirname }).map(path => "./"+path.replaceAll(sep,"/")).map(path => [path,new URL(path,import.meta.url).href]));
+`;
+registerHooks({ load:(url,context,next) => {
+  const loaded = next(url,context);
+  return url.endsWith("/illustrations.ts") ? { ...loaded,source:globbed+Buffer.from(loaded.source) } : loaded;
+} });
 const { drawingOf, features, models } = await import("../app/illustrations.ts");
+const { models:listed } = JSON.parse(readFileSync(new URL("../../ingestion/approved-models.json",import.meta.url),"utf8"));
 
 test("the market and the delivery are told in words, and one name stands for both when they are the same", () => {
   assert.deepEqual([true, false].flatMap(tr => [placeName({ market:"TR", shipTo:"TR" }, tr), placeName({ market:"DE", shipTo:"FR" }, tr)]),
@@ -17,21 +24,34 @@ test("the market and the delivery are told in words, and one name stands for bot
 
 test("Every model of the first catalog finds exactly its own drawing, and a code with one digit more or less finds none", () => {
   const { records } = JSON.parse(readFileSync(new URL("../../ingestion/approved-content.json",import.meta.url),"utf8"));
-  assert.equal(records.length,28);
-  const drawings = [...models,...features], shown = new Set();
-  for (const { id, brand, model } of records) {
+  const drawings = [...models,...features], shown = new Set(), named = records.filter(({ id }) => drawings.some(item => item.cards?.includes(id)));
+  assert.equal(named.length,28);
+  for (const { id, brand, model } of named) {
     // One drawing alone carries the code, and it is a drawing of this very model.
-    assert.equal(drawings.filter(item => item.cards?.includes(id)).length,1,id);
-    const art = drawingOf(id);
-    assert.deepEqual([art.brand,art.model],[brand,model],id);
+    const [art,...others] = drawings.filter(item => item.cards?.includes(id));
+    assert.deepEqual([art.brand,art.model,drawingOf(id),others],[brand,model,art.src,[]],id);
     // The picture comes from the folder that carries the name of the drawing.
     assert.ok(existsSync(fileURLToPath(art.src)) && art.src.endsWith("/"+art.key.replace("sky-","sky/")+"/hero.webp"),id+" "+art.src);
     shown.add(art.src);
-    for (const near of [id+"0",id.slice(0,-1),id.toUpperCase()]) assert.equal(drawingOf(near),undefined,near);
+    // The code of a neighbour may be the code of another model, which has its own picture.
+    for (const near of [id+"0",id.slice(0,-1),id.toUpperCase()].filter(near => !listed.some(model => model.id === near))) assert.equal(drawingOf(near),undefined,near);
   }
   // No two models share a picture.
   assert.equal(shown.size,28);
   assert.equal(drawingOf(""),undefined);
+});
+
+test("Every model of the full list finds its own picture, and each folder of a cover answers to the id of its model alone", () => {
+  assert.ok(listed.length >= 337,String(listed.length));
+  const shown = listed.map(({ id }) => [id,drawingOf(id)]);
+  assert.deepEqual(shown.filter(([,src]) => !src || !existsSync(fileURLToPath(src))),[]);
+  assert.equal(new Set(shown.map(([,src]) => src)).size,listed.length);
+  const bound = new Set([...models,...features].map(item => item.key)), folders = readdirSync(new URL("../app/assets/collection/",import.meta.url),{ withFileTypes:true }).filter(entry => entry.isDirectory()).map(entry => entry.name).filter(folder => !bound.has(folder));
+  assert.ok(folders.length >= 309,String(folders.length));
+  for (const folder of folders) {
+    assert.ok(drawingOf(folder)?.endsWith("/collection/"+folder+"/hero.webp"),folder);
+    for (const near of [folder+"-",folder+"/","../collection/"+folder,folder.toUpperCase()]) assert.equal(drawingOf(near),undefined,near);
+  }
 });
 
 test("A description in five labelled parts splits at the names that the contract lists", () => {
@@ -86,6 +106,20 @@ test("Describe reviewed driver types and sensitivity with the measured unit", ()
   assert.equal(field("impedance","ohm",80).value,"80 Ω");
   assert.equal(field("impedance","ohm",0),null);
   assert.equal(label("condition","used",true),"İkinci el");
+});
+
+test("Describe the values of a maker in both languages", () => {
+  const field = (kind, unit, value, tr = true) => describe({ value:{ kind,unit,number:typeof value === "number" ? value : null,
+    label:typeof value === "string" ? value : null } },tr);
+  for (const [kind, unit, value, turkish, english] of [["driver-size","mm",49.5,"49,5 mm","49.5 mm"],["cable","m",1.2,"1,2 m","1.2 m"],
+    ["battery","h",30,"30 saat","30 h"],["sensitivity","dB",96,"96 dB","96 dB"],["frequency-range","Hz","4.5-40000","4,5-40.000 Hz","4.5-40,000 Hz"],
+    ["bluetooth","version","5.3","5.3","5.3"],["codecs","category","aac+aptx-hd+sbc","AAC / aptX HD / SBC","AAC / aptX HD / SBC"]]) {
+    assert.deepEqual([field(kind,unit,value).value,field(kind,unit,value,false).value],[turkish,english],kind);
+    assert.notEqual(field(kind,unit,value).title,kind);
+    assert.equal(field(kind,"g",value),null,kind);
+  }
+  for (const [kind, unit, value] of [["codecs","category","aac+mp3"],["codecs","category",null],["bluetooth","version",null],["frequency-range","Hz","40000-5"],
+    ["frequency-range","Hz","5"],["frequency-range","Hz",null],["battery","h",0],["cable","m",null]]) assert.equal(field(kind,unit,value),null,kind + value);
 });
 
 test("Preserve a literal plus and the market while resetting pagination", () => {

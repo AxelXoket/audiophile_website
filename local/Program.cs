@@ -98,7 +98,7 @@ async Task Update()
     foreach (var part in new[] { "build", "node_modules" }) Copy(Path.Combine(web, part), At("app.new", "web", part));
     foreach (var part in new[] { "package.json", "start.mjs", Path.Combine(".runtime", "node.exe") }) File.Copy(Path.Combine(web, part), At("app.new", "web", Path.GetFileName(part)), true);
     Directory.CreateDirectory(At("app.new", "content"));
-    foreach (var part in new[] { "approved-content.json", "content-review.json" }) File.Copy(Path.Combine(repository, "services", "ingestion", part), At("app.new", "content", part), true);
+    foreach (var part in new[] { "approved-content.json", "approved-models.json", "content-review.json" }) File.Copy(Path.Combine(repository, "services", "ingestion", part), At("app.new", "content", part), true);
 
     // A half changed database is not worth a backup. The one from before the change stays the latest.
     if (!Directory.Exists(At("site"))) await Create();

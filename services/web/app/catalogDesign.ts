@@ -6,7 +6,8 @@ type Schemas = components["schemas"];
 // The generated gallery item intersects Photo with an empty OpenAPI refinement.
 export type Product = Omit<Schemas["Product"], "gallery"> & { gallery?: Schemas["Photo"][] };
 export type Field = components["schemas"]["PublishedField"];
-export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal" | "listPrice" | "fields">;
+export type Listing = Pick<Product, "variant" | "formLabel" | "identitySources" | "photo" | "lowestOffer" | "lowestTotal" | "listPrice" | "fields"> &
+  { facts?: string[] };
 
 export const options = {
   driver: {
@@ -28,14 +29,21 @@ export function label(group: keyof typeof options, key: string, tr: boolean) {
   return Object.hasOwn(values, key) ? values[key][tr ? 0 : 1] : key;
 }
 
+// A page lists the values of a model in this order.
 const fields = {
-  "device-plug": ["Cihaz fişi", "Device plug"], "headphone-plug": ["Kulaklık ucu", "Headphone end"],
-  wireless: ["Kablosuz", "Wireless"],
-  driver: ["Sürücü teknolojisi", "Driver technology"], enclosure: ["Kabin", "Enclosure"],
-  sensitivity: ["Hassasiyet", "Sensitivity"], impedance: ["Empedans", "Impedance"],
-  weight: ["Ağırlık", "Weight"], "frequency-response": ["Frekans yanıtı", "Frequency response"],
-  isolation: ["Yalıtım", "Isolation"], distortion: ["Bozulma", "Distortion"]
+  driver: ["Sürücü teknolojisi", "Driver technology"], "driver-size": ["Sürücü çapı", "Driver size"], enclosure: ["Kabin", "Enclosure"],
+  impedance: ["Empedans", "Impedance"], sensitivity: ["Hassasiyet", "Sensitivity"], "frequency-range": ["Frekans aralığı", "Frequency range"],
+  weight: ["Ağırlık", "Weight"], "device-plug": ["Cihaz fişi", "Device plug"], "headphone-plug": ["Kulaklık ucu", "Headphone end"],
+  cable: ["Kablo uzunluğu", "Cable length"], wireless: ["Kablosuz", "Wireless"], bluetooth: ["Bluetooth sürümü", "Bluetooth version"],
+  codecs: ["Bluetooth kodekleri", "Bluetooth codecs"], battery: ["Pil süresi (en çok)", "Battery life (up to)"],
+  "frequency-response": ["Frekans yanıtı", "Frequency response"], isolation: ["Yalıtım", "Isolation"], distortion: ["Bozulma", "Distortion"]
 };
+export const kinds = Object.keys(fields) as Field["value"]["kind"][];
+/** The name of a value, also where a model does not state it. */
+export const factName = (kind: Field["value"]["kind"], tr: boolean) => fields[kind][tr ? 0 : 1];
+const units: Record<string, string[]> = { "driver-size": ["mm"], impedance: ["ohm"], sensitivity: ["dB", "dB/mW", "dB/V"], weight: ["g"], cable: ["m"], battery: ["h"] };
+const codecs: Record<string, string> = { aac: "AAC", aptx: "aptX", "aptx-adaptive": "aptX Adaptive", "aptx-hd": "aptX HD", "aptx-ll": "aptX Low Latency",
+  lc3: "LC3", ldac: "LDAC", sbc: "SBC" };
 
 // The contract lists the same names, in the same order, under x-parts.
 const partNames = { en:["Character","Sound","Comfort","Suits","Measured"], tr:["Karakter","Ses","Konfor","Kime uyar","Ölçülen"] };
@@ -47,6 +55,14 @@ export function parts(body: string, lang: "en" | "tr") {
   // A name inside a part means the line could be cut at more than one place. Such a text stays whole.
   if (!found || found.some(words => names.some(name => words.includes(name + ":")))) return undefined;
   return found.map((words, place) => [names[place], words] as const);
+}
+
+/** What a model is, in the two short lines where its card tells a price. */
+export function facts(values: Field[] = [], tr: boolean) {
+  const told = new Map(values.map(field => [field.value.kind,describe(field,tr)?.value]));
+  // Any plug makes a wired model here. The plugs have their own names on the page of the model, where a long one has room.
+  const link = told.get("wireless") ?? (told.has("device-plug") ? tr ? "Kablolu" : "Wired" : undefined);
+  return [[told.get("driver"),told.get("enclosure")],[link,told.get("weight")]].map(line => line.filter(Boolean).join(" · ")).filter(Boolean);
 }
 
 /** A field of the catalog, or a fact of a research answer, as a name and a value in words. */
@@ -62,11 +78,18 @@ export function describe(field: { value: Pick<Field["value"], "kind" | "label" |
     if (!code || !Object.hasOwn(options[kind], code) || unit !== "category") return null;
     return { title, value: label(kind, code, tr) };
   }
-  if (number == null || !Number.isFinite(number) || number <= 0 ||
-    !(kind === "weight" && unit === "g" || kind === "impedance" && unit === "ohm" ||
-      kind === "sensitivity" && (unit === "dB/mW" || unit === "dB/V"))) return null;
-  return { title, value: number.toLocaleString(tr ? "tr-TR" : "en-US", {maximumFractionDigits: 10}) +
-    " " + (unit === "ohm" ? "Ω" : unit) };
+  if (kind === "codecs") {
+    const names = (code ?? "").split("+").map(name => Object.hasOwn(codecs, name) ? codecs[name] : "");
+    return names.every(Boolean) && unit === "category" ? { title, value: names.join(" / ") } : null;
+  }
+  if (kind === "bluetooth") return code && unit === "version" ? { title, value: code } : null;
+  const say = (value: number) => value.toLocaleString(tr ? "tr-TR" : "en-US", {maximumFractionDigits: 10});
+  if (kind === "frequency-range") {
+    const ends = (code ?? "").split("-").map(Number);
+    return ends.length === 2 && ends[0] < ends[1] && unit === "Hz" ? { title, value: ends.map(say).join("-") + " Hz" } : null;
+  }
+  if (number == null || !Number.isFinite(number) || number <= 0 || !units[kind]?.includes(unit)) return null;
+  return { title, value: say(number) + " " + (unit === "ohm" ? "Ω" : unit === "h" && tr ? "saat" : unit) };
 }
 
 // A card has room for the short name of the United States, and a price in euros may stand for the whole euro area. An older browser still writes Turkey

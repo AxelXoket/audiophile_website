@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Catalog.Contracts;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace Catalog.Publication;
 
@@ -15,22 +14,28 @@ public sealed record CuratedPost(string Source, string Host, string Url, string 
     DateTimeOffset Seen, string En, string Tr);
 public sealed record CuratedVideo(string Id, string Channel, string Lang, DateTimeOffset Published, string Method,
     string Disclosure, string[] Markets);
-public sealed record CuratedModel(Variant Variant, string Source, string Host, string Page, string En, string Tr,
-    CuratedPost[] Posts, CuratedVideo? Video, ListPrice[] Prices);
-public sealed record CuratedResult(int Models, int Texts, int Opinions, int Videos, int Prices, int Written, string[] Missing);
+/// <summary>One value of the specifications with the page that names it. The revision of the value stays empty until it is written.</summary>
+public sealed record CuratedField(string Source, string Host, string Url, DateTimeOffset Seen, FieldValue Value);
+/// <summary>A model without a description has neither text, opinions, a video nor prices.</summary>
+public sealed record CuratedModel(Variant Variant, string Source, string Host, string Page, string? En, string? Tr,
+    CuratedPost[] Posts, CuratedVideo? Video, ListPrice[] Prices, CuratedField[] Fields);
+public sealed record CuratedResult(int Models, int Texts, int Opinions, int Videos, int Prices, int Fields, int Written, string[] Missing);
 
 /// <summary>
-/// Loads the approved models with their descriptions, opinions, videos and list prices. The set of the files is the whole set: a model,
-/// a post or a video that lost its approval leaves the catalog. The loader reads what a visitor would read, compares it with
+/// Loads the approved models with their descriptions, opinions, videos, list prices and specifications. The set of the files is the whole
+/// set: whatever lost its approval leaves the catalog. The loader reads what a visitor would read, compares it with
 /// the files and writes only the sources that differ, so a second run writes nothing and an interrupted run heals.
 /// </summary>
-public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource projection, NpgsqlDataSource rights,
+public sealed partial class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource projection, NpgsqlDataSource rights,
     HttpClient web, TimeProvider time, Action<string> say)
 {
     /// <summary>The approved records and the sites of each maker. A list price from any other address is refused.</summary>
     private sealed record Approval(ApprovedModel[] Records, Dictionary<string, string[]>? Makers = null);
     private sealed record ApprovedModel(string Id, string Form, string Brand, string Model, string? Option, string Page,
         string Description, Dictionary<string, string> Opinions, Dictionary<string, string> Videos, Dictionary<string, string>? Prices = null);
+    private sealed record ModelList(ListedModel[] Models);
+    private sealed record ListedModel(string Id, string Brand, string Model, string Form, string Page, Spec[] Specs);
+    private sealed record Spec(string Kind, string Unit, string? Label, decimal? Number, string Url, DateOnly Seen);
     private sealed record Entry(string Brand, string Model, string? Option, JsonElement Description, JsonElement[] Opinions, JsonElement[] Videos,
         JsonElement[]? Prices = null);
     private sealed record Words(string En, string Tr);
@@ -62,8 +67,9 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
     };
 
     /// <summary>
-    /// Reads approved-content.json and content-review.json. A record that is missing or changed after its approval stops the
-    /// whole set with an <see cref="InvalidDataException"/>, before anything is written.
+    /// Reads approved-content.json with its records in content-review.json, and the models and specifications of approved-models.json.
+    /// A model of both files has one identity. A record that is missing or changed after its approval stops the whole set with an
+    /// <see cref="InvalidDataException"/>, before anything is written.
     /// </summary>
     public static CuratedModel[] Read(string folder)
     {
@@ -71,9 +77,18 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             throw new InvalidDataException(name + ": empty");
         var entries = Load<Entry[]>("content-review.json").ToLookup(entry => (entry.Brand, entry.Model, entry.Option));
         var approval = Load<Approval>("approved-content.json");
-        if (approval.Makers?.Values.SelectMany(sites => sites).FirstOrDefault(site => !Regex.IsMatch(site, @"^([a-z0-9-]+\.)+[a-z]{2,}\z")) is { } odd)
-            throw new InvalidDataException("No site of a maker: " + odd);
-        var models = approval.Records.Select(record =>
+        if (approval.Makers?.Values.SelectMany(sites => sites).FirstOrDefault(name => !Regex.IsMatch(name, @"^([a-z0-9-]+\.)+[a-z]{2,}\z")) is { } site)
+            throw new InvalidDataException("No site of a maker: " + site);
+        var listed = Load<ModelList>("approved-models.json").Models;
+        if (listed.FirstOrDefault(model => !Address().IsMatch(model.Page)) is { } astray) throw new InvalidDataException(astray.Brand + " " + astray.Model + ": no address of a page");
+        // One source has one host. The page of a model gives its host the name of the brand, with the region of the site. Any
+        // other host stands under its own name.
+        static string Region(string host) => host.Split('.')[0] is { Length: 2 } region ? " " + region.ToUpperInvariant() : "";
+        var hosts = approval.Records.Select(record => (record.Brand, Host: Host(record.Page))).Concat(listed.Select(model => (model.Brand, Host: Host(model.Page))))
+            .GroupBy(page => page.Brand + Region(page.Host)).ToDictionary(same => same.Key, same => same.First().Host);
+        string Source(string brand, string host) => hosts.GetValueOrDefault(brand + Region(host)) == host ? brand + Region(host) : host;
+
+        var written = approval.Records.Select(record =>
         {
             var name = record.Brand + " " + record.Model;
             if (entries[(record.Brand, record.Model, record.Option)].ToArray() is not [var entry])
@@ -95,19 +110,41 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
             if (voices.FirstOrDefault(post => Math.Max(post.En.Length, post.Tr.Length) > 256) is { } wordy)
                 throw new InvalidDataException(name + ": the summaries of one post are longer than 256 characters: " + wordy.Url);
             var host = Host(record.Page);
-            // One source has one host. A brand with a site per region has a source per region.
-            var region = host.Split('.')[0];
-            return new CuratedModel(new(record.Id, record.Brand, record.Model, record.Form),
-                region.Length == 2 ? record.Brand + " " + region.ToUpperInvariant() : record.Brand, host, record.Page, text.En, text.Tr, voices,
-                clip == null ? null : new(clip.Id, clip.Channel, clip.Lang, Day(clip.Published), clip.Method, clip.Disclosure, clip.Checks.Regions), prices);
+            return new CuratedModel(new(record.Id, record.Brand, record.Model, record.Form), Source(record.Brand, host), host, record.Page, text.En, text.Tr, voices,
+                clip == null ? null : new(clip.Id, clip.Channel, clip.Lang, Day(clip.Published), clip.Method, clip.Disclosure, clip.Checks.Regions), prices, []);
+        });
+        var named = listed.Select(model =>
+        {
+            var name = model.Brand + " " + model.Model;
+            if (model.Specs.FirstOrDefault(spec => !Address().IsMatch(spec.Url) || !new FieldValue("1", spec.Kind, spec.Unit, spec.Number, spec.Label).Valid()) is { } wrong)
+                throw new InvalidDataException(name + ": no value or no address of a page: " + wrong.Kind);
+            if (model.Specs.GroupBy(spec => spec.Kind).FirstOrDefault(same => same.Count() > 1) is { } both)
+                throw new InvalidDataException(name + ": two values: " + both.Key);
+            var fields = model.Specs.Select(spec => new CuratedField(Source(model.Brand, Host(spec.Url)), Host(spec.Url), spec.Url, Day(spec.Seen),
+                new("", spec.Kind, spec.Unit, spec.Number, spec.Label))).ToArray();
+            return new CuratedModel(new(model.Id, model.Brand, model.Model, model.Form), Source(model.Brand, Host(model.Page)), Host(model.Page), model.Page, null, null, [], null, [], fields);
+        });
+        // The text comes from the first file and the specifications from the second one.
+        var models = written.Concat(named).GroupBy(model => model.Variant).Select(same => same.ToArray() switch
+        {
+            [var only] => only,
+            [{ En: not null } text, { En: null } specs] => text with { Fields = specs.Fields },
+            _ => throw new InvalidDataException(same.Key.Id + ": recorded twice")
         }).ToArray();
         if (models.Length == 0) throw new InvalidDataException("No approved model.");
         if (models.GroupBy(model => model.Variant.Id).FirstOrDefault(same => same.Count() > 1) is { } twice)
             throw new InvalidDataException(twice.Key + ": two models under one identity");
-        if (models.GroupBy(model => model.Source).FirstOrDefault(same => same.Select(model => model.Host).Distinct().Count() > 1) is { } split)
-            throw new InvalidDataException(split.Key + ": one source on two hosts");
+        if (models.GroupBy(model => (model.Variant.Brand + " " + model.Variant.Model).ToUpperInvariant()).FirstOrDefault(same => same.Count() > 1) is { } twins)
+            throw new InvalidDataException(string.Join(" and ", twins.Select(model => model.Variant.Id)) + ": two identities for one model");
+        if (models.FirstOrDefault(model => !Regex.IsMatch(model.Variant.Id, @"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,79}\z") ||
+                model.Variant.Form is not ("over-ear" or "on-ear" or "in-ear" or "wireless-in-ear")) is { } odd)
+            throw new InvalidDataException(odd.Variant.Id + ": no identity or no form of a model");
         return models;
     }
+
+    /// <summary>An address that the table of the specifications takes. It has no query.</summary>
+    [GeneratedRegex(@"^https://[a-z0-9][a-z0-9.-]{1,78}[a-z0-9]/[A-Za-z0-9._~/%+-]{0,400}\z")]
+    private static partial Regex Address();
 
     private static string Host(string url) => new Uri(url).Host;
     private static DateTimeOffset Day(DateOnly day) => new(day, default, TimeSpan.Zero);
@@ -206,7 +243,7 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
                 try
                 {
                     var loaded = await LoadAsync(Read(folder), stop);
-                    say($"{loaded.Models} models, {loaded.Texts} texts, {loaded.Opinions} opinions, {loaded.Videos} videos, {loaded.Prices} list prices, {loaded.Written} changes");
+                    say($"{loaded.Models} models, {loaded.Texts} texts, {loaded.Opinions} opinions, {loaded.Videos} videos, {loaded.Prices} list prices, {loaded.Fields} specifications, {loaded.Written} changes");
                     if (loaded.Missing.Length > 0) warn("Not shown as approved: " + string.Join(", ", loaded.Missing));
                     code = loaded.Missing.Length > 0 ? 1 : 0;
                 }
@@ -232,6 +269,8 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         // The day of a reader can be one ahead of UTC.
         if (models.FirstOrDefault(model => model.Prices.Any(price => Day(price.Seen) > now.AddDays(1))) is { } early)
             throw new InvalidDataException(early.Variant.Brand + " " + early.Variant.Model + ": a list price from a day to come");
+        if (models.FirstOrDefault(model => model.Fields.Any(field => field.Seen > now)) is { } hasty)
+            throw new InvalidDataException(hasty.Variant.Brand + " " + hasty.Variant.Model + ": a specification from a day to come");
         foreach (var url in models.SelectMany(model => model.Posts.Where(post => post.Seen <= oldest).Select(post => post.Url)
                 .Concat(model.Prices.Where(price => price.Ends <= now).Select(price => price.Url))).Distinct())
             say("Seen too long ago to be shown: " + url);
@@ -270,7 +309,7 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         return new(seen.Count(page => page["TR"].Variants.Length == 1), seen.Sum(page => page["TR"].Editorial.Length),
             seen.Sum(page => page["TR"].Opinions.Sum(group => group.References.Length)),
             seen.Count(page => page.Values.Any(market => market.ReviewVideos.Length > 0)),
-            seen.Sum(page => page["TR"].ListPrices.Values.Sum(prices => prices.Length)), written, [.. wrong.Concat(unseen).Order(StringComparer.Ordinal)]);
+            seen.Sum(page => page["TR"].ListPrices.Values.Sum(prices => prices.Length)), seen.Sum(page => page["TR"].Fields.Length), written, [.. wrong.Concat(unseen).Order(StringComparer.Ordinal)]);
     }
 
     private async Task<Snapshot?> CatalogAsync(CancellationToken cancel)
@@ -287,34 +326,41 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         return await PostgresPublisher.ChangeGrantAsync(desk, "counter", new(long.MaxValue, Usage.None, DateTimeOffset.UnixEpoch), cancel) - 1;
     }
 
+    /// <summary>The page of each model. A video alone depends on the market, so the other markets answer with the short page that carries it.</summary>
     private async Task<Dictionary<string, Dictionary<string, Snapshot>>> PagesAsync(CuratedModel[] models, string[] markets, CancellationToken cancel)
     {
-        var pages = new Dictionary<string, Dictionary<string, Snapshot>>();
+        var pages = models.ToDictionary(model => model.Variant.Id, _ => new Dictionary<string, Snapshot>());
         await using var link = await reader.OpenConnectionAsync(cancel);
-        foreach (var model in models)
+        foreach (var part in pages.Keys.Chunk(20))
         {
-            var page = pages[model.Variant.Id] = [];
-            foreach (var market in markets)
-            {
-                await using var command = new NpgsqlCommand("SELECT read_model.detail($1,$2)::text", link);
-                command.Parameters.AddWithValue(new[] { model.Variant.Id });
-                command.Parameters.AddWithValue(NpgsqlDbType.Jsonb, JsonSerializer.Serialize(new Destination(market, market, "USD")));
-                page[market] = JsonSerializer.Deserialize<Snapshot>((string)(await command.ExecuteScalarAsync(cancel))!)!;
-            }
+            await using var command = new NpgsqlCommand("""
+                SELECT id,market,CASE market WHEN 'TR' THEN read_model.detail(ARRAY[id],place) ELSE read_model.slice(ARRAY[id],place,false) END::text
+                FROM unnest($1::text[]) id CROSS JOIN unnest($2::text[]) market, jsonb_build_object('Market',market,'ShipTo',market,'Currency','USD') place
+                """, link);
+            command.Parameters.AddWithValue(part);
+            command.Parameters.AddWithValue(markets);
+            await using var rows = await command.ExecuteReaderAsync(cancel);
+            while (await rows.ReadAsync(cancel)) pages[rows.GetString(0)][rows.GetString(1)] = JsonSerializer.Deserialize<Snapshot>(rows.GetString(2))!;
         }
         return pages;
     }
 
-    /// <summary>The sources whose texts or posts differ from the files. Such a source is written again as a whole.</summary>
+    /// <summary>The sources whose texts, posts or specifications differ from the files. Such a source is written again as a whole.</summary>
     private static HashSet<string> Wrong(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages)
     {
         var wrong = new HashSet<string>();
         foreach (var model in models)
         {
             var page = pages[model.Variant.Id]["TR"];
-            if (!page.Editorial.Where(text => text.Kind == "description").Select(text => (text.Lang, text.Body, text.Source, text.License, text.Url)).ToHashSet()
-                    .SetEquals([("en", model.En, model.Source, model.Host, model.Page), ("tr", model.Tr, model.Source, model.Host, model.Page)]))
-                wrong.Add(model.Source);
+            // What came another way names the terms of its license and not the host, so it is left alone.
+            var texts = page.Editorial.Where(text => text.Kind == "description" && text.License == Host(text.Url)).Select(text => (text.Lang, text.Body, text.Source, text.License, text.Url)).ToHashSet();
+            texts.SymmetricExceptWith(Texts(model).Select(text => (text.Lang, text.Body, model.Source, model.Host, model.Page)));
+            wrong.UnionWith(texts.Select(text => text.Source));
+
+            var fields = page.Fields.SelectMany(field => field.Proofs.Where(proof => proof.License == Host(proof.Url))
+                .Select(proof => new CuratedField(proof.Source, proof.License, proof.Url, proof.ObservedAt, field.Value with { Revision = "" }))).ToHashSet();
+            fields.SymmetricExceptWith(model.Fields);
+            wrong.UnionWith(fields.Select(field => field.Source));
 
             // Posts that came another way, from a forum outside the list, are left alone.
             var groups = page.Opinions.Where(group => group.Category == "community").ToArray();
@@ -334,8 +380,9 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
     }
 
     /// <summary>
-    /// A new grant withdraws everything of a source, so its texts and posts are written again under it. A version is the
-    /// millisecond of its writing: later than any earlier one, without a record of the earlier ones.
+    /// A new grant withdraws everything of a source, so its texts, posts and specifications are written again under it. A source
+    /// that no model names any more gets a grant without a use. A version is the millisecond of its writing: later than any
+    /// earlier one, without a record of the earlier ones.
     /// </summary>
     private async Task WriteAsync(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages, HashSet<string> wrong, CancellationToken cancel)
     {
@@ -346,13 +393,20 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
         {
             foreach (var model in models.Where(model => hardware[model.Variant.Id] == version))
                 await Ask(desk, "rights.bind_hardware($1,$2,$3)", cancel, JsonSerializer.SerializeToDocument(model.Variant), version, version.ToString());
-            foreach (var (name, host) in models.Select(model => (model.Source, model.Host)).Distinct().Where(source => wrong.Contains(source.Source)))
-                await Permit(name, host, "description", TextUse);
-            foreach (var (host, name) in Forums.Where(forum => wrong.Contains(forum.Value))) await Permit(name, host, "community", PostUse);
+            var given = models.SelectMany(Given).Distinct().ToLookup(item => (item.Source, item.Host), item => item.Topic);
+            foreach (var source in given.Where(source => wrong.Contains(source.Key.Source)))
+                await Permit(source.Key.Source, source.Key.Host, source, TextUse);
+            foreach (var (host, name) in Forums.Where(forum => wrong.Contains(forum.Value))) await Permit(name, host, ["community"], PostUse);
+            foreach (var name in wrong.Except(given.Select(source => source.Key.Source)).Except(Forums.Values))
+                await PostgresPublisher.ChangeGrantAsync(desk, name, new(version, Usage.None, time.GetUtcNow()), cancel);
             foreach (var model in models.Where(model => wrong.Contains(model.Source)))
-                foreach (var (lang, body) in new[] { ("en", model.En), ("tr", model.Tr) })
+                foreach (var (lang, body) in Texts(model))
                     await Ask(desk, "rights.publish_text($1,$2,$3,'description',$4,$5,$5,$6,$7,$8,(SELECT ticket FROM rights.text_revision WHERE id=$1 AND lang=$3 AND field='description'))",
                         cancel, model.Variant.Id, hardware[model.Variant.Id], lang, model.Source, version, model.Page, body, Hash(body));
+            foreach (var model in models)
+                foreach (var field in model.Fields.Where(field => wrong.Contains(field.Source)))
+                    await Ask(desk, "rights.publish_field($1)", cancel, JsonSerializer.SerializeToDocument(new FieldEvent(model.Variant, hardware[model.Variant.Id],
+                        field.Value with { Revision = hardware[model.Variant.Id].ToString() }, field.Source, version, version, 0, field.Url, Hash(field.Url), field.Seen)));
             await work.CommitAsync(cancel);
         }
 
@@ -368,13 +422,19 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
                     await Ask(desk, "rights.review_opinion($1,$2,$3,$3,$4,$5)", cancel, key, digest, writerOfPost, post.En, post.Tr);
             }
 
-        async Task Permit(string name, string host, string field, Usage use)
+        async Task Permit(string name, string host, IEnumerable<string> topics, Usage use)
         {
             var until = time.GetUtcNow().AddYears(10);
             await PostgresPublisher.ChangeGrantAsync(desk, name, new(version, use, until), cancel);
-            await Ask(desk, "rights.set_field($1,$2,$3,$3,$4,$5,$6,$6,$7)", cancel, name, field, version, (int)use, host.Replace('.', '-'), host, until);
+            foreach (var field in topics) await Ask(desk, "rights.set_field($1,$2,$3,$3,$4,$5,$6,$6,$7)", cancel, name, field, version, (int)use, host.Replace('.', '-'), host, until);
         }
     }
+
+    private static (string Lang, string Body)[] Texts(CuratedModel model) => model is { En: { } en, Tr: { } tr } ? [("en", en), ("tr", tr)] : [];
+
+    /// <summary>What the makers and the other pages give for a model: a description and its specifications.</summary>
+    private static IEnumerable<(string Source, string Host, string Topic)> Given(CuratedModel model) =>
+        Texts(model).Select(_ => (model.Source, model.Host, "description")).Concat(model.Fields.Select(field => (field.Source, field.Host, field.Value.Kind)));
 
     /// <summary>Writes the list prices of each model whose page has others. A page carries those of every country.</summary>
     private Task<int> ListAsync(CuratedModel[] models, Dictionary<string, Dictionary<string, Snapshot>> pages, CancellationToken cancel) =>
@@ -393,7 +453,7 @@ public sealed class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSource pro
     /// <summary>The hardware version of a page, or null when the page shows nothing of the model. The label of a version is its number.</summary>
     private static long? Hardware(Dictionary<string, Snapshot> page) =>
         page.Values.SelectMany(market => market.Editorial.Select(text => text.Revision).Concat(market.Opinions.Select(group => group.Revision))
-            .Concat(market.ReviewVideos.Select(clip => clip.Revision))).FirstOrDefault() is { } label && long.TryParse(label, out var version) ? version : null;
+            .Concat(market.ReviewVideos.Select(clip => clip.Revision)).Concat(market.Fields.Select(field => field.Value.Revision))).FirstOrDefault() is { } label && long.TryParse(label, out var version) ? version : null;
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 

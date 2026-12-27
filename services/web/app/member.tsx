@@ -318,7 +318,7 @@ export default function Member() {
             <a className={view.collection?.length === 0 ? c.collect+" "+s.tune : c.add} href={catalog}>{tr ? "Katalogdan ekle" : "Add from catalog"}</a>
             {saved.length > 0 && <ul>{saved.map(({ item, art }) => <li key={item.variantId}>
               {/* The picture decorates, so it has no name of its own: the name of the model stands beside it. */}
-              {art && <img className={c.portrait} src={art.src} alt="" width="384" height="384" decoding="async"/>}
+              {art && <img className={c.portrait} src={art} alt="" width="384" height="384" decoding="async"/>}
               {/* One item of the row: the name and, under it, the line on what the model is. */}
               <span><ProductLink id={item.variantId} page={page} resolve about gone={!item.available}/></span>
               <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>

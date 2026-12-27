@@ -66,7 +66,7 @@ function check(ok: unknown, status = 502): asserts ok {
 }
 
 /** The most models one answer may hold, as the contract says. */
-export const pageLimit = 50;
+const pageLimit = 50;
 
 export function parsePage(lang: string, params: URLSearchParams): Page {
   check(lang === "tr" || lang === "en", 400);
@@ -273,8 +273,6 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
           validDate(p.observedAt) && millisecondsLeft(envelope.asOf, p.observedAt) >= 0);
         origins.add(p.source);
       }
-      check(field.proofs.some(a => field.proofs.some(b =>
-        a.digest !== b.digest && new URL(a.url).hostname !== new URL(b.url).hostname)));
     }
     if (product.compatibility) {
       check(product.compatibility.variantId === variant.id && Array.isArray(product.compatibility.results));
@@ -348,6 +346,8 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       signal.throwIfAborted();
       products(page.data, page);
       check(!query.after || page.nextCursor !== query.after);
+      // An older service does not count.
+      check(page.total == null || Number.isSafeInteger(page.total) && page.total >= page.data!.length);
       return page;
     },
     async compare(context: Context, ids: string[], signal: AbortSignal) {

@@ -871,7 +871,7 @@ try {
     const previous = structuredClone(album);
     previous.data.fields = [...previous.data.fields,{value:{ kind:"impedance", number:59, unit:"ohm", revision:"v1", curve:null, label:null },
       proofs:[{source:"Prior lab", url:"https://camera.example/lab", license:"Fixture",
-        digest:"a".repeat(64), expiresAt:album.displayUntil}]}];
+        digest:"a".repeat(64), observedAt:album.asOf, expiresAt:album.displayUntil}]}];
     try {
       await tab.clock.install();
       await tab.route(origin + "/api/v1/search?*", r => r.fulfill({ json:changed ? listAfter : listBefore }));

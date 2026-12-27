@@ -15,11 +15,11 @@ using static Catalog.Tests.DatabaseFixture;
 
 namespace Catalog.Tests;
 
-/// <summary>The two files of a small set: the record of each model and the approval that holds its digests.</summary>
+/// <summary>The files of a small set: the record of each model, the approval that holds its digests and the list of models with their specifications.</summary>
 internal sealed class ContentFolder : IDisposable
 {
     internal readonly string Path = Directory.CreateTempSubdirectory("content").FullName;
-    internal readonly JsonArray Entries = [];
+    internal readonly JsonArray Entries = [], Models = [];
     internal JsonObject Approval = new();
 
     internal static JsonObject Entry(string model, params JsonObject[] opinions) => new()
@@ -56,13 +56,31 @@ internal sealed class ContentFolder : IDisposable
         ["status"] = status
     };
 
+    internal static JsonObject Listed(string model, params JsonObject[] specs) => new()
+    {
+        ["id"] = "maker-" + model.ToLowerInvariant(), ["brand"] = "Maker", ["model"] = model, ["option"] = null, ["form"] = "over-ear",
+        ["page"] = "https://maker.example/" + model, ["specs"] = new JsonArray(specs)
+    };
+
+    internal static JsonObject Spec(string kind, decimal number, string unit = "g", string url = "https://maker.example/one", int days = 6) => new()
+    {
+        ["kind"] = kind, ["unit"] = unit, ["label"] = null, ["number"] = number, ["url"] = url, ["seen"] = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd")
+    };
+
+    internal static JsonObject Label(string kind, string label, string url = "https://maker.example/one")
+    {
+        var spec = Spec(kind, 1, "category", url);
+        (spec["label"], spec["number"]) = (label, null);
+        return spec;
+    }
+
     internal static JsonObject Video(string id) => new()
     {
         ["id"] = id, ["channel"] = "Channel", ["published"] = "2026-02-03", ["lang"] = "en", ["method"] = "listening", ["disclosure"] = "unknown",
         ["checks"] = new JsonObject { ["reachable"] = true, ["regions"] = new JsonArray("DE", "TR") }
     };
 
-    /// <summary>Approves everything the entries hold now and writes both files.</summary>
+    /// <summary>Approves everything the entries hold now and writes the files.</summary>
     internal ContentFolder Approve()
     {
         Approval = new JsonObject
@@ -85,6 +103,7 @@ internal sealed class ContentFolder : IDisposable
     {
         File.WriteAllText(System.IO.Path.Combine(Path, "content-review.json"), Entries.ToJsonString());
         File.WriteAllText(System.IO.Path.Combine(Path, "approved-content.json"), Approval.ToJsonString());
+        File.WriteAllText(System.IO.Path.Combine(Path, "approved-models.json"), new JsonObject { ["approved"] = "2026-12-27", ["models"] = Models.DeepClone() }.ToJsonString());
         return this;
     }
 
@@ -112,11 +131,132 @@ public sealed class CuratedFileTests
     public void TheRecordedApprovalCoversEveryModel()
     {
         var models = CuratedContent.Read(Recorded);
-        using var approval = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Recorded, "approved-content.json")));
-        var ids = approval.RootElement.GetProperty("records").EnumerateArray().Select(record => record.GetProperty("id").GetString()!).ToArray();
-        Assert.True(ids.Length >= 28);
-        Assert.Equal(ids, models.Select(model => model.Variant.Id));
-        Assert.All(models, model => Assert.NotNull(model.Video));
+        string[] Ids(string file, string list)
+        {
+            using var approval = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Recorded, file)));
+            return [.. approval.RootElement.GetProperty(list).EnumerateArray().Select(record => record.GetProperty("id").GetString()!)];
+        }
+        var described = Ids("approved-content.json", "records");
+        Assert.True(described.Length >= 28);
+        Assert.Equal(described.Union(Ids("approved-models.json", "models")), models.Select(model => model.Variant.Id));
+        Assert.Equal(described, models.Where(model => model.En != null).Select(model => model.Variant.Id));
+        // A description may stand without a video, and a video never without a description.
+        var filmed = models.Where(model => model.Video != null).ToArray();
+        Assert.True(filmed.Length >= 28);
+        Assert.All(filmed, model => Assert.NotNull(model.En));
+    }
+
+    [Fact]
+    public void AModelOfBothFilesTakesItsTextFromOneAndItsSpecificationsFromTheOther()
+    {
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One", ContentFolder.Opinion(1)));
+        folder.Entries.Add(ContentFolder.Entry("Two"));
+        folder.Models.Add(ContentFolder.Listed("Three"));
+        folder.Models.Add(ContentFolder.Listed("One", ContentFolder.Spec("weight", 250.5m), ContentFolder.Label("device-plug", "3.5mm+6.35mm", "https://lab.example/m/one"),
+            ContentFolder.Spec("impedance", 32, "ohm", "https://us.maker.example/one")));
+        folder.Models.Add(ContentFolder.Listed("Four", ContentFolder.Label("driver", "planar", "https://us.maker.example/four")));
+        folder.Models[2]!["page"] = "https://us.maker.example/four";
+        var models = folder.Approve().Read();
+        Assert.Equal(["maker-one", "maker-two", "maker-three", "maker-four"], models.Select(model => model.Variant.Id));
+        var one = models[0];
+        Assert.Equal(("Character: An \"open\" pair \\ One.", 1, "One________"), (one.En, one.Posts.Length, one.Video!.Id));
+        // A page of the maker gives its name to its host. Any other host has only its own.
+        Assert.Equal([("Maker", "maker.example", "weight", null, 250.5m), ("lab.example", "lab.example", "device-plug", "3.5mm+6.35mm", null), ("Maker US", "us.maker.example", "impedance", null, 32m)],
+            one.Fields.Select(field => (field.Source, field.Host, field.Value.Kind, field.Value.Label, field.Value.Number)));
+        Assert.Equal(DateTime.UtcNow.Date.AddDays(-6), one.Fields[0].Seen.UtcDateTime);
+        Assert.Empty(models[1].Fields);
+        var three = models[2];
+        Assert.Equal((null, null, null, 0, 0, 0), (three.En, three.Tr, three.Video, three.Posts.Length, three.Prices.Length, three.Fields.Length));
+        Assert.Equal(("Maker US", "planar"), (models[3].Source, Assert.Single(models[3].Fields).Value.Label));
+
+        // The list alone is a set as well. A folder without it is none, so a lost file takes no model down.
+        folder.Entries.Clear();
+        Assert.Equal(3, folder.Approve().Read().Length);
+        File.Delete(Path.Combine(folder.Path, "approved-models.json"));
+        Assert.Throws<FileNotFoundException>(folder.Read);
+    }
+
+    [Theory]
+    [InlineData("twice", null, "maker-two: recorded twice")]
+    [InlineData("id", "maker-one", "maker-one: two models under one identity")]
+    [InlineData("model", "One", "maker-one and maker-two: two identities for one model")]
+    [InlineData("model", "ONE", "maker-one and maker-two: two identities for one model")]
+    [InlineData("id", "maker two", "maker two: no identity or no form of a model")]
+    [InlineData("id", ".two", ".two: no identity or no form of a model")]
+    [InlineData("id", "maker-two\n", "maker-two\n: no identity or no form of a model")]
+    [InlineData("form", "headband", "maker-two: no identity or no form of a model")]
+    [InlineData("page", "http://maker.example/two", "Maker Two: no address of a page")]
+    [InlineData("page", "https://maker.example/two?page=1", "Maker Two: no address of a page")]
+    [InlineData("page", "https://maker.example", "Maker Two: no address of a page")]
+    [InlineData("page", "https://Maker.example/two", "Maker Two: no address of a page")]
+    [InlineData("page", "two", "Maker Two: no address of a page")]
+    public void AFaultInTheListStopsTheWholeSet(string field, string? value, string said)
+    {
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One"));
+        folder.Models.Add(ContentFolder.Listed("Two"));
+        Assert.Equal(2, folder.Approve().Read().Length);
+        if (field == "twice") folder.Models.Add(ContentFolder.Listed("Two"));
+        else folder.Models[0]![field] = value;
+        Assert.Equal(said, Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
+    }
+
+    [Theory]
+    [InlineData("form", "in-ear")]
+    [InlineData("brand", "MAKER")]
+    public void TheTwoFilesAgreeOnTheIdentityOfAModel(string field, string value)
+    {
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One"));
+        folder.Models.Add(ContentFolder.Listed("One"));
+        Assert.Single(folder.Approve().Read());
+        folder.Models[0]![field] = value;
+        Assert.Equal("maker-one: two models under one identity", Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
+    }
+
+    [Theory]
+    [InlineData("number", 5000, true)]
+    [InlineData("number", 5001, false)]
+    [InlineData("number", 0, false)]
+    [InlineData("number", null, false)]
+    [InlineData("unit", "kg", false)]
+    [InlineData("label", "light", false)]
+    [InlineData("kind", "price", false)]
+    [InlineData("kind", "isolation", false)]
+    [InlineData("url", "https://maker.example/a_b~c%20d+e.pdf", true)]
+    [InlineData("url", "https://maker.example/one?size=1", false)]
+    [InlineData("url", "https://maker.example/one#weight", false)]
+    [InlineData("url", "https://maker.example/one,two", false)]
+    [InlineData("url", "https://maker.example:8443/one", false)]
+    [InlineData("url", "https://maker.example/one\n", false)]
+    [InlineData("url", "http://maker.example/one", false)]
+    [InlineData("url", "one", false)]
+    public void ASpecificationIsAKnownValueWithTheAddressOfItsPage(string field, object? value, bool taken)
+    {
+        using var folder = new ContentFolder();
+        var spec = ContentFolder.Spec("weight", 250);
+        spec[field] = JsonSerializer.SerializeToNode(value);
+        folder.Models.Add(ContentFolder.Listed("One", spec));
+        folder.Approve();
+        if (taken) Assert.Equal((decimal)spec["number"]!, Assert.Single(Assert.Single(folder.Read()).Fields).Value.Number);
+        else Assert.Equal("Maker One: no value or no address of a page: " + spec["kind"], Assert.Throws<InvalidDataException>(folder.Read).Message);
+    }
+
+    [Fact]
+    public void ASpecificationIsNamedOnceAndCompletely()
+    {
+        using var folder = new ContentFolder();
+        folder.Models.Add(ContentFolder.Listed("One", ContentFolder.Label("wireless", "bluetooth"), ContentFolder.Spec("weight", 250), ContentFolder.Spec("weight", 250, url: "https://lab.example/one")));
+        Assert.Equal("Maker One: two values: weight", Assert.Throws<InvalidDataException>(() => folder.Approve().Read()).Message);
+        var specs = folder.Models[0]!["specs"]!.AsArray();
+        specs.RemoveAt(2);
+        Assert.Equal(2, Assert.Single(folder.Save().Read()).Fields.Length);
+        specs[0]!["label"] = "radio+bluetooth";
+        Assert.Equal("Maker One: no value or no address of a page: wireless", Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
+        // An empty field says that nothing is known. A field that is not there is a mistake of the file.
+        specs[0]!.AsObject().Remove("label");
+        Assert.Throws<JsonException>(() => folder.Save().Read());
     }
 
     [Fact]
@@ -149,7 +289,6 @@ public sealed class CuratedFileTests
         { "no entry", "Maker One: not recorded once" },
         { "two entries", "Maker One: not recorded once" },
         { "one identity", "maker-one: two models under one identity" },
-        { "two hosts", "Maker: one source on two hosts" },
         { "unknown forum", "Maker One: no name for the forum of https://forum.example/posts/7" },
         { "long", "Maker One: the summaries of one post are longer than 256 characters: https://forum.headphones.com/p/1" },
         { "empty text", "Maker One: description: incomplete" },
@@ -180,7 +319,6 @@ public sealed class CuratedFileTests
             case "no entry": folder.Entries.RemoveAt(0); break;
             case "two entries": folder.Entries.Add(one.DeepClone()); break;
             case "one identity": records[1]!["id"] = "maker-one"; break;
-            case "two hosts": records[1]!["page"] = "https://shop.maker.example/two"; break;
             case "no model": records.Clear(); break;
             case "unknown forum": opinion["url"] = "https://forum.example/posts/7"; folder.Approve(); break;
             case "long": opinion["summary"]!["tr"] = new string('b', 257); folder.Approve(); break;
@@ -310,8 +448,11 @@ public sealed class CuratedFileTests
         using var folder = new ContentFolder();
         folder.Entries.Add(ContentFolder.Entry("One"));
         folder.Entries.Add(ContentFolder.Entry("Two"));
+        folder.Entries.Add(ContentFolder.Entry("Three"));
         folder.Approve().Approval["records"]![1]!["page"] = "https://us.maker.example/two";
-        Assert.Equal([("Maker", "maker.example"), ("Maker US", "us.maker.example")], folder.Save().Read().Select(model => (model.Source, model.Host)));
+        folder.Approval["records"]![2]!["page"] = "https://shop.maker.example/three";
+        // The brand stands for the first of its sites. Another one without a region has only its own name.
+        Assert.Equal([("Maker", "maker.example"), ("Maker US", "us.maker.example"), ("shop.maker.example", "shop.maker.example")], folder.Save().Read().Select(model => (model.Source, model.Host)));
     }
 }
 
@@ -401,16 +542,17 @@ public sealed partial class CatalogTests
         var recent = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-6), TimeSpan.Zero);
         CuratedModel[] models = [.. CuratedContent.Read(folder).Select(model => model with { Posts = [.. model.Posts.Select(post => post with { Seen = recent })],
             Prices = [.. model.Prices.Select(price => price with { Seen = DateOnly.FromDateTime(recent.UtcDateTime) })] })];
-        var channels = models.ToDictionary(model => model.Video!.Id, model => model.Video!.Channel);
+        var channels = models.Select(model => model.Video).OfType<CuratedVideo>().ToDictionary(clip => clip.Id, clip => clip.Channel);
+        var described = models.Count(model => model.En != null);
         desk.Answer = id => ContentDesk.Belongs(channels[id]);
         // A grant that was given before the first publication moves the counter of the rights.
         await using (var early = await fixture.Connect(db, "test_rights")) await ChangeGrantAsync(early, "early", new(1, Usage.Display, DateTimeOffset.UtcNow.AddDays(1)), Cancel);
 
         var result = await desk.Settle(models);
         var voices = models.Sum(model => model.Posts.Length);
-        Assert.True(models.Length >= 28 && voices >= 100, voices.ToString());
-        Assert.Equal((models.Length, 2 * models.Length, voices, models.Length, models.Sum(model => model.Prices.Length)),
-            (result.Models, result.Texts, result.Opinions, result.Videos, result.Prices));
+        Assert.True(described >= 28 && voices >= 100, voices.ToString());
+        Assert.Equal((models.Length, 2 * described, voices, channels.Count, models.Sum(model => model.Prices.Length), models.Sum(model => model.Fields.Length)),
+            (result.Models, result.Texts, result.Opinions, result.Videos, result.Prices, result.Fields));
 
         await using var api = DemoServer.Create(0, TimeProvider.System, database: desk.Reader);
         await api.StartAsync(Cancel);
@@ -428,16 +570,19 @@ public sealed partial class CatalogTests
         foreach (var model in models)
         {
             var page = (await Get("products/" + model.Variant.Id))["data"]!;
-            var text = Assert.Single(page["editorial"]!.AsArray())!;
-            Assert.Equal((model.Tr, model.Page), ((string)text["body"]!, (string)text["url"]!));
-            Assert.Equal(model.Video!.Id, (string?)page["reviewVideo"]!["videoId"]);
+            Assert.Equal(model.Fields.Select(field => (field.Value.Kind, field.Value.Label, field.Value.Number, field.Url, field.Source)).ToHashSet(),
+                page["fields"]!.AsArray().Select(row => ((string)row!["value"]!["kind"]!, (string?)row["value"]!["label"], (decimal?)row["value"]!["number"],
+                    (string)Assert.Single(row["proofs"]!.AsArray())!["url"]!, (string)row["proofs"]![0]!["source"]!)).ToHashSet());
+            Assert.Equal(model.Tr == null ? [] : [(model.Tr, model.Page)], (page["editorial"]?.AsArray() ?? []).Select(text => ((string)text!["body"]!, (string)text["url"]!)));
+            Assert.Equal(model.Video?.Id, (string?)page["reviewVideo"]?["videoId"]);
             Assert.Equal(model.Prices.Length > 0, page["listPrice"] != null);
             Assert.Equal(model.Posts.Select(post => post.Url).ToHashSet(), (page["opinions"]?.AsArray() ?? []).SelectMany(group => group!["references"]!.AsArray()).Select(post => (string)post!["url"]!).ToHashSet());
         }
 
         // A model without a barcode has a name of its own as its identity. It works wherever a barcode does.
-        var named = models.Select(model => model.Variant.Id).Where(id => !id.StartsWith("gtin-", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(5, named.Length);
+        var named = models.OrderBy(model => model.En != null).Select(model => model.Variant.Id).Where(id => !id.StartsWith("gtin-", StringComparison.Ordinal)).ToArray();
+        Assert.True(named.Length >= 5);
+        named = [.. named.Take(2), .. named.TakeLast(3)];
         using (var compared = await client.PostAsJsonAsync("comparisons?lang=tr&market=TR&shipTo=TR&currency=TRY", new { ids = named.Take(4) }, Cancel))
             Assert.Equal(named.Take(4), (await compared.Content.ReadFromJsonAsync<JsonNode>(Cancel))!["data"]!.AsArray().Select(row => (string)row!["variant"]!["id"]!));
         await using var host = new AccountHost(fixture.Connection(db, "test_account"));
@@ -519,6 +664,161 @@ public sealed partial class CatalogTests
         Assert.Equal("in-ear", Assert.Single((await desk.Page("maker-one")).Variants).Form);
         Assert.Equal((2, 1), await Shown("maker-one") is var first ? (first.Texts.Length, first.Posts.Length) : default);
         Assert.Equal(["6 bass 100 Even."], (await Shown("maker-three")).Posts);
+    }
+
+    [Fact]
+    public async Task AModelOfTheListHasAPageWithItsSpecificationsAlone()
+    {
+        static JsonObject Word(string kind, string unit, string label)
+        {
+            var spec = ContentFolder.Label(kind, label);
+            spec["unit"] = unit;
+            return spec;
+        }
+        await using var desk = new ContentDesk(fixture, await fixture.CreateDatabase());
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One", ContentFolder.Opinion(1)));
+        folder.Models.Add(ContentFolder.Listed("Two", ContentFolder.Label("device-plug", "3.5mm+6.35mm"), ContentFolder.Label("headphone-plug", "dual-3.5mm"), ContentFolder.Label("wireless", "bluetooth"),
+            ContentFolder.Label("driver", "planar"), ContentFolder.Label("enclosure", "open"), ContentFolder.Spec("impedance", 32, "ohm"), ContentFolder.Spec("sensitivity", 103.5m, "dB/mW", "https://lab.example/m/two"),
+            ContentFolder.Spec("weight", 250.50m), ContentFolder.Spec("driver-size", 40, "mm"), ContentFolder.Spec("cable", 1.2m, "m"), ContentFolder.Spec("battery", 30, "h"),
+            Word("frequency-range", "Hz", "4.5-40000"), Word("bluetooth", "version", "5.3"), Word("codecs", "category", "aac+aptx-hd+sbc")));
+        folder.Models.Add(ContentFolder.Listed("Three"));
+        var first = await desk.Settle(folder.Approve().Read());
+        Assert.Equal((3, 2, 1, 1, 14), (first.Models, first.Texts, first.Opinions, first.Videos, first.Fields));
+
+        await using var api = DemoServer.Create(0, TimeProvider.System, database: desk.Reader);
+        await api.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(api.Urls.Single()));
+        async Task<JsonNode> Get(string path) => (await client.GetFromJsonAsync<JsonNode>(path + "?lang=tr&market=TR&shipTo=TR&currency=TRY", Cancel))!["data"]!;
+        var page = await Get("products/maker-two");
+        Assert.Equal(["battery h 30 Maker", "bluetooth version 5.3 Maker", "cable m 1.2 Maker", "codecs category aac+aptx-hd+sbc Maker", "device-plug category 3.5mm+6.35mm Maker", "driver category planar Maker",
+            "driver-size mm 40 Maker", "enclosure category open Maker", "frequency-range Hz 4.5-40000 Maker", "headphone-plug category dual-3.5mm Maker", "impedance ohm 32 Maker",
+            "sensitivity dB/mW 103.5 lab.example", "weight g 250.50 Maker", "wireless category bluetooth Maker"], page["fields"]!.AsArray().Select(row =>
+                $"{row!["value"]!["kind"]} {row["value"]!["unit"]} {row["value"]!["label"] ?? row["value"]!["number"]!.ToJsonString()} {Assert.Single(row["proofs"]!.AsArray())!["source"]}").Order(StringComparer.Ordinal));
+        var proof = page["fields"]!.AsArray().Single(row => (string)row!["value"]!["kind"]! == "sensitivity")!["proofs"]![0]!;
+        Assert.Equal(("https://lab.example/m/two", "lab.example", DateTime.UtcNow.Date.AddDays(-6)), ((string)proof["url"]!, (string)proof["license"]!, ((DateTimeOffset)proof["observedAt"]!).UtcDateTime));
+        // Nothing else is said about it, and a model without a single value still has its page.
+        foreach (var bare in new[] { page, await Get("products/maker-three") })
+            Assert.Equal((null, null, null, null), (bare["editorial"], bare["opinions"], bare["reviewVideo"], bare["listPrice"]));
+        Assert.Empty((await Get("products/maker-three"))["fields"]!.AsArray());
+        // The card in the list names what a card shows. The other values wait for the page of the model.
+        var cards = (await Get("products")).AsArray().ToDictionary(row => (string)row!["variant"]!["id"]!, row => row!["fields"]!.AsArray().Select(field => (string)field!["value"]!["kind"]!));
+        Assert.Equal(["maker-one", "maker-three", "maker-two"], cards.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["device-plug", "driver", "enclosure", "headphone-plug", "weight", "wireless"], cards["maker-two"]);
+        Assert.Empty(cards["maker-three"]);
+        // A page of a list names how many models match on all pages.
+        async Task<int?> Total(string path, string more) => (int?)(await client.GetFromJsonAsync<JsonNode>(path + "?lang=tr&market=TR&shipTo=TR&currency=TRY" + more, Cancel))!["total"];
+        Assert.Equal((3, 1, 0, 1, null, null), (await Total("products", "&limit=1"), await Total("products", "&driver=planar"), await Total("products", "&maxWeight=200"),
+            await Total("search", "&q=three"), await Total("filters", ""), await Total("products/maker-two", "")));
+    }
+
+    [Fact]
+    public async Task EveryChangeOfASpecificationReachesThePageAndNothingElseIsWritten()
+    {
+        await using var desk = new ContentDesk(fixture, await fixture.CreateDatabase());
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One", ContentFolder.Opinion(1)));
+        folder.Models.Add(ContentFolder.Listed("One", ContentFolder.Spec("weight", 250), ContentFolder.Label("driver", "planar", "https://lab.example/m/one")));
+        folder.Models.Add(ContentFolder.Listed("Two", ContentFolder.Spec("weight", 300)));
+        JsonNode one = folder.Models[0]!, two = folder.Models[1]!;
+        async Task<string> Shown(string id)
+        {
+            var page = await desk.Page(id);
+            return $"{page.Editorial.Length} {page.Opinions.Length} {page.ReviewVideos.Length} " + string.Join(" ", page.Fields.OrderBy(field => field.Value.Kind)
+                .Select(field => $"{field.Value.Kind}={field.Value.Label}{field.Value.Number}@{string.Join("+", field.Proofs.Select(proof => proof.Source))}"));
+        }
+        async Task<int> Settle() => (await desk.Settle(folder.Approve().Read())).Written;
+
+        await Settle();
+        Assert.Equal("2 1 1 driver=planar@lab.example weight=250@Maker", await Shown("maker-one"));
+        Assert.Equal("0 0 0 weight=300@Maker", await Shown("maker-two"));
+
+        // Another number is one change, and everything else of the same source is still there.
+        two["specs"]![0]!["number"] = 310;
+        Assert.Equal(1, await Settle());
+        Assert.Equal("2 1 1 driver=planar@lab.example weight=250@Maker", await Shown("maker-one"));
+        Assert.Equal("0 0 0 weight=310@Maker", await Shown("maker-two"));
+        // The day alone is a change too.
+        two["specs"]![0]!["seen"] = DateTime.UtcNow.AddDays(-2).ToString("yyyy-MM-dd");
+        Assert.Equal(1, await Settle());
+        Assert.Equal(DateTime.UtcNow.Date.AddDays(-2), Assert.Single(Assert.Single((await desk.Page("maker-two")).Fields).Proofs).ObservedAt.UtcDateTime);
+
+        // Another page of another site names another value. The site that nothing names any more loses its grant.
+        one["specs"]![1] = ContentFolder.Label("driver", "dynamic", "https://second.example/one");
+        Assert.Equal(2, await Settle());
+        Assert.Equal("2 1 1 driver=dynamic@second.example weight=250@Maker", await Shown("maker-one"));
+
+        // Two sites give the values of a model without a text. A change of one leaves the other in place.
+        two["specs"]!.AsArray().Add(ContentFolder.Spec("impedance", 32, "ohm", "https://lab.example/m/two"));
+        Assert.Equal(1, await Settle());
+        async Task<long> Grant(string source) => (await desk.Page("maker-two")).Fields.SelectMany(field => field.Proofs).First(proof => proof.Source == source).SourceVersion;
+        var (maker, lab) = (await Grant("Maker"), await Grant("lab.example"));
+        two["specs"]![1]!["number"] = 33;
+        Assert.Equal(1, await Settle());
+        Assert.Equal("0 0 0 impedance=33@lab.example weight=310@Maker", await Shown("maker-two"));
+        Assert.Equal(maker, await Grant("Maker"));
+        Assert.NotEqual(lab, await Grant("lab.example"));
+        two["specs"]!.AsArray().RemoveAt(1);
+
+        // A value that lost its approval leaves, and a new one comes.
+        one["specs"]!.AsArray().RemoveAt(1);
+        two["specs"]!.AsArray().Add(ContentFolder.Label("wireless", "bluetooth"));
+        Assert.Equal(3, await Settle());
+        Assert.Equal("2 1 1 weight=250@Maker", await Shown("maker-one"));
+        Assert.Equal("0 0 0 weight=310@Maker wireless=bluetooth@Maker", await Shown("maker-two"));
+
+        // A model leaves with its values and comes back with them.
+        folder.Models.RemoveAt(1);
+        await Settle();
+        Assert.Empty((await desk.Page("maker-two")).Variants);
+        Assert.Empty((await desk.Page("maker-two")).Fields);
+        folder.Models.Add(two);
+        two["form"] = "in-ear";
+        await Settle();
+        Assert.Equal("0 0 0 weight=310@Maker wireless=bluetooth@Maker", await Shown("maker-two"));
+
+        // A description, a post and a video that lost their approval leave a model that stays in the list.
+        folder.Entries[0] = ContentFolder.Entry("Three");
+        await Settle();
+        Assert.Equal("0 0 0 weight=250@Maker", await Shown("maker-one"));
+        Assert.Empty((await desk.Page("maker-one", "DE")).ReviewVideos);
+        // Without any value it is a name and a form.
+        one["specs"]!.AsArray().Clear();
+        await Settle();
+        Assert.Equal("0 0 0 ", await Shown("maker-one"));
+        Assert.Single((await desk.Page("maker-one")).Variants);
+
+        // A day to come is a mistake, so nothing is written.
+        var state = await desk.State();
+        one["specs"]!.AsArray().Add(ContentFolder.Spec("weight", 250, days: -2));
+        Assert.Equal("Maker One: a specification from a day to come", (await Assert.ThrowsAsync<InvalidDataException>(() => desk.Load(folder.Approve().Read()))).Message);
+        Assert.Equal(state, await desk.State());
+    }
+
+    [Fact]
+    public async Task AValueThatCameAnotherWayIsLeftAlone()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var desk = new ContentDesk(fixture, db);
+        using var folder = new ContentFolder();
+        folder.Models.Add(ContentFolder.Listed("One", ContentFolder.Spec("weight", 250)));
+        var models = folder.Approve().Read();
+        await desk.Settle(models);
+        var shown = Assert.Single((await desk.Page("maker-one")).Fields);
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        foreach (var name in new[] { "a", "b" })
+        {
+            await Execute(rights, $"SELECT rights.change_grant('{name}',1,229,now()+interval '1 day'),rights.set_field('{name}','impedance',1,1,229,'{name}','{name}.example','License 1',now()+interval '1 day')");
+            Assert.Equal("recorded", await RecordFieldAsync(writer, new(models[0].Variant, long.Parse(shown.Value.Revision), new(shown.Value.Revision, "impedance", "ohm", 32), name, 1, 1, 1,
+                $"https://{name}.example/one", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name))), DateTimeOffset.UtcNow.AddDays(-1)), Cancel));
+        }
+        // A licensed description of a model that the files give none.
+        const string said = "A closed headphone for the desk.";
+        await Execute(rights, $"SELECT rights.set_field('a','description',1,1,229,'a','a.example','License 1',now()+interval '1 day'),rights.publish_text('maker-one',{shown.Value.Revision},'en','description','a',1,1,'https://a.example/one','{said}','{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(said)))}',NULL)");
+        var settled = await desk.Settle(models);
+        Assert.Equal((0, 2, 1), (settled.Written, settled.Fields, settled.Texts));
+        Assert.Equal(["a", "b"], (await desk.Page("maker-one")).Fields.Single(field => field.Value.Kind == "impedance").Proofs.Select(proof => proof.Source));
     }
 
     [Fact]
@@ -759,6 +1059,7 @@ public sealed partial class CatalogTests
     [InlineData("text")]
     [InlineData("opinion")]
     [InlineData("grant")]
+    [InlineData("maker")]
     [InlineData("video")]
     public async Task TheNextRunFinishesWhatAnInterruptedOneLeft(string left)
     {
@@ -766,6 +1067,7 @@ public sealed partial class CatalogTests
         await using var desk = new ContentDesk(fixture, db);
         using var folder = new ContentFolder();
         folder.Entries.Add(ContentFolder.Entry("One", ContentFolder.Opinion(1)));
+        folder.Models.Add(ContentFolder.Listed("One", ContentFolder.Spec("weight", 250)));
         var models = folder.Approve().Read();
         if (left == "published")
         {
@@ -783,14 +1085,15 @@ public sealed partial class CatalogTests
                 "opinion" => $"SELECT rights.remove_opinion('{await Scalar(admin, "SELECT key FROM projection.opinion")}','{await Scalar(admin, "SELECT digest FROM projection.opinion")}')",
                 // The grant was renewed and the posts under it were not written yet.
                 "grant" => $"SELECT rights.change_grant('The HEADPHONE Community',{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},225,now()+interval '1 day')",
+                "maker" => $"SELECT rights.change_grant('Maker',{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},229,now()+interval '1 day')",
                 _ => $"SELECT rights.change_grant('YouTube',{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},609,now()+interval '1 day')"
             });
             var hidden = await desk.Page("maker-one");
-            Assert.Equal((left == "text" ? 1 : 2, left is "opinion" or "grant" ? 0 : 1, left == "video" ? 0 : 1),
-                (hidden.Editorial.Length, hidden.Opinions.Length, hidden.ReviewVideos.Length));
+            Assert.Equal((left switch { "text" => 1, "maker" => 0, _ => 2 }, left is "opinion" or "grant" ? 0 : 1, left == "video" ? 0 : 1, left == "maker" ? 0 : 1),
+                (hidden.Editorial.Length, hidden.Opinions.Length, hidden.ReviewVideos.Length, hidden.Fields.Length));
         }
         var healed = await desk.Settle(models);
-        Assert.Equal((1, 2, 1, 1), (healed.Models, healed.Texts, healed.Opinions, healed.Videos));
+        Assert.Equal((1, 2, 1, 1, 1), (healed.Models, healed.Texts, healed.Opinions, healed.Videos, healed.Fields));
     }
 
     [Theory]
@@ -900,13 +1203,13 @@ public sealed partial class CatalogTests
         }
         foreach (var name in new[] { "CATALOG_READER_DATABASE", "CATALOG_DATABASE", "CATALOG_RIGHTS_DATABASE" })
             Assert.Equal("", await Command(2, "Set CATALOG_READER_DATABASE, CATALOG_DATABASE and CATALOG_RIGHTS_DATABASE. Remote PostgreSQL requires SSL Mode=VerifyFull.", name));
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 3 changes", await Command(0));
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 0 changes", await Command(0, more: "--watch"));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 0 specifications, 3 changes", await Command(0));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 0 specifications, 0 changes", await Command(0, more: "--watch"));
 
         // The database takes no address that names no post. The rest of the set is loaded and the forum is named.
         folder.Entries[0]!["opinions"]!.AsArray().Add(ContentFolder.Opinion(0, "treble"));
         folder.Approve();
-        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 1 changes", await Command(1, "Not shown as approved: The HEADPHONE Community"));
+        Assert.Equal("1 models, 2 texts, 1 opinions, 0 videos, 0 list prices, 0 specifications, 1 changes", await Command(1, "Not shown as approved: The HEADPHONE Community"));
 
         var state = await desk.State();
         folder.Entries[0]!["description"]!["en"] = "Character: Closed.";

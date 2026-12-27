@@ -154,13 +154,13 @@ class ContentReview(unittest.TestCase):
         book = load("source-review.json")
         rows = content(book, models(book, load("model-review.json")), load("content-review.json"), RECORD_DAY, CONTRACT.read_text("utf-8"))["models"]
         written = {row["brand"] + " " + row["model"]: row for row in rows if row["description"] != "missing"}
-        self.assertEqual(28, len(written))
+        self.assertEqual(48, len(written))
         # A text whose maker page has to be opened again waits as a lead. The others have every source opened.
         waiting = {"Audeze LCD-3", "Sennheiser HD 599", "Sennheiser HD 800 S", "Sennheiser HD 820", "Sennheiser IE 900"}
         self.assertEqual(waiting, {name for name, row in written.items() if row["description"] == "lead"})
         self.assertEqual({"checked"}, {row["description"] for name, row in written.items() if name not in waiting})
-        # No post by an owner of the WH-H810 was found where reading is allowed. Every other model has listeners.
-        self.assertEqual({"Sony WH-H810"}, {name for name, row in written.items() if row["opinions"] != "checked"})
+        # No post by an owner of these was found where reading is allowed. Every other model has listeners.
+        self.assertEqual({"Austrian Audio Hi-X20", "Sony WH-H810", "beyerdynamic DT 1990 PRO MKII"}, {name for name, row in written.items() if row["opinions"] != "checked"})
         self.assertEqual({"checked"}, {row["prices"] for row in written.values()})
         # No video has all of its answers yet.
         self.assertEqual({"lead"}, {row["videos"] for row in written.values()})

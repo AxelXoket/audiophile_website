@@ -1,4 +1,4 @@
-// Each end is an independent claim. One source pair must support the entire sorted set.
+// Each end is an independent claim. Every source of it supports the entire sorted set.
 const connectors: Record<string, Record<string, [string, string]>> = {
   "device-plug": {
     "2.5mm": ["2,5 mm","2.5 mm"],

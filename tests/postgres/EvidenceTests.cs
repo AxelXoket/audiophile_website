@@ -90,6 +90,110 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task OneReviewedDocumentShowsItsValueUntilAnotherSourceDisagrees()
+    {
+        var db = await WithEvidence();
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        static string Publish(FieldEvent entry) => $"SELECT rights.publish_field('{JsonSerializer.Serialize(entry)}')";
+        // Only the rights desk may do it, and only for a source, a page and a hardware that it approved.
+        await Denied("42501", () => Execute(writer, Publish(Claim("a", Weight))));
+        foreach (var refused in new[] { Claim("d", Weight), Claim("a", Weight) with { FieldVersion = 2 }, Claim("a", Weight) with { Url = "https://b.invalid/product" },
+            Claim("a", Weight) with { HardwareVersion = 2 }, Claim("a", Weight with { Number = 0 }), Claim("a", Weight) with { ObservedAt = DateTimeOffset.UtcNow.AddHours(1) } })
+            await Denied("P1004", () => Execute(rights, Publish(refused)));
+        Assert.Empty(await Fields(reader));
+
+        // The place in the stream of the source comes from the database, so the desk names none.
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("a", Weight), Cancel));
+        Assert.Empty(await Fields(reader));
+        await Execute(rights, Publish(Claim("a", Weight with { Number = 26 }, 0)));
+        var shown = Assert.Single(await Fields(reader));
+        Assert.Equal((26m, "a"), (shown.Value.Number, Assert.Single(shown.Proofs).Source));
+        Assert.Equal("gap", await RecordFieldAsync(writer, Claim("a", Weight, 4), Cancel));
+
+        // Another value hides both until the desk decides. A copy of a reviewed document is a second proof only after its own review.
+        var other = Claim("b", Weight with { Number = 30 });
+        Assert.Equal("recorded", await RecordFieldAsync(writer, other, Cancel));
+        Assert.Empty(await Fields(reader));
+        Assert.Equal(true, await Scalar(rights, $"SELECT rights.decide_field('s12-pro','weight','b',1,'{other.Digest}',false)"));
+        Assert.Equal(26m, Assert.Single(await Fields(reader)).Value.Number);
+        await Permit(rights, "c", Weight.Kind, 2, root: "a");
+        var copy = Claim("c", Weight with { Number = 26 }) with { FieldVersion = 2 };
+        Assert.Equal("recorded", await RecordFieldAsync(writer, copy, Cancel));
+        Assert.Equal("a", Assert.Single(Assert.Single(await Fields(reader)).Proofs).Source);
+        Assert.Equal(true, await Scalar(rights, $"SELECT rights.decide_field('s12-pro','weight','c',1,'{copy.Digest}',true)"));
+        Assert.Equal(["a", "c"], Assert.Single(await Fields(reader)).Proofs.Select(proof => proof.Source));
+
+        // The next grant takes the value down, and the next document follows the last one.
+        await Permit(rights, "a", Weight.Kind, 2);
+        Assert.Equal("c", Assert.Single(Assert.Single(await Fields(reader)).Proofs).Source);
+        await Execute(rights, Publish(Claim("a", Weight with { Number = 26 }) with { FieldVersion = 2 }));
+        Assert.Equal(["a", "c"], Assert.Single(await Fields(reader)).Proofs.Select(proof => proof.Source));
+        Assert.Equal("duplicate", await RecordFieldAsync(writer, Claim("a", Weight with { Number = 26 }, 3) with { FieldVersion = 2 }, Cancel));
+    }
+
+    [Fact]
+    public async Task TheSameNumberInAnotherUnitIsAnotherSensitivity()
+    {
+        var db = await WithEvidence();
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        foreach (var name in new[] { "a", "b", "c" }) await Permit(rights, name, "sensitivity");
+        static FieldValue Loud(string unit) => new("v1", "sensitivity", unit, 96);
+        // A loudness for a milliwatt, for a volt and without a reference are three statements, so none of them confirms another.
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("a", Loud("dB/mW")), Cancel));
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("b", Loud("dB/V")), Cancel));
+        Assert.Empty(await Fields(reader));
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("b", Loud("dB"), 2) with { Digest = new('d', 64) }, Cancel));
+        Assert.Empty(await Fields(reader));
+        await Execute(rights, $"SELECT rights.publish_field('{JsonSerializer.Serialize(Claim("c", Loud("dB")))}')");
+        Assert.Empty(await Fields(reader));
+        Assert.Equal("recorded", await RecordFieldAsync(writer, Claim("b", Loud("dB/mW"), 3) with { Digest = new('e', 64) }, Cancel));
+        Assert.Empty(await Fields(reader));
+        // The one who said something else takes it back, and the two of the same unit agree.
+        await Permit(rights, "c", "sensitivity", 2);
+        Assert.Equal(("dB/mW", 96m, 2), Assert.Single((await Fields(reader)).Select(field => (field.Value.Unit, field.Value.Number!.Value, field.Proofs.Length))));
+    }
+
+    [Fact]
+    public async Task OnlyTheRightsDeskMayPublishAField()
+    {
+        await using var admin = await fixture.Connect(await fixture.CreateDatabase());
+        Assert.Equal("catalog_migration,catalog_rights,test_rights", await Scalar(admin, """
+            SELECT string_agg(rolname,',' ORDER BY rolname) FROM pg_roles
+            WHERE rolname ~ '^(catalog|test)_' AND has_function_privilege(rolname,'rights.publish_field(jsonb)','EXECUTE')
+            """));
+        Assert.True((long)(await Scalar(admin, "SELECT count(*) FROM pg_roles WHERE rolname ~ '^(catalog|test)_'"))! > 15);
+    }
+
+    [Fact]
+    public async Task TheProgramAndTheDatabaseTakeTheSameValues()
+    {
+        await using var admin = await fixture.Connect(await fixture.CreateDatabase());
+        static FieldValue Number(string kind, string unit, decimal? number) => new("r1", kind, unit, number);
+        static FieldValue Word(string kind, string unit, string? label) => new("r1", kind, unit, Label: label);
+        var taken = new[] { Number("sensitivity", "dB", 96), Number("sensitivity", "dB", 300), Number("sensitivity", "dB/mW", 96), Number("sensitivity", "dB/V", 96), Number("driver-size", "mm", 0.1m), Number("driver-size", "mm", 200),
+            Number("cable", "m", 1.25m), Number("cable", "m", 100), Number("battery", "h", 30), Number("battery", "h", 1000), Word("frequency-range", "Hz", "5-40000"), Word("frequency-range", "Hz", "0-1000"),
+            Word("frequency-range", "Hz", "4.5-999999"), Word("frequency-range", "Hz", "999.99-1000"), Word("bluetooth", "version", "5.3"), Word("codecs", "category", "sbc"),
+            Word("codecs", "category", "aac+aptx+aptx-adaptive+aptx-hd+lc3+sbc"), Word("codecs", "category", "aptx-ll+ldac"), Word("wireless", "category", "bluetooth"), Number("weight", "g", 250) };
+        var refused = new[] { Number("sensitivity", "dB", 300.1m), Number("sensitivity", "dB", null), Number("sensitivity", "dB/K", 96), Number("driver-size", "mm", 200.1m), Number("driver-size", "cm", 4), Number("driver-size", "mm", 0),
+            Number("cable", "m", 100.1m), Number("cable", "m", -1), Number("battery", "h", 1000.1m), Number("battery", "min", 30), Number("battery", "h", 30) with { Label = "30" }, Word("frequency-range", "kHz", "5-40000"),
+            Word("frequency-range", "Hz", "5-999"), Word("frequency-range", "Hz", "1000-40000"), Word("frequency-range", "Hz", "05-40000"), Word("frequency-range", "Hz", "5"), Word("frequency-range", "Hz", "5-40000\n"),
+            Word("frequency-range", "Hz", "5-40000") with { Number = 5 }, Word("frequency-range", "Hz", null), Word("bluetooth", "version", "5"), Word("bluetooth", "version", "0.3"), Word("bluetooth", "version", "5.33"),
+            Word("bluetooth", "version", "5.3") with { Number = 5 }, Word("bluetooth", "category", "5.3"), Word("codecs", "category", "sbc+aac"), Word("codecs", "category", "aac+aac"), Word("codecs", "category", "mp3"), Word("codecs", "category", ""),
+            Word("codecs", "category", null), Word("codecs", "category", "aac+aptx+aptx-adaptive+aptx-hd+aptx-ll+lc3+ldac"), Word("codecs", "version", "sbc"), Word("codecs", "category", "sbc") with { Number = 1 },
+            Number("cable", "m", 1) with { Curve = Response.Curve }, Number("cable", "m", 1) with { Revision = "r 1" } };
+        foreach (var (value, sound) in taken.Select(value => (value, true)).Concat(refused.Select(value => (value, false))))
+        {
+            // A name of a revision may hold a space in the program. Only the database refuses it.
+            if (value.Revision == "r1") Assert.True(sound == value.Valid(), value.ToString());
+            Assert.Equal((value, sound), (value, (bool)(await Scalar(admin, $"SELECT projection.valid_value('{JsonSerializer.Serialize(value).Replace("'", "''")}')"))!));
+        }
+    }
+
+    [Fact]
     public async Task FieldWithdrawalCannotBeReplayedOrRebuilt()
     {
         var db = await WithEvidence();

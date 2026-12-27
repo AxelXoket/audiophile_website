@@ -52,9 +52,16 @@ for (const [name, change] of Object.entries({
   missingVersion: { publicationVersion: null },
   duplicate: { data: [product, product] },
   negativePrice: { data: [{ ...product, lowestTotal: -1 }] },
-  invalidCursor: { nextCursor: "cursor" }
+  invalidCursor: { nextCursor: "cursor" },
+  smallTotal: { total: 0 },
+  brokenTotal: { total: 1.5 },
+  wordyTotal: { total: "337" }
 })) test("reject " + name, async () => {
   await assert.rejects(fixture(change).browse({ ...context, after: "cursor" }, signal), { status: 502 });
+});
+
+test("a list may say how many models match on all of its pages", async () => {
+  for (const total of [undefined, null, 1, 337]) assert.equal((await fixture({ total }).browse(context, signal)).total, total);
 });
 
 test("reject unrelated comparison order", async () => {
@@ -316,10 +323,9 @@ test("connection categories reject unknown, repeated and misdirected plugs", asy
   await assert.rejects(readLinks(connection("headphone-plug","bluetooth")), {status:502});
 });
 
-test("connection evidence stays independent, current and on one hardware revision", async () => {
+test("connection evidence stays current and on one hardware revision", async () => {
   for (const update of [
-    f => f.proofs.pop(), f => f.proofs[1].digest = f.proofs[0].digest,
-    f => f.proofs[1].url = f.proofs[0].url + "/same",
+    f => f.proofs = [], f => f.proofs[1].digest = "a",
     f => f.proofs[1].source = "a", f => f.proofs[1].url = "javascript:alert(1)",
     f => f.proofs[1].fieldVersion = 0, f => f.proofs[0].sourceVersion = -1,
     f => f.proofs[1].observedAt = "2026-12-19T10:00:01Z",
@@ -356,13 +362,11 @@ test("connections cannot mix with other hardware revisions", async () => {
   await assert.rejects(read({fields}), {status:502});
 });
 
-test("a copied document needs a separate, independent confirmation", async () => {
+test("one source is enough for a connection", async () => {
+  // The database decides whether a value needs a second document. A page that asked for one of its own would close the whole list.
   const field = connection();
-  const copy = {...field.proofs[0],source:"c",url:"https://c.invalid/product"};
-  field.proofs.unshift(copy);
-  assert.deepEqual((await readLinks(field)).data[0].fields,[field]);
   field.proofs.pop();
-  await assert.rejects(readLinks(field), {status:502});
+  assert.deepEqual((await readLinks(field)).data[0].fields,[field]);
 });
 
 test("connector codes must fit their physical end",async () => {

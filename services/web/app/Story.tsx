@@ -104,9 +104,9 @@ const ties: Record<string, [string, string]> = {
   sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["Kanalın üreticiyle ilişkisi bilinmiyor","The channel's ties to the maker are unknown"]
 };
 
-/** Pass `watch` where the page cannot host the player. YouTube needs at least 200 by 200 pixels. */
-export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string }) {
-  if (!clip) return <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>;
+/** Pass `watch` where the page cannot host the player, and `silent` for a model that nobody described. YouTube needs at least 200 by 200 pixels. */
+export function VideoReview({ clip, tr, watch, silent }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string; silent: boolean }) {
+  if (!clip) return silent ? null : <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>;
   return <section aria-label={tr ? "Video incelemesi" : "Video review"}>
     <h3>{tr ? "Video incelemesi" : "Video review"}</h3>
     <p>{clip.channel} · <LocalTime day value={clip.publishedAt} tr={tr}/> · {kinds[clip.method][+!tr]}</p>

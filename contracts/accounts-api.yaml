@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog Accounts API
-  version: 1.32.1
+  version: 1.33.0
   description: HTTPS only. Account responses must not be cached. An active subscription is checked on every Premium request.
 servers:
   - url: /
@@ -1216,13 +1216,13 @@ components:
       required: [kind, unit, number, label, revision, proofs]
       properties:
         kind: { enum: [weight, driver, enclosure, impedance, sensitivity] }
-        unit: { enum: [g, ohm, dB/V, dB/mW, category] }
+        unit: { enum: [g, ohm, dB, dB/V, dB/mW, category] }
         number: { type: [number, 'null'] }
         label: { type: [string, 'null'] }
         revision: { type: string }
         proofs:
           type: array
-          minItems: 2
+          minItems: 1
           items: &adviceProof
             type: object
             required: [source, url, observedAt, expiresAt, digest]

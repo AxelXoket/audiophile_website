@@ -1086,7 +1086,7 @@ check("a catalog page without any price says so once, above the list",async () =
     await ctx.close();
   }
 });
-check("a comparison sets the parts of the summaries side by side, and a model without one leaves its place empty",async () => {
+check("a comparison sets the parts of the summaries side by side, and a model without one says so in its place",async () => {
   const names = { tr:["Karakter","Ses","Konfor","Kime uyar","Ölçülen"], en:["Character","Sound","Comfort","Suits","Measured"] };
   const later = new Date(Date.now()+86400000).toISOString(), seen = "2026-12-20T11:00:00Z";
   // The parts of the two summaries differ in length, so level rows cannot be a coincidence.
@@ -1114,6 +1114,7 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
         return {titles:titles.map(node => node.innerText),tops:titles.map(top),words:titles.map(node => node.parentElement.innerText.split("\n").at(-1)),
           under:titles.length ? Math.round(column.querySelector("[data-artwork]").parentElement.getBoundingClientRect().bottom) <= top(titles[0]) : null,
           after:top([...column.querySelectorAll("h3")].find(node => ["Ölçümler","Measurements"].includes(node.innerText))),
+          none:[...column.querySelectorAll("p")].filter(node => ["Açıklama yok.","No description."].includes(node.innerText)).map(top),
           buttons:top(column.querySelector("a[href*='/products/']")) < (titles.length ? top(titles[0]) : Infinity),links:[...column.querySelectorAll("a[href^='https://maker.example/']")].length,pieces:column.children.length};
       }),names[lang]);
     };
@@ -1124,8 +1125,9 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
     }
     // Each part stands level with the same part of the other model, and what follows the parts is level in all three columns.
     assert.ok(first.tops.every((top,at) => Math.abs(top-third.tops[at]) <= 1 && (!at || top > first.tops[at-1])),where+" "+JSON.stringify([first.tops,third.tops]));
-    // Five names and the source are six pieces. The model without a summary has none of them, not even an empty one.
-    assert.deepEqual([empty.titles,empty.links,first.pieces-empty.pieces],[[],0,6],where+" no summary");
+    // Five names and the source are six pieces. The model without a summary has one line in their place, level with the first name, whose box starts a few pixels inside its line.
+    assert.deepEqual([empty.titles,empty.links,first.pieces-empty.pieces,first.none,third.none,empty.none.length],[[],0,5,[],[],1],where+" no summary");
+    assert.ok(Math.abs(empty.none[0]-first.tops[0]) <= 4,where+" "+[empty.none[0],first.tops[0]].join(" "));
     // A model without opinions says so where the others have theirs.
     assert.equal(await region.getByText(tr ? "Görüş yok." : "No opinions.",{exact:true}).count(),3,where+" opinions");
     assert.ok([empty,third].every(column => Math.abs(column.after-first.after) <= 1),where+" "+[first.after,empty.after,third.after].join(" "));
@@ -1145,6 +1147,46 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
     await page.locator("article a[href^='https://maker.example/']").first().waitFor();
     assert.deepEqual([await page.locator("article strong").evaluateAll((list,names) => list.map(node => node.innerText).filter(name => names.includes(name)),names[lang]),
       await page.locator("article a[href^='https://maker.example/']").count()],[names[lang],1],where+" product page");
+    await ctx.close();
+  }
+});
+
+// The page empties itself while it is out of sight, so the browser alone would show its top again.
+check("a reader who comes back to a list stands where the reading stopped",async () => {
+  // The model in the middle has a page of its own here.
+  const shelf = Array.from({length:30},(_,i) => i === 14 ? invented("one","Reference 01") : invented("shelf-"+i,"Shelf "+i));
+  for (const width of [1280,390]) {
+    const {ctx,page} = await open("guest",{viewport:{width,height:800}},"/tr/catalog",listed(() => shelf));
+    const cards = page.locator("li[id^=card-]"), at = () => page.evaluate(() => Math.round(scrollY));
+    const stand = async (top,step) => {
+      await cards.nth(29).waitFor();
+      await page.waitForFunction(top => Math.abs(scrollY-top) <= 1,top,{timeout:3000}).catch(() => {});
+      assert.ok(near(await at(),top),width+" "+step+" "+await at()+" instead of "+top);
+    };
+    await cards.nth(29).waitFor();
+    await page.evaluate(() => scrollTo({top:1300,behavior:"instant"}));
+    // Back before the product is there, and Back after a look at it, which leaves a later place in the tab.
+    for (const looked of [false,true]) {
+      // The link of a card is pressed where it is, so the press itself moves nothing.
+      await page.locator("li[id^=card-] a:has(h2)").nth(14).evaluate(link => link.click());
+      await page.waitForURL(url => url.pathname.includes("/products/"));
+      if (looked) await page.getByRole("heading",{level:1,name:"Reference 01"}).waitFor();
+      await page.goBack();
+      await page.waitForURL(url => url.pathname === "/tr/catalog");
+      await stand(1300,"a product and Back, looked "+looked);
+    }
+    await page.evaluate(() => scrollTo({top:1500,behavior:"instant"}));
+    await conceal(page,true);
+    await cards.first().waitFor({state:"detached"});
+    await conceal(page,false);
+    await stand(1500,"another tab and back");
+    await page.reload();
+    await stand(1500,"a reload");
+    // A link from the page to itself opens it at its top, and the tab keeps places without an address.
+    await page.goto(address("/tr/catalog"));
+    await stand(0,"a new visit");
+    const stored = await page.evaluate(() => sessionStorage.getItem("catalog.places"));
+    assert.ok(JSON.parse(stored).length && !/http|TRY/.test(stored),stored);
     await ctx.close();
   }
 });

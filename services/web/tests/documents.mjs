@@ -134,17 +134,19 @@ test("Fifty catalog pages share one round of questions about the filter form, an
     else process.env.BFF_ORIGIN = previous;
   }
 });
-test("The catalog says how many models there are for as long as one answer holds them all", async () => {
+test("The catalog shows 36 models on a page and says how many there are", async () => {
   // The stand-in answers as the contract says: 24 models when no limit is asked for, 50 at most, and a cursor while models are left.
-  const shelf = count => (last, reply, _, asked) => {
+  const shelf = (count, total) => (last, reply, _, asked) => {
     if (last !== "products") return undefined;
-    const limit = +(asked.get("limit") ?? 24), all = Array.from({ length: count }, (_, i) => ({ variant: { ...product.variant, id: "unit-" + i, form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null, listPrice: null }));
+    const limit = +(asked.get("limit") ?? 24), from = asked.has("after") ? limit : 0, all = Array.from({ length: count }, (_, i) => ({ variant: { ...product.variant, id: "unit-" + i, form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null, listPrice: null }));
     assert.ok(limit <= 50);
-    return reply(all.slice(0, limit), count > limit ? { nextCursor: "later" } : {});
+    return reply(all.slice(from, from + limit), { ...(count > from + limit && { nextCursor: "later" }), ...(total && { total: count }) });
   };
-  for (const [count, own, said] of [[1, "", "1 model"], [28, "", "28 model"], [50, "", "50 model"], [60, "", "50+ model"], [28, "&limit=10", "10+ model"]]) {
-    const { status, body } = await headOf("/tr/catalog" + words + own, { answer: shelf(count) });
-    assert.deepEqual([status, /<span class="[^"]*">(\d+\+? model)<\/span>/.exec(body)?.[1], (body.match(/<li id="card-/g) ?? []).length], [200, said, Math.min(count, own ? 10 : 50)]);
+  // A service that counts names the number of all pages. Without one, a plus says that more follow.
+  for (const [lang, count, own, total, said] of [["tr", 1, "", false, "1 model"], ["en", 1, "", true, "1 model"], ["tr", 36, "", false, "36 model"], ["en", 36, "", true, "36 models"], ["tr", 37, "", false, "36+ model"],
+    ["en", 37, "", false, "36+ models"], ["tr", 337, "", true, "337 model"], ["en", 337, "", true, "337 models"], ["tr", 28, "&limit=10", false, "10+ model"], ["en", 28, "&limit=1", false, "1+ models"], ["en", 28, "&limit=1", true, "28 models"], ["tr", 37, "&after=x", false, "1+ model"], ["en", 37, "&after=x", false, "1+ models"], ["en", 37, "&after=x", true, "37 models"]]) {
+    const { status, body } = await headOf("/" + lang + "/catalog" + words + own, { answer: shelf(count, total) });
+    assert.deepEqual([status, /<span class="[^"]*">(\d+\+? models?)<\/span>/.exec(body)?.[1], (body.match(/<li id="card-/g) ?? []).length], [200, said, own.includes("after") ? 1 : Math.min(count, +(own.split("=")[1] ?? 36))], said);
   }
 });
 test("The renderer reads the catalog beside it, and the page keeps its public address", async () => {

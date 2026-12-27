@@ -124,7 +124,7 @@ dotnet publish worker/CatalogWorker.csproj -c Release -o /srv/catalog/worker
 cd services/web && npm ci && npm run build
 ```
 
-Copy `services/web` with its `build` and `node_modules` folders to `/srv/catalog/web`. Copy `approved-content.json` and `content-review.json` from `services/ingestion` to `/srv/catalog/content`.
+Copy `services/web` with its `build` and `node_modules` folders to `/srv/catalog/web`. Copy `approved-content.json`, `content-review.json` and `approved-models.json` from `services/ingestion` to `/srv/catalog/content`.
 
 ## 3. Secrets
 
@@ -150,7 +150,7 @@ Run each as its own system user with automatic restart. Start PostgreSQL first, 
 | Page renderer | `node start.mjs` | `BFF_ORIGIN=https://<domain>`, `CATALOG_ORIGIN=http://127.0.0.1:5080`, `PORT=3000` |
 | Account service | `dotnet Accounts.dll` | See below |
 | Intake, publication, alerts, coverage | `intake`, `project`, `notify`, `coverage --watch` | Their own login in `CATALOG_DATABASE`, for coverage in `CATALOG_OBSERVER_DATABASE`. See [continuous intake](../worker/README.md#daily-coverage-and-continuous-intake). |
-| Approved content | `content /srv/catalog/content --watch` | `CATALOG_READER_DATABASE`, `CATALOG_DATABASE` with the publication login, `CATALOG_RIGHTS_DATABASE`. The folder holds the two files of the [approved content](../worker/README.md#approved-content). It renews the video approvals, which end after seven days, so keep it running. |
+| Approved content | `content /srv/catalog/content --watch` | `CATALOG_READER_DATABASE`, `CATALOG_DATABASE` with the publication login, `CATALOG_RIGHTS_DATABASE`. The folder holds the three files of the [approved content](../worker/README.md#approved-content). It renews the video approvals, which end after seven days, so keep it running. |
 
 ```sh
 ACCOUNT_ORIGIN=https://<domain>
@@ -209,7 +209,7 @@ The account service trusts headers from `ACCOUNT_EDGE` only, so the proxy must o
 1. Stop the account service, the renderer, the reader and the workers.
 2. Take a backup.
 3. Apply the new migrations in order.
-4. Replace the builds and the two content files, and start the processes in the order above.
+4. Replace the builds and the three content files, and start the processes in the order above.
 
 Migrations have no down scripts. To return to the previous version after a migration, restore the backup.
 

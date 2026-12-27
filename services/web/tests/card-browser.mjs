@@ -2698,6 +2698,128 @@ const scenarios = {
     assert.deepEqual([await chosen(page),await page.getByRole("button",{ name:"Selected Compare Reference 01", exact:true }).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-pressed")))],
       [["one"],["true"]],"en | compare | the rest stays chosen");
     await page.context().close();
+  },
+  async "a page with nothing but specifications lists them, names each source page once and has no empty part"() {
+    const rows = [["battery","h",30,null,"30 saat","30 h"],["codecs","category",null,"aac+aptx-hd+sbc","AAC / aptX HD / SBC","AAC / aptX HD / SBC"],["bluetooth","version",null,"5.3","5.3","5.3"],
+      ["wireless","category",null,"bluetooth","Bluetooth","Bluetooth"],["cable","m",1.2,null,"1,2 m","1.2 m"],["device-plug","category",null,"3.5mm+6.35mm","3,5 mm / 6,35 mm","3.5 mm / 6.35 mm"],
+      ["weight","g",250.5,null,"250,5 g","250.5 g"],["frequency-range","Hz",null,"5-40000","5-40.000 Hz","5-40,000 Hz"],["sensitivity","dB",96,null,"96 dB","96 dB"],["impedance","ohm",32,null,"32 Ω","32 Ω"],
+      ["driver-size","mm",40,null,"40 mm","40 mm"],["driver","category",null,"dynamic","Dinamik","Dynamic"]];
+    // Nobody described this model. Every value has one source, and the site of it has no other name than its host.
+    const bare = pages => () => ({ editorial:undefined, reviews:[], opinions:undefined, reviewVideo:undefined, fields:rows.map(([kind,unit,number,label],i) => ({ incompatibleWith:[],
+      value:{ kind, unit, number, label, revision:"r1", curve:null }, proofs:[{ ...proof("spec/"+(pages === 2 && kind === "battery" ? 1 : 0)), observedAt:i % 5 ? seen : "2026-12-18T11:00:00Z", source:"example.org", license:"example.org", digest:"b".repeat(64), sourceVersion:1, fieldVersion:1 }] })) });
+    for (const pages of [1,2]) await screens("/products/one",Object.assign(conversation(),{ price:bare(pages) }),async (page,fail,tr) => {
+      const values = page.locator("dl > div", { has:page.getByText(tr ? "Empedans" : "Impedance",{ exact:true }) }).locator("xpath=..").locator("dd");
+      assert.deepEqual((await values.allTextContents()).slice(1),rows.toReversed().map(row => row[tr ? 4 : 5]),fail("values"));
+      const links = page.locator('a[href^="https://example.org/spec/"]');
+      assert.deepEqual([await links.allTextContents(),await page.locator("dd a").count()],[Array(pages).fill("example.org"),0],fail("source"));
+      // A page of values stands with its earliest day. A second page names the values that it states.
+      const lines = await links.evaluateAll(nodes => nodes.map(node => node.parentElement.innerText)), day = tr ? "18 Ara 2026" : "18 Dec 2026", other = tr ? "Pil süresi (en çok)" : "Battery life (up to)";
+      assert.deepEqual(lines,[(tr ? "Kaynak" : "Source")+" example.org "+day,...(pages === 2 ? [(tr ? "Kaynak" : "Source")+" example.org "+day+" · "+other] : [])],fail("the days"));
+      // The name, the values and the comments are the whole page.
+      assert.deepEqual([await page.locator("main :is(h1,h2,h3)").allInnerTexts(),await page.getByText(unknown(tr)).count()],[["Studio\nReference 01",tr ? "Yorumlar" : "Comments"],0],fail("no empty part"));
+      if (capture) await page.screenshot({ path:join(capture,["bare",pages,tr ? "tr" : "en",page.viewportSize().width,await page.evaluate(() => document.documentElement.dataset.theme)].join("-")+".png"), fullPage:true });
+    });
+  },
+  async "a card without a price tells what the model is, in the room of the price"() {
+    const value = ([kind,unit,number,label]) => ({ incompatibleWith:[], value:{ kind, unit, number, label, revision:"r1", curve:null },
+      proofs:[{ ...proof("spec/"+kind), license:"example.org", digest:"b".repeat(64), sourceVersion:1, fieldVersion:1 },
+        // A second source for one end of the cable alone opens no row, which would tell half of the connections.
+        ...(kind === "headphone-plug" ? [{ ...proof("spec/other"), source:"Other", url:"https://other.example/spec", license:"other.example", digest:"c".repeat(64), sourceVersion:1, fieldVersion:1 }] : [])] });
+    const all = [["driver","category",null,"planar"],["enclosure","category",null,"open"],["weight","g",250.5,null],["device-plug","category",null,"6.35mm+xlr-4"],["headphone-plug","category",null,"dual-a2dc"],["impedance","ohm",32,null]];
+    const shelf = [["one","Reference 01",all],["two","Monitor 02",[...all,["wireless","category",null,"bluetooth"]]],["three","İz 03",[["wireless","category",null,"bluetooth"]]],["four","Model 04",[["impedance","ohm",32,null]]],["five","Studio 05",all]];
+    for (const tr of [true,false]) for (const width of [1440,1024,390,360,320]) {
+      const fail = part => [tr ? "tr" : "en",width,part].join(" | "), state = {};
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ price:() => ({ editorial:undefined, listPrice:null, fields:all.map(value) }),
+        shelf:() => shelf.map(([id,model,rows],i) => item(id,model,{ listPrice:i === 4 ? lists[0] : null, ...(state.told && { fields:rows.map(value) }) })) }) });
+      const read = async () => { await settled(page); return page.locator("li[id^=card-]").evaluateAll(cards => cards.map(card => [...card.querySelectorAll("article > div:first-child > div small")].map(node => node.innerText))); };
+      assert.deepEqual((await read()).slice(0,4),Array(4).fill([unknown(tr)]),fail("nothing is known"));
+      const height = async () => (await sizes(page)).cards.map(card => card[3]), before = await height();
+      state.told = true;
+      await page.reload();
+      const kind = tr ? "Düzlemsel manyetik · Açık arka" : "Planar magnetic · Open back", weight = tr ? "250,5 g" : "250.5 g", plug = tr ? "Kablolu" : "Wired";
+      const cards = await read();
+      assert.deepEqual(cards.slice(0,4),[[kind+"\n"+plug+" · "+weight],[kind+"\nBluetooth · "+weight],["Bluetooth"],[unknown(tr)]],fail("the two lines"));
+      // A price stands alone, and the word of the maker alone opens no list of sources on the front.
+      assert.deepEqual([cards[4].length,cards[4][0].includes("499"),await page.locator("li[id^=card-] summary").count()],[1,true,0],fail("a price"));
+      assert.deepEqual(await height(),before,fail("one height"));
+      if (width === 1440 || width === 320) {
+        await page.getByRole("button",{ name:(tr ? "Hızlı incele " : "Quick view ")+"Reference 01", exact:true }).click();
+        const view = page.getByRole("dialog");
+        await view.locator("dl").first().waitFor();
+        assert.deepEqual([await view.getByText(unknown(tr)).count(),await view.getByText(tr ? "Empedans" : "Impedance",{ exact:true }).count()],[0,1],fail("the quick view"));
+      }
+      await page.context().close();
+    }
+  },
+  async "compared models keep one row for each value, and a missing one says so"() {
+    const field = (kind,unit,number,label,page = "spec") => ({ incompatibleWith:[], value:{ kind, unit, number, label, revision:"r1", curve:null },
+      proofs:[{ ...proof(page), license:"example.org", digest:"b".repeat(64), sourceVersion:1, fieldVersion:1 }] });
+    // Wireless earbuds on a neckband may bring a cable. Then a missing end of it is unknown, and not absent.
+    let neckband = false;
+    const rows = () => [item("one","Reference 01",{ fields:[field("weight","g",300,null),field("driver","category",null,"dynamic"),field("device-plug","category",null,"3.5mm")] }),
+      { ...item("two","Monitor 02",{ fields:[field("battery","h",30,null),field("weight","g",250,null),field("wireless","category",null,"bluetooth"),...(neckband ? [field("cable","m",1,null)] : [])] }), variant:{ id:"two", brand:"Studio", model:"Monitor 02", form:"wireless-in-ear" } }];
+    const look = async (page,fail,tr) => {
+      const columns = page.getByRole("region",{ name:tr ? "Ürün karşılaştırması" : "Product comparison" }).locator(":scope > article"), none = tr ? "Belirtilmedi" : "Not stated";
+      if (neckband) {
+        await columns.nth(1).waitFor();
+        assert.deepEqual(await columns.locator("dl > div").filter({ hasText:tr ? /^(Cihaz fişi|Kablo uzunluğu)/ : /^(Device plug|Cable length)/ }).locator("dd").allInnerTexts(),
+          [tr ? "3,5 mm" : "3.5 mm",none,none,"1 m"],fail("a neckband with a cable"));
+        return;
+      }
+      await columns.nth(1).waitFor();
+      const read = await columns.evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].map(row => [...row.children].map(part => part.innerText))));
+      const names = tr ? ["Yerleşim","Sürücü teknolojisi","Ağırlık","Cihaz fişi","Kablosuz","Pil süresi (en çok)"] : ["Fit","Driver technology","Weight","Device plug","Wireless","Battery life (up to)"], no = tr ? "Yok" : "None";
+      assert.deepEqual(read.map(rows => rows.map(([name]) => name)),[names,names],fail("the same rows"));
+      assert.deepEqual(read.map(rows => rows.map(([,value]) => value)),[[tr ? "Kulak çevreleyen" : "Over-ear",tr ? "Dinamik" : "Dynamic","300 g",tr ? "3,5 mm" : "3.5 mm",no,none],
+        [tr ? "Kablosuz kulak içi" : "Wireless in-ear",none,"250 g",no,"Bluetooth",tr ? "30 saat" : "30 h"]],fail("the values"));
+      const tops = await columns.evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].map(row => Math.round(row.getBoundingClientRect().top))));
+      assert.deepEqual(tops[0],tops[1],fail("level rows"));
+      // Nobody described either model, so no heading stands over an empty part.
+      assert.deepEqual([await columns.locator("h3").count(),await columns.getByText(unknown(tr)).count(),await columns.locator('a[href="https://example.org/spec"]').count()],[0,0,2],fail("no empty part"));
+    };
+    await screens("/compare",Object.assign(conversation(),{ rows }),look);
+    neckband = true;
+    await screens("/compare",Object.assign(conversation(),{ rows }),look);
+  },
+  async "the number beside the comparison heading stands free in the middle of its parentheses"() {
+    const all = ["one","two","three","four","five"].map((id,i) => item(id,"Reference 0"+(i+1)));
+    for (const theme of ["light","dark"]) for (const width of [1440,390]) for (const count of [2,3,4,5]) {
+      const { page } = await visit("/tr/compare",{ theme, viewport:{width,height:800}, deviceScaleFactor:4, talk:Object.assign(conversation(),{ rows:() => all.slice(0,count) }) });
+      await page.goto(address("/tr/compare")+["&id=three","&id=four","&id=five"].slice(0,count-2).join(""));
+      await settled(page);
+      await page.evaluate(() => document.fonts.ready);
+      const mark = page.locator("h1 > span"), box = await mark.boundingBox(), fail = part => [theme,width,"("+count+")",part].join(" | ");
+      assert.equal(await mark.innerText(),"("+count+")",fail("text"));
+      // Each sign is a run of columns with ink: its left, right, upper and lower edge in pixels of the page.
+      const seen = await pixels(page,box.x-6,box.y-6,box.width+12,box.height+12), signs = [];
+      for (let x = 0, run; x < seen[0].length; x++) {
+        const rows = [...seen.keys()].filter(y => seen[y][x].reduce((sum,value,i) => sum+Math.abs(value-seen[0][0][i]),0) > 120).map(y => y/4);
+        if (!rows.length) { run = undefined; continue; }
+        if (!run) signs.push(run = { left:x/4, top:rows[0], bottom:0 });
+        Object.assign(run,{ right:(x+1)/4, top:Math.min(run.top,rows[0]), bottom:Math.max(run.bottom,rows.at(-1)+1/4) });
+      }
+      assert.equal(signs.length,3,fail("three signs that do not touch "+JSON.stringify(signs)));
+      const [open,number,close] = signs, before = number.left-open.right, after = close.left-number.right, middle = sign => (sign.top+sign.bottom)/2;
+      assert.ok(before >= 1 && after >= 1 && Math.abs(before-after) <= 1,fail("the same room on both sides "+[before,after]));
+      assert.ok(Math.abs(middle(number)-middle(open)) <= 0.5 && number.top >= open.top && number.bottom <= open.bottom,fail("in the middle "+JSON.stringify([open,number])));
+      await page.context().close();
+    }
+  },
+  async "a reader of a long conversation comes back to the same comment"() {
+    for (const width of [1280,390]) {
+      const { page } = await talkPage(Array.from({ length:25 },(_,i) => ["Reader "+i]),{ viewport:{width,height:800} });
+      const hide = value => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
+      const top = () => note(page,5).evaluate(node => Math.round(node.getBoundingClientRect().top));
+      await note(page,5).evaluate(node => node.scrollIntoView({ block:"center", behavior:"instant" }));
+      const before = await top();
+      await hide(true);
+      await note(page,5).waitFor({ state:"detached" });
+      await hide(false);
+      await note(page,5).waitFor();
+      await settle(page);
+      assert.ok(Math.abs(await top()-before) <= 2,width+" "+await top()+" instead of "+before);
+      await page.context().close();
+    }
   }
 };
 

@@ -82,4 +82,4 @@ public sealed record Snapshot(long PublicationVersion, long RightsVersion,
 }
 
 public sealed record CatalogWindow(string[] Ids, bool More, DateTimeOffset Until, string[] Brands, string[] Forms,
-    bool Missing = false);
+    bool Missing = false, int? Total = null);

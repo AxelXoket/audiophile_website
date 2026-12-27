@@ -315,12 +315,13 @@ public static class ApiChecks
                     var rows = page["data"]!.AsArray();
                     That(rows.Count is 1 or 2);
                     actual.AddRange(rows.Select(r => (string)r!["variant"]!["id"]!));
-                    That(actual.Count <= expected.Count);
+                    That(actual.Count <= expected.Count && (int)page["total"]! == expected.Count);
                     next = (string?)page["nextCursor"];
                 } while (next != null);
                 That(actual.Count == 5 && actual.Distinct().Count() == 5);
                 That(actual.SequenceEqual(expected.Select(p => (string)p!["variant"]!["id"]!)));
             }
+            That((int)(await Page(Query + "&limit=1&maxTotal=514"))["total"]! == 1);
             var first = await Page(Query + "&limit=1");
             string continuation = Query + "&limit=1&after=" + (string)first["nextCursor"]!;
             foreach (var (before, after) in new[] { ("shipTo=FR","shipTo=TR"), ("market=DE","market=US"),

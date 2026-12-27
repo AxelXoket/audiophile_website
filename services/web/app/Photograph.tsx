@@ -6,13 +6,13 @@ import { frame, frameSize, type ImageRecord } from "./frame";
 import { drawingNote, drawingOf } from "./illustrations";
 import { LocalTime } from "./Reading";
 
-export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: components["schemas"]["Product"]["identitySources"]}) {
+export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: (Pick<NonNullable<components["schemas"]["Product"]["identitySources"]>[number],"source" | "manufacturer" | "url" | "checkedAt"> & { about?: string })[]}) {
   // These sources are store feeds. Without one the line stays away: the description below names the maker's page itself.
   if (!sources?.length) return null;
-  return <small>{sources.map(item => <span key={item.source}>
+  return <small>{sources.map(item => <span key={item.url ?? item.source}>
     {item.manufacturer ? (tr ? "Üretici" : "Manufacturer") : (tr ? "Kaynak" : "Source")}{" "}
     {item.url ? <a href={item.url} rel="noreferrer">{item.source}</a> : item.source}
-    {" "}<LocalTime day value={item.checkedAt} tr={tr}/>
+    {" "}<LocalTime day value={item.checkedAt} tr={tr}/>{item.about && " · " + item.about}
   </span>)}</small>;
 }
 
@@ -25,7 +25,7 @@ export function NoPhoto({ tr, unavailable = false, id }: { tr: boolean; unavaila
   const label = tr ? "Görsel yok" : "No image", art = id ? drawingOf(id) : undefined;
   // The name of the model stands beside the drawing. The line under it says what kind of picture this is.
   if (art) return <div className={media.mount}>
-    <div className={media.frame} data-artwork="drawing"><img src={art.src} alt="" width="384" height="384" decoding="async" loading="lazy"/></div>
+    <div className={media.frame} data-artwork="drawing"><img src={art} alt="" width="384" height="384" decoding="async" loading="lazy"/></div>
     <span className={media.caption}>{drawingNote(tr)}</span>
   </div>;
   return <div className={media.mount}>

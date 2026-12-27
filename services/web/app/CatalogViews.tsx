@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { browseUrl, cardAnchor, describe, detailUrl, label, lands, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { browseUrl, cardAnchor, describe, detailUrl, factName, kinds, label, lands, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
 import { entryUrl, homeMarket, sections, workspaceUrl } from "./journey";
 import { useAccount, useDeparture } from "./Studio";
 import type { Panel } from "./account";
@@ -136,7 +136,7 @@ export function Gallery({ product, tr, dark }: { product: Product; tr: boolean; 
 
 export function References({ field }: { field: Field }) {
   return <small className={s.proofs}>{field.proofs.map(p =>
-    <a data-field-proof="" key={p.source} href={p.url} rel="noreferrer">{p.source} · {p.license}</a>)}</small>;
+    <a data-field-proof="" key={p.source} href={p.url} rel="noreferrer">{p.source === p.license ? p.source : p.source + " · " + p.license}</a>)}</small>;
 }
 
 function specifications(product: Pick<Product,"fields">, tr: boolean) {
@@ -144,8 +144,7 @@ function specifications(product: Pick<Product,"fields">, tr: boolean) {
     const row = describe(field, tr);
     return row ? [{field, ...row}] : [];
   }) ?? [];
-  const order = ["driver","enclosure","impedance","sensitivity","weight","device-plug","headphone-plug","wireless"];
-  return specs.sort((a,b) => order.indexOf(a.field.value.kind) - order.indexOf(b.field.value.kind));
+  return specs.sort((a,b) => kinds.indexOf(a.field.value.kind) - kinds.indexOf(b.field.value.kind));
 }
 
 export function Connections({ item, tr }: { item: Listing; tr: boolean }) {
@@ -163,18 +162,35 @@ export function Connections({ item, tr }: { item: Listing; tr: boolean }) {
   </details>;
 }
 
-export function Specs({ product, tr }: { product: Product; tr: boolean }) {
-  const specs = specifications(product,tr);
+/** With `beside` the list holds every value that one of the compared models has, so every column has the same rows in the same order. */
+export function Specs({ product, tr, beside }: { product: Product; tr: boolean; beside?: Product[] }) {
+  const specs = specifications(product,tr), told = beside?.flatMap(row => specifications(row,tr)) ?? specs;
+  const rows = kinds.filter(kind => told.some(({ field }) => field.value.kind === kind));
+  const has = (...any: string[]) => specs.some(({ field }) => any.includes(field.value.kind));
+  // A pair of earbuds without any word about a cable has none, and a maker who names a plug and nothing of a radio sells a wired model.
+  const cabled = ["device-plug","headphone-plug","cable"], radio = ["wireless","bluetooth","codecs"];
+  const without = product.variant.form === "wireless-in-ear" ? has(...cabled) ? [] : cabled : has("device-plug") && !has("battery",...radio) ? radio : [];
+  // A value with one source is mostly one of many from the same page, so each page stands once under the list, with its earliest day. The page with
+  // the most values comes first, and any other page names its own. A value with more sources names them itself.
+  const pages = new Map<string, typeof specs>();
+  for (const row of specs) if (row.field.proofs.length === 1) pages.set(row.field.proofs[0].url,[...pages.get(row.field.proofs[0].url) ?? [],row]);
+  const sources = [...pages.values()].sort((a,b) => b.length - a.length).map((rows,i) => {
+    const { source, url } = rows[0].field.proofs[0], [checkedAt] = rows.map(({ field }) => field.proofs[0].observedAt).sort();
+    return { source, url, checkedAt, manufacturer:source.startsWith(product.variant.brand), about:i ? rows.map(({ title }) => title).join(", ") : undefined };
+  });
   return <>
     <dl className={s.specs}>
       <div><dt>{tr ? "Yerleşim" : "Fit"}</dt><dd>{label("form",product.variant.form,tr)}</dd></div>
-      {specs.map(({field,title,value}) => <div key={field.value.kind}>
-        <dt>{title}</dt><dd>{value}<References field={field}/></dd>
-      </div>)}
+      {rows.map(kind => {
+        const { field, value } = specs.find(({ field }) => field.value.kind === kind) ?? {};
+        return <div key={kind}><dt>{factName(kind,tr)}</dt><dd>{value ?? <span className={s.info}>{without.includes(kind) ? tr ? "Yok" : "None" : tr ? "Belirtilmedi" : "Not stated"}</span>}
+          {field && field.proofs.length > 1 && <References field={field}/>}</dd></div>;
+      })}
     </dl>
     {/* A description brings the measured values with their source, so the empty list needs no word beside it. */}
-    {!specs.length && !product.editorial?.length && <p>{tr ? "Doğrulanmış teknik veri bulunmuyor." : "No verified specifications available."}</p>}
+    {!rows.length && !product.editorial?.length && <p>{tr ? "Doğrulanmış teknik veri bulunmuyor." : "No verified specifications available."}</p>}
     <ModelSources sources={product.identitySources} tr={tr}/>
+    <ModelSources sources={sources} tr={tr}/>
   </>;
 }
 
@@ -463,7 +479,7 @@ function CardStory({ id, name, query, versions, drafts, expand }: Detail & { nam
       !record ? <Pending tr={tr} compact/> : <>
         {photos(record).length > 1 && <Gallery product={record} tr={tr}/>}
         <Specs product={record} tr={tr}/>
-        <Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} tr={tr} watch={href}/>
+        <Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} silent={!record.editorial?.length} tr={tr} watch={href}/>
       </>}
     {met && <Comments product={id} drafts={drafts} tr={tr}/>}
   </>;
@@ -495,10 +511,10 @@ export function QuickView({ id, query, href, children, versions, drafts }: Detai
     </div> : <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>}
     {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
-        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/><ListPrice price={product.listPrice} tr={tr}/>
+        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
           {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
-        <Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}
+        <Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} silent={!product.editorial?.length} tr={tr} watch={href}/></>}
       <Comments product={id} drafts={drafts} tr={tr}/>
     </div>}
   </div>;

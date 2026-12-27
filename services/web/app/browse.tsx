@@ -6,8 +6,8 @@ import type { Route } from "./+types/browse";
 import { useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket } from "./journey";
 import { distinguishTab } from "./selection";
-import { catalog, CatalogError, displayTime, optionalSection, pageLimit, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
-import { browseUrl, cardAnchor, detailUrl, label, options, placeName } from "./catalogDesign";
+import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
+import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, type Field } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
 import { CardInside, Compare, Connections, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
@@ -17,6 +17,11 @@ import { SelectedModel } from "./Reading";
 import s from "./atelier.module.css";
 import m from "./motion.module.css";
 
+/** The models on one page: full rows in four, three and two columns. */
+const shown = 36;
+/** The connections of a model open on its card once each of them has a second source, so the row never tells only a part of them. */
+const checked = (fields: Field[] = []) => fields.every(({ proofs }) => proofs.length > 1) ? fields : [];
+
 /** An address that the catalog refuses as written. Asking again would get the same answer. */
 const refused = (status: number) => status === 400 || status === 422;
 
@@ -24,19 +29,20 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   const query = parsePage(params.lang ?? "", url.searchParams);
   const reader = catalog(origin);
   const [page, filters] = await Promise.all([
-    // As many models as one answer may hold, so the count is the real one for as long as they fit.
-    reader.browse({ ...query, limit: query.limit ?? pageLimit }, signal),
+    reader.browse({ ...query, limit: query.limit ?? shown }, signal),
     optionalSection(reader.filters(query, signal))
   ]);
   signal.throwIfAborted();
   const remaining = displayTime(page, filters);
   const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice, fields }) =>
     ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice,
-      fields: fields?.filter(f => isConnection(f.value.kind)) }));
+      // Without a price the card tells these lines. The page behind them stands in the story of the card and on the product page.
+      facts: facts(fields,query.lang === "tr"),
+      fields: checked(fields?.filter(f => isConnection(f.value.kind))) }));
   const { market, shipTo, currency } = query;
   return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
     versions: { rightsVersion: page.rightsVersion, publicationVersion: page.publicationVersion },
-    selection: { ...query, after: undefined }, paged: query.after !== undefined, synthetic: page.synthetic,
+    selection: { ...query, after: undefined }, paged: query.after !== undefined, synthetic: page.synthetic, total: page.total,
     next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
 }
 
@@ -265,7 +271,7 @@ export default function Browse({ params }: Route.ComponentProps) {
             <span key={href} aria-current="true">{name}</span> :
             <a key={href} href={href} aria-current={current ? "true" : undefined}>{name}</a>)}
         </div>
-        <span className={s.result}>{items.length}{page.next ? "+" : ""} {tr || (items.length === 1 && !page.next) ? "model" : "models"}</span>
+        <span className={s.result}>{page.total ?? items.length + (page.next || page.paged ? "+" : "")} {tr || (page.total ?? (page.next || page.paged ? 0 : items.length)) === 1 ? "model" : "models"}</span>
         {/* Without a delivered price both orders are the same, and there is nothing to choose. */}
         {(offered.includes("maxTotal") || query.sort === "price-asc") && <label className={s.sort}><span>{query.sort === "price-asc" ? tr ? "Artan fiyat" : "Lowest price" : "Model A-Z"}</span>
           <Icon name="down" size={14}/><select aria-label={tr ? "Sırala" : "Sort"} value={query.sort ?? "name"}
@@ -330,7 +336,9 @@ export default function Browse({ params }: Route.ComponentProps) {
             <Connections item={item} tr={tr}/>
             {/* A delivered price stands alone. Any other card tells the maker's price or why there is none. The source of the model takes
                 the place of that line, and the story of a card names it as well. A row of the list has no story, so it shows both. */}
-            {!delivered(item) && <ListPrice price={item.listPrice} tr={tr}/>}
+            {/* What a model is takes the place of a price that nobody lists. */}
+            {!delivered(item) && (item.listPrice || !item.facts?.length ? <ListPrice price={item.listPrice} tr={tr}/> :
+              <small className={s.listed}>{item.facts.map(line => <span key={line}>{line}</span>)}</small>)}
             {(list || delivered(item)) && <ModelSources sources={item.identitySources} tr={tr}/>}
           </div>
           {!list && save(id,model)}

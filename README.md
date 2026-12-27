@@ -4,8 +4,8 @@
     <strong>An independent headphone catalog that links every model, opinion and review to its source</strong>
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/models-28_reviewed-4d93a9?style=flat-square" alt="28 reviewed models">
-    <img src="https://img.shields.io/badge/forum_opinions-196_linked-4d93a9?style=flat-square" alt="196 linked forum opinions">
+    <img src="https://img.shields.io/badge/models-337-4d93a9?style=flat-square" alt="337 models">
+    <img src="https://img.shields.io/badge/forum_opinions-290_linked-4d93a9?style=flat-square" alt="290 linked forum opinions">
     <img src="https://img.shields.io/badge/languages-Turkish_%7C_English-a88f5f?style=flat-square" alt="Turkish and English">
     <img src="https://img.shields.io/badge/status-pre--launch-a88f5f?style=flat-square" alt="Status: pre-launch">
   </p>
@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2300_passed-success?style=flat-square" alt="2300 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-306_passed-success?style=flat-square" alt="306 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2340_passed-success?style=flat-square" alt="2340 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-312_passed-success?style=flat-square" alt="312 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -28,15 +28,16 @@
 
 ---
 
-The Audiophile Catalog helps a listener identify an exact headphone, compare it with others and see where each claim comes from. It opens with 28 reviewed models from nine brands. Each has a description in Turkish and English and a credited video review, and 27 of them have forum opinions that link to the original post. The catalog sells nothing.
+The Audiophile Catalog helps a listener identify an exact headphone, compare it with others and see where each claim comes from. It opens with 337 models from eleven brands. Each has an illustration and specifications that link to the page they come from. 48 of them have a description in Turkish and English, 45 have forum opinions that link to the original post, and 28 have a credited video review. The catalog sells nothing.
 
 The site runs on one Windows computer today, with a database that stays. Prices and stock stay empty until a store feed is connected.
 
 ## What's New
 
-26 December 2026:
+27 December 2026:
 
-- **Reviewed content.** 28 models, 56 texts, 196 opinions from five communities, one video for each model and the list price of its maker, loaded from one [approved file](services/ingestion/README.md#descriptions-opinions-and-videos).
+- **A larger catalog.** 337 models with an illustration and 3,327 specifications, each with its source and the day it was read.
+- **Reviewed content.** 96 texts, 290 opinions from five communities, 28 videos and the list prices of the makers, loaded from [approved files](services/ingestion/README.md#descriptions-opinions-and-videos).
 - **One computer.** A [launcher](docs/deployment.md#on-one-computer) builds the site, opens an account, starts it and backs it up.
 - **Save anywhere.** Save a model from its card or its product page. A guest signs in and returns to the same model.
 - **Password reset.** A mailed code sets a new password, and a new registration code can be requested after a minute.
@@ -133,7 +134,7 @@ dotnet run --project local -- start
 The first update ends with these lines:
 
 ```text
-28 models, 56 texts, 196 opinions, 28 videos, 44 list prices, 381 changes
+337 models, 96 texts, 290 opinions, 28 videos, 84 list prices, 3327 specifications, 507 changes
 Ready. Run start.
 ```
 
@@ -213,10 +214,10 @@ The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,300 passed |
+| Database and service tests | 2,340 passed |
 | Catalog checks | No failures |
-| Web unit tests | 306 passed |
-| Content tests | 42 passed |
+| Web unit tests | 312 passed |
+| Content tests | 45 passed |
 | Browser checks | 17 separate checks passed |
 | Complete site over HTTPS | 2 passed |
 
@@ -235,7 +236,9 @@ The [web guide](services/web/README.md#verification) lists the unit, document an
 
 ## Known Limitations
 
-- The 28 reviewed models carry no store price, stock or measurement, because no store feed is connected yet. Five of them show why their maker lists no price.
+- No model carries a store price, stock or measurement, because no store feed is connected yet. Five models show why their maker lists no price.
+- 289 models have no description, opinions or video yet. A value that neither the maker nor two other pages state is left out.
+- The illustrations were not compared with photos of the makers.
 - Email codes, Google sign-in and challenges need outside accounts, so they are off on one computer.
 - Playing a video needs a connection to YouTube.
 - PostgreSQL selects [catalog pages and filter options](services/public-api/README.md#database-reads). Broad searches can still scan many candidates. See [operation summaries](worker/README.md#operation-summaries) for queue and source health.

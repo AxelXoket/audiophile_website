@@ -98,6 +98,7 @@ public sealed partial class CatalogTests
             page = await Read(address + "&after=" + (string)page["nextCursor"]!);
             var products = page["data"]!.AsArray();
             Assert.InRange(products.Count, 1, 2);
+            Assert.Equal(Seed.Variants.Length, (int)page["total"]!);
             Assert.All(products, item => Assert.Null(item!["lowestTotal"]));
             results.AddRange(products.Select(IdOf));
         }
@@ -144,6 +145,7 @@ public sealed partial class CatalogTests
             else Assert.Single(expected);
             var actual = await pg.ReadAsync(new(null, new("DE","FR","EUR"), Browse: page), Cancel);
             Assert.True(expected.SequenceEqual(actual.Window!.Ids.Order()), query);
+            Assert.Equal(expected.Length, actual.Window.Total);
         }
     }
 

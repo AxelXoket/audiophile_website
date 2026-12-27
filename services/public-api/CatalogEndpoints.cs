@@ -52,10 +52,10 @@ public static class CatalogEndpoints
             var snapshot = await read(query, request.HttpContext.RequestAborted);
             var now = clock.GetUtcNow();
             var view = new CatalogView(snapshot, context, now, operation == CatalogOperation.Search, query.Photos);
-            IResult Ok(object data, string? nextCursor = null) => Results.Ok(new
+            IResult Ok(object data, string? nextCursor = null, int? total = null) => Results.Ok(new
             {
                 synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now,
-                displayUntil = view.DisplayUntil, data, nextCursor
+                displayUntil = view.DisplayUntil, data, nextCursor, total
             });
 
             if (query.Browse is { } page)
@@ -68,7 +68,7 @@ public static class CatalogEndpoints
                 view.LimitDisplay(window.Until);
                 if (page.Facets) return Ok(new { window.Brands, window.Forms });
                 var index = snapshot.Variants.ToDictionary(v => v.Id);
-                return Ok(window.Ids.Select(id => view.Product(index[id])).ToArray(), page.Next(context, snapshot, window));
+                return Ok(window.Ids.Select(id => view.Product(index[id])).ToArray(), page.Next(context, snapshot, window), window.Total);
             }
 
             var variants = snapshot.Variants.ToDictionary(v => v.Id);

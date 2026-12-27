@@ -143,6 +143,10 @@ function DetailPage({ params }: DetailProps) {
   }, [quoted]);
   // Compared models read their summaries part by part, each part in one row across the columns.
   const told = params.id ? [] : page?.rows.map(row => summary(row,tr)) ?? [], inParts = told.some(Boolean);
+  // Where no model on the page has a description, the page keeps the parts that have something to say and leaves out the empty ones.
+  const plain = !!page?.rows.every(row => !row.editorial?.length);
+  // Beside a maker's price the other model says why it has none.
+  const unpriced = plain && !page?.rows.some(row => row.listPrice);
   const ids = page?.rows.map(row => row.variant.id) ?? [];
   const comparison = (codes:string[], lang = query?.lang) => {
     const args = new URLSearchParams(query ? publicQuery(query) : "");
@@ -199,14 +203,14 @@ function DetailPage({ params }: DetailProps) {
         {/* A product page opens with its price and its actions, above the list of measures: without a photo the smallest phone
             shows its main button before any scroll. A photo still stands above them.
             A compared model keeps its measures on top: its column is read against the others. */}
-        {!params.id && <Specs product={row} tr={tr}/>}
+        {!params.id && <Specs product={row} tr={tr} beside={page.rows}/>}
         {row.lowestOffer && <div className={c.total}>{tr ? "Teslimat dahil en düşük fiyat" : "Lowest delivered total"} {row.lowestTotal != null && money(row.lowestTotal,row.lowestOffer.currency,tr)} ({label("condition",row.lowestOffer.condition,tr)})
           <div>{tr ? "Kaynak" : "Source"} {row.lowestOffer.url ? <a href={row.lowestOffer.url} rel="noreferrer">{row.lowestOffer.source}</a>
             : row.lowestOffer.source} <LocalTime value={row.lowestOffer.observedAt} tr={tr}/></div>
         </div>}
         {/* A compared model without a price says so where the price of the others stands. */}
         {!params.id && row.lowestTotal == null && <div className={c.total}>{noPrice(tr)}</div>}
-        {(!params.id || row.lowestTotal == null) && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
+        {(!params.id || row.lowestTotal == null) && !unpriced && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
         {params.id && <div className={c.offerSummary}>
           {row.lowestTotal == null && <span>{noPrice(tr)}</span>}
           {/* The watch page opens for Premium members only, and the link says so before the press. One span keeps the words in one piece of the link's row.
@@ -229,7 +233,7 @@ function DetailPage({ params }: DetailProps) {
         {/* A refused bookmark says so under the button that was pressed, and comes into view. */}
         {params.id && <LibraryAlert library={library} tr={tr} near/>}
         {/* A price to pay leads with its actions, and the maker's price follows them. */}
-        {params.id && row.lowestTotal != null && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
+        {params.id && row.lowestTotal != null && !unpriced && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
         {params.id && <Specs product={row} tr={tr}/>}
       </div>
       {!params.id && !hidden && <Gallery product={row} tr={tr}/>}
@@ -245,16 +249,17 @@ function DetailPage({ params }: DetailProps) {
             }}>{tr ? "Kaldır" : "Remove"}<Icon name="close" size={15}/></button>
         </div>
       </>}
-      {told[index]}
+      {/* The place of a missing summary says so, level with the first part of the others. */}
+      {told[index] ?? (inParts && !row.editorial?.length && <p className={c.reading}>{tr ? "Açıklama yok." : "No description."}</p>)}
       <div>
-      {page.readings && <>
+      {page.readings && !(plain && page.readings.every(rows => rows?.length === 0)) && <>
         <h3>{tr ? "Ölçümler" : "Measurements"}</h3>
         {!page.readings[index] ? <p>{tr ? "Ölçümler alınamadı." : "Measurements unavailable."}</p> :
           !page.readings[index]?.length ? <p>{tr ? "Ölçüm yok." : "No measurements."}</p> :
           page.readings[index]?.map((field,i) => <Measurement key={i} field={field} tr={tr} />)}
       </>}
-      <Story product={row} tr={tr} apart={!params.id}/>
-      {params.id && !hidden && <VideoReview tr={tr} clip={row.reviewVideo}
+      <Story product={row} tr={tr} apart={!params.id && !plain}/>
+      {params.id && !hidden && <VideoReview tr={tr} silent={plain} clip={row.reviewVideo}
         key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
           row.reviewVideo.checkedAt].join(":")}/>}
       {row.compatibility?.results.map((test,i) => <p key={i}>
@@ -266,7 +271,7 @@ function DetailPage({ params }: DetailProps) {
     </div>
     {params.id && previews}
     {page.offers !== undefined && <>
-      <section className={bare ? c.noReadings : undefined}>
+      {!(plain && bare && page.offers) && <section className={bare ? c.noReadings : undefined}>
           <h2 id="offers" tabIndex={-1}>{tr ? "Satış teklifleri" : "Offers"}</h2>
           {!bare && <form method="get" className={c.links} onSubmit={leave}>
             {(["market","shipTo","currency"] as const).map(key => <input type="hidden" key={key} name={key} value={page.query[key]}/>)}
@@ -297,12 +302,12 @@ function DetailPage({ params }: DetailProps) {
             <br />{tr ? "Kaynak" : "Source"} {quote.url ? <a href={quote.url} rel="noreferrer">{source} {tr ? "ürün sayfası" : "product page"}</a> : source}
             </p>;
           })}
-      </section>
-      <section className={page.measurements?.length===0 ? c.noReadings : undefined}><h2>{tr ? "Ölçümler" : "Measurements"}</h2>
+      </section>}
+      {!(plain && page.measurements?.length === 0) && <section className={page.measurements?.length===0 ? c.noReadings : undefined}><h2>{tr ? "Ölçümler" : "Measurements"}</h2>
       {!page.measurements ? <p role="status">{tr ? "Ölçümler alınamadı." : "Measurements unavailable."}</p> :
         !page.measurements.length ? <p>{tr ? "Ölçüm yok." : "No measurements."}</p> : page.measurements.map((field,i) =>
           <Measurement key={i} field={field} tr={tr}/>)}
-      </section>
+      </section>}
     </>}
     {params.id && !hidden && <Comments key={params.id} product={params.id} drafts={drafts} tr={tr}/>}
     </div>}

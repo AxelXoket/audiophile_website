@@ -736,6 +736,418 @@
       "prices": {
         "JP": "4976359ed5c8092b41c21dc30aff3e0b880b64dda39cc4ddde45cdb660d41a53"
       }
+    },
+    {
+      "id": "beyerdynamic-dt-880-pro",
+      "brand": "beyerdynamic",
+      "model": "DT 880 PRO",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-880-pro",
+      "option": "250 ohm",
+      "description": "9ef007460d8fcfddb6d2f1e91b5969d0d7f07c1c0d22cee6ad59a8fe86075ab6",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/1065008/ treble": "7a62a615e1f38df30c4ece2601e04b3efed9bcd433ec8735fbdf50aa15b1dd6a",
+        "https://www.computerbase.de/forum/posts/12471625/ bass": "5437000d19e1e13819f5b6e48ef3d7b2d8cf1e4bb917504f25493e7f77b0472a",
+        "https://www.computerbase.de/forum/posts/26118673/ soundstage": "543cd0be09855a40eb69a0a04f909c4c597e6138037a4a2f95d124fe70114ff2",
+        "https://www.computerbase.de/forum/posts/11593650/ treble": "128bacdfc6de5e954bb7dbcbf6a8f2c91476939b4856f245603f9b2de7e90101",
+        "https://www.computerbase.de/forum/posts/6945956/ vocals": "a7f3a303c2c335bf09d0a547fdcb857fbb792bbf9d3741d6a6cb3de38866aa5c"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "f37feda64af73fc3aa323a230c266831b79ee5a1f4dc9fe6b45f0b83ca104b02",
+        "US": "a1831dcc09192c151b8b9021fbb8decbc506e6cf58d4d92929496c900d979c83"
+      }
+    },
+    {
+      "id": "beyerdynamic-dt-990-pro",
+      "brand": "beyerdynamic",
+      "model": "DT 990 PRO",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-990-pro-250-ohms",
+      "option": "250 ohm",
+      "description": "1334fab09831f43a3c7f71e00b4ad84a3ca3f04169705bc45a25c8a20d1c01b8",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/657256/ bass": "8c6b9076a37e2c898309e48b724e53cedda94ec7d7b8c5f16bd4b8515c1666d2",
+        "https://www.audiosciencereview.com/forum/index.php?posts/529064/ treble": "76e334b6f18bf1b50c1af75bff87aa501324e5ed2443e0ba9fc97bdf3974393c",
+        "https://www.computerbase.de/forum/posts/26341297/ tone": "f567470f97757482d25cc8e4c0c22d59ac7a1c24fa8e3b958b8c079e825641eb",
+        "https://forum.mp3store.pl/topic/202993-rdo-do-beyerdynamic-dt990-pro-250-ohm-ok-1500z-muzyka-filmowa-rock-podcasty/?do=findComment&comment=1848830 tone": "a120a45925a9ee35b82fad2627240712c2fe4b5706c1097f810c5d3a7232e797"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "8adf2fcc4338b6f58da6b1cc61266d26e236988f296904d52180e15be1c85a6c",
+        "US": "9f2129b5ed939bf33fb9fb71e7cadf8eaa83e0d2e2910e7549402415f3f3987c"
+      }
+    },
+    {
+      "id": "beyerdynamic-dt-700-pro-x",
+      "brand": "beyerdynamic",
+      "model": "DT 700 PRO X",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-700-pro-x",
+      "option": "48 ohm",
+      "description": "66f2d2afa17d708c0dce9ce36269386100b813d46c204072059902f3433b8ea2",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/1226246/ tone": "312b641043dc9443ec055432d9bbeeeafab5b9ef917c17449f2f10842b139607",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1451714/ soundstage": "e5caa62d968626fdf95973b837e06744eb11b3bd6680fca5143db7687137587b",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1456002/ tone": "55e7ce91ea1eb361fb4ce824c808510d84f7a4152cdc209c3786f8abfe99bacc",
+        "https://www.computerbase.de/forum/posts/27113599/ bass": "df3a95865ee5efb39d52557a3d86a586284d43e0ca1d7e6d1a7d10093ef1fa0f",
+        "https://www.computerbase.de/forum/posts/26133757/ comfort": "01f00cc095b2e006839c0c864794caec05fa263e3b7a43ba72b63cac4be9798a",
+        "https://www.computerbase.de/forum/posts/26125989/ treble": "356a6149feff7a25d0f33a7b7b118f36e772217b5c6d584e20944065521335b7"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "44fdb3d680dc4045e596f9dcdd6ecd2529a1135e271883d74128cfe86c61c411",
+        "US": "1657e8f0ef6c2449ee64b37940474c2b49e7ea0454cb50e9bd33980a486a4a30"
+      }
+    },
+    {
+      "id": "beyerdynamic-dt-900-pro-x",
+      "brand": "beyerdynamic",
+      "model": "DT 900 PRO X",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-900-pro-x",
+      "option": "48 ohm",
+      "description": "48e2173f10c7633d1b3455d620034e3568d771732c6c522414bad23cfc07c663",
+      "opinions": {
+        "https://forum.headphones.com/p/158054 comfort": "0cde679af5d3019a6c3ef6b1bd742624627b629f0a264c4c50f1950a20304de9",
+        "https://www.audiosciencereview.com/forum/index.php?posts/955634/ soundstage": "c6cb78e0d4bbd8bafeaaecb4421c84592eaa264911ccbe6d09cd993a21e810ea",
+        "https://www.audiosciencereview.com/forum/index.php?posts/951290/ bass": "517b88205cac1d66f58fd04a51a394aa0dcc883291304636f6497584d3eb0b37",
+        "https://www.computerbase.de/forum/posts/26146946/ comfort": "a2013189e29060d19d140ce92a97df9f9d0991902b9da93831a4bdf717d76c7d",
+        "https://www.computerbase.de/forum/posts/26857143/ treble": "730933865e5408c01928a5f985cedc4cd430cab28794404df6b1bb74d035e51d"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "97f05e8d15acccfeaa833136552c8f19aff446214e033b08690e342ccce5033f",
+        "US": "412c2273442a9fa45bb86873c241bada1d73e0529a05f5db5369bc3c8bd5c56d"
+      }
+    },
+    {
+      "id": "sennheiser-hd-600",
+      "brand": "Sennheiser",
+      "model": "HD 600",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-600",
+      "option": "508824",
+      "description": "7a40799db822174a56ace12e338ed842e9111c0e3bf4cd96ef88cdbd5ee72d89",
+      "opinions": {
+        "https://forum.headphones.com/p/4256 tone": "b5906250376e787c5ca68926b190b75ca43b1b8a65325b21a64c4414e5832979",
+        "https://forum.headphones.com/p/6952 bass": "46f91ec24078502c59d90ade7335fc06bbc46a7198de2ffb21861361ec34e613",
+        "https://forum.headphones.com/p/7062 vocals": "cbee0a02cf6063c4213745d65cf0c27c8846b09391cc4e00c6b5a0ff87914593",
+        "https://forum.headphones.com/p/197608 tone": "78b57af040c040a4d379ae6538c56c821c40d72c8563ec1d5f666327eaa5c013",
+        "https://forum.headphones.com/p/209185 issue": "8df0d8c40e3f1ffce3983cfbd6b116f2875426e0b17a5a083cadc0cb46571741",
+        "https://www.audiosciencereview.com/forum/index.php?posts/460271/ vocals": "78bd08479fe535fd4ea128f18ee09b9f58fea320bbb702ff8ff9ef1d27674cfd",
+        "https://www.audiosciencereview.com/forum/index.php?posts/460584/ treble": "a19ea16828262981643c5ce25214e1133484aba3438f2f6d18b6f8cf86acffb6",
+        "https://forum.mp3store.pl/topic/197097-test-legendarnych-ju-sennheiser-hd600/?do=findComment&comment=1751448 bass": "2621ca19cf1d8e9eadcb6539863c044aa70ed2edc22486072b500c6cd6e83ced"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "eb2df8966c07e40330f19b3e3899be92b8e040521c536f43339c7a9c584fc342",
+        "US": "434d648db08417408bea9487769db50d5e5c915dbd24372dd905c319cd1b9a6e"
+      }
+    },
+    {
+      "id": "sennheiser-hd-650",
+      "brand": "Sennheiser",
+      "model": "HD 650",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-650",
+      "option": "508825",
+      "description": "d3269cc2344ac1b2cd46c4df5165b7ddcd1b29fd06c011900da84bd605a710ec",
+      "opinions": {
+        "https://forum.headphones.com/p/6085 tone": "fb65b5c7a55bf08ea8e855167bfc1c4fddcd6fc8210517945bf216ea4e5ead36",
+        "https://forum.headphones.com/p/6756 treble": "95979224d7a0e5ee35a4ae694c59113abeca8c0b3a9675415f0d3c9ea17bdc2b",
+        "https://forum.mp3store.pl/topic/53027-sennheiser-hd650/?do=findComment&comment=757487 soundstage": "c3b34943cea93c73caac8ca4df1875dc4def373f2a9630f7114003e8a89d47c2",
+        "https://forum.mp3store.pl/topic/53027-sennheiser-hd650/?do=findComment&comment=766378 bass": "b1f3ac3c79a12c9e8d99617d817aeb26fe8620edacbb26b2bac3c95c59e65aa0",
+        "https://forum.mp3store.pl/topic/53027-sennheiser-hd650/?do=findComment&comment=981412 treble": "3d120d60d5bf397f3e93f07fc68727cca02d42ade31c9a121dabf3dc3afb8499",
+        "https://www.audiosciencereview.com/forum/index.php?posts/93829/ tone": "e98c280b109168a17e54e546e5c435ff6e97bd823966c586ab4370e578909b17",
+        "https://www.audiosciencereview.com/forum/index.php?posts/109110/ comfort": "0e678a3a0cf61799881ee0355cd62eec40137e2a8fe13d196f00c49bb7a72140"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "a475c079a8c3bf7913c6cda36c7d65dede85df83d0c3407aee7cba6184ae9352",
+        "US": "483d25743aa48006ec4551f2e50eb6dc3ab0a04db1ada1f167dda2cb213c252f"
+      }
+    },
+    {
+      "id": "sennheiser-ie-200",
+      "brand": "Sennheiser",
+      "model": "IE 200",
+      "form": "in-ear",
+      "page": "https://us.sennheiser-hearing.com/products/ie-200",
+      "option": "700249",
+      "description": "b2bf7482fda533649a01ff4909ded8f3836d9651163b0d3c9c61db6c42ce25e6",
+      "opinions": {
+        "https://forum.headphones.com/p/184292 tone": "d5fce576bc5ad5d0b9b2fecd5fb6137b546bcc4c52f8d9b997876c7e47c1814f",
+        "https://forum.headphones.com/p/191417 tone": "4e5b286a7bdc6a6d843b494eb6bf97c1efaf382b120c5de476baaa60c3975d92",
+        "https://forum.headphones.com/p/192810 comfort": "a214ab6350d2fb0114c17808f86f8f8fd2c43b0b1330455e553bfdae6ab3980a",
+        "https://forum.headphones.com/p/183847 issue": "c34420599601e87c5d4caf68dc6713be03b7c450f4a470f40e84aa5f84ebf2e3",
+        "https://forum.mp3store.pl/topic/217930-test-sennheiser-ie-200/?do=findComment&comment=1995228 soundstage": "8943560b79e2e884964e261a556746893e8ba3623320fc7c3eae0f5fba852293",
+        "https://www.computerbase.de/forum/posts/28586033/ fit": "4396abb5ef16625828a684b258735bf35e442b289b97da6f098b5bc42c388564"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "109cb0cbf53439c978b2d9016ae5e57a509cc77c0ca09cfe1025c9028dd81974",
+        "US": "08c25d83910240e613916c68e0614eb58dc25ba86464270af6432b65c6630e76"
+      }
+    },
+    {
+      "id": "audio-technica-ath-m50x",
+      "brand": "Audio-Technica",
+      "model": "ATH-M50x",
+      "form": "over-ear",
+      "page": "https://www.audio-technica.co.jp/product/ATH-M50x",
+      "option": "standard",
+      "description": "8f52a3a63a347df1a9ddb4de2a84452deb5f16d9a32dba2fa0b1808ce9012fc3",
+      "opinions": {
+        "https://forum.headphones.com/p/73706 bass": "112bcced294efbf7b3017116d686ec555a533f8852556ff9cc1e848e046eaa01",
+        "https://forum.headphones.com/p/73688 bass": "18af9c3ab7d0e062a4ed6cfdb841ae33face009cbefbc0df507200930f13c47a",
+        "https://forum.headphones.com/p/5757 soundstage": "e0d1e906d4232e7ce89ff6b4e1d287b88b4166622ad8867259a8f3f0ee3cd4c9",
+        "https://forum.headphones.com/p/10402 durability": "3a299aebc428808307f2b3f8e4faf5d7a5334c1bd4b3f5272965ca0033966978",
+        "https://forum.mp3store.pl/topic/203612-co-po-audio-technica-ath-m50x/?do=findComment&comment=1920501 tone": "1674fb3a40c5d18c328abe2b4a6b5ee09d1d6982c28085008c0c383000d6e595",
+        "https://forum.mp3store.pl/topic/138400-ath-m50x-generalny-makeover/?do=findComment&comment=1333391 comfort": "2ab88a36310404071ae896bea021c209c9716a840013755c5dc194bdbb3ea2b1"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "6266796b0f68b3d37caaed4283d854d7addcb94a74643140a47b3f1080829276",
+        "US": "c4aba6b5ababb4619fe01faf881c530977b6e565c5a4d4a917865bde0f516cb4"
+      }
+    },
+    {
+      "id": "sony-wh-1000xm5",
+      "brand": "Sony",
+      "model": "WH-1000XM5",
+      "form": "over-ear",
+      "page": "https://www.sony.jp/headphone/products/WH-1000XM5/",
+      "option": "black CE7",
+      "description": "b73d6e91c939320f612e69cfa1eb9ef73ddf1867875aff579fc91af7e72bf22c",
+      "opinions": {
+        "https://forum.mp3store.pl/topic/160624-fanklub-sluchawek-bezprzewodowych-wireless/?do=findComment&comment=1881727 comfort": "c2c3a71dd46fad40223ad005f2a321a5c25c4d89382ad174430309dae224720d",
+        "https://forum.mp3store.pl/topic/160624-fanklub-sluchawek-bezprzewodowych-wireless/?do=findComment&comment=1888315 firmware": "580f387495c1f838800c2bcab94cd6c6ba6a134866dc072b3a6037f45fd098ca",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1859355/ isolation": "132a54581e60d8b34bb49098343fe9bdac55c03d5b78d7a51e5ebf850a512569",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1885040/ tone": "18d5a5ddb7431fa44c617c2f01cf5642f31177e47059193f1e1558d8d63c518c",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2076590/ tone": "e27c2d9f1502fbf078be686ad10afe6b70cf9bdbd7481d5177aa55b8012b2343"
+      },
+      "videos": {},
+      "prices": {
+        "JP": "723c2a4a2c8adcca1c575e3f7c31a0165c7c5a5130b71ac4f63b5b01276ce548"
+      }
+    },
+    {
+      "id": "apple-airpods-pro-3",
+      "brand": "Apple",
+      "model": "AirPods Pro 3",
+      "form": "wireless-in-ear",
+      "page": "https://www.apple.com/shop/buy-airpods/airpods-pro-3",
+      "option": "white TR",
+      "description": "c4def43c117b1a941d82810135b9ee2882dac7a14d078f1b3c7cfd35994ee5d0",
+      "opinions": {
+        "https://forum.headphones.com/p/217441 bass": "b73acb7ac9f7b56bd870da8f46683687f0b6e83027eb51b020ee578c0ffb306f",
+        "https://forum.headphones.com/p/217040 fit": "d44bbb2affbe16d871aebc35608b5c0ae538aacb8e715bc1bf2f6811d3d9d528",
+        "https://forum.headphones.com/p/216900 vocals": "5d8312c4bb51fee83b74d35ee7ca4d730ba3081843c28a04eae0f722a590ade4",
+        "https://forum.mp3store.pl/topic/233523-apple-airpods-pro-3/?do=findComment&comment=2108732 isolation": "c37065715a3d6a31264b074cc184061982792239a9c368955d5f93737e9dbfb2",
+        "https://forum.mp3store.pl/topic/233523-apple-airpods-pro-3/?do=findComment&comment=2109118 tone": "4032796870ae87bfc49486a4d4348ab417827d6806407d5030381d6448abb55b"
+      },
+      "videos": {},
+      "prices": {
+        "TR": "a477de87bb92df2f875ba59fb28474ed9dd57c46f509359905465c9f6b4ac1d6",
+        "DE": "73b5a4c4cd3c410a3761696620c913c7a940d99c1150812b7f3fa8d8a150a96e",
+        "US": "eb77bba6341a0e701891e0287d20a7b2eeaffdfb8542132623457ea2eeb760a5"
+      }
+    },
+    {
+      "id": "audio-technica-ath-m40x",
+      "brand": "Audio-Technica",
+      "model": "ATH-M40x",
+      "form": "over-ear",
+      "page": "https://www.audio-technica.co.jp/product/ATH-M40x",
+      "option": "standard",
+      "description": "a602299ba26c5dba7fadfc29d3ff1a4f78da18541c12706cc7674bfcd23fb1d1",
+      "opinions": {
+        "https://forum.headphones.com/p/73706 comfort": "e77c278c9031534836e114a44058d0438d23d8521895810f4c130daad7d4302f",
+        "https://www.audiosciencereview.com/forum/index.php?posts/241552/ durability": "635104405879568a18e6f98bd6c1454ad763589f525a009ac3cb50ea1e6328bb",
+        "https://forum.mp3store.pl/topic/164746-audio-technica-m40x-po-roku-uzytkowania/?do=findComment&comment=1596617 durability": "cb7196c8eee4d98acaf600cda158f34a456388d085957d408bd8ab8649387240",
+        "https://forum.mp3store.pl/topic/144759-audio-technica-ath-m40x-powiekszenie-sceny/?do=findComment&comment=1421801 soundstage": "6220d5ecd42a1fc70ddf4292628589badf88173ffbc5646c84854b427acff6c4",
+        "https://forum.mp3store.pl/topic/187879-sluchawki-do-350zl/?do=findComment&comment=1693292 comfort": "77d7d73dffac9ea141efc48e056079d1784be247adbe6efd727c8096b6c0c8bc",
+        "https://forum.mp3store.pl/topic/148240-shure-srh440-vs-audio-technica-ath-m30x/?do=findComment&comment=1476593 bass": "5fb90fd81c25f4f622a56bd1c14a497ece58ac98be1a6efbd0eda7a350554b10"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "d761cd4a417de382d511b135ff19bfa34c31482049a68bd36b5fa4a79d2f0486",
+        "US": "630c0208b69a56e58b93528b52eefb8a468df9abd2927ebde531b6d55b9c94be"
+      }
+    },
+    {
+      "id": "beyerdynamic-dt-1990-pro-mkii",
+      "brand": "beyerdynamic",
+      "model": "DT 1990 PRO MKII",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-1990-pro-mk-2",
+      "option": "30 ohm",
+      "description": "94bda38e847e62723c99a0e760c50000f54dd385bc0dfb97b272b277e274dcb5",
+      "opinions": {},
+      "videos": {},
+      "prices": {
+        "DE": "d3b4c95e27b93ef4a33b5aad8840ec2a77260aee4c8d065669f6cb955f293176",
+        "US": "d6640b2817fa195a9b7d535156df9bc3a509d6bccec68b2b91246df92e6e0f53"
+      }
+    },
+    {
+      "id": "sennheiser-hd-550",
+      "brand": "Sennheiser",
+      "model": "HD 550",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-550",
+      "option": "open-back",
+      "description": "5956a207e6e0ce10d828ff578dd1f9efaaefcb6e5c0bc9e4643a673c74409396",
+      "opinions": {
+        "https://forum.headphones.com/p/209662 vocals": "b9112227b442656259ae1fc4bfa0df31b1a188034a8757d9d40beb198e0e0143",
+        "https://forum.headphones.com/p/218111 comfort": "209d71211fc86bd827431ed6f3e1f49db68103677e31bc9c4b670923452f0fb4",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2349615/ comfort": "a107ee9244f6389fca18fa00a43e8df71534d7dfe2a5be7b6e002fbc9771e729",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2327894/ soundstage": "0632746599931fe1b6b7da06293227827838555b35445ac2cfb6b7a96b053385",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2354543/ comfort": "635fe332f143a7156f0f3c9ed6e603db0bb9483e693411fef8320f9e6ad813e7",
+        "https://www.audiosciencereview.com/forum/index.php?posts/2655321/ treble": "b80376ce4e6569a09c138ce30101a525b50f682cab581b5c4cdc67009df3aa46"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "3afe6a3d680351289c176366c779adcf2561247c3b6feb9db2676514e0da4633",
+        "US": "60c6cb8cb0c020a90f47747f26a817bbe994e208544a0f526a72d773992e17c7"
+      }
+    },
+    {
+      "id": "sennheiser-momentum-4-wireless",
+      "brand": "Sennheiser",
+      "model": "MOMENTUM 4 Wireless",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/momentum-4-wireless",
+      "option": "black",
+      "description": "7a98d198961b475c5311892210906b6108f72cc68392ab2975ed8cb56e9dbd59",
+      "opinions": {
+        "https://forum.headphones.com/p/191474 bass": "612fbcf2d6dd82381ad535cc5df5b2afcf75b42023e5795a58354ede816938c7",
+        "https://forum.headphones.com/p/192983 bass": "d32a0813f22c431c4d3e86adec7728c5bc1a3190893776a49bc88be86f13da76",
+        "https://forum.headphones.com/p/198861 issue": "665ac4407fbaf1edd5ccb1d2cdc7c77832ef8a873821cbe79cb457225eeef089",
+        "https://forum.headphones.com/p/202772 comfort": "2dad348667c1c34c9a4cb4b611fa764d6e8324d6bc5ce4c858d1b8a8fc0f7779",
+        "https://www.computerbase.de/forum/posts/27251336/ vocals": "32c5430cda67af1ac4a12b11b3da25fea7b0c45a203fc8fe814eb5d11c9a1ab5",
+        "https://www.computerbase.de/forum/posts/27338319/ issue": "cb515ac77898ddb6478eedb4721f1fad044267cde5cdfa613cd7b2d0a5bdda36",
+        "https://www.computerbase.de/forum/posts/29269327/ issue": "27fe95abcfc916c3aceac1630bb27cfaa19ba13a7230e6ebd77c47bedcb31f98"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "defadb886726834a59b5e82294b07361dfa4e0c7924dd2b2e9d42404f46daa40",
+        "US": "80406f43e3d36aa74119667db6da23fc42cb02230b02fe13ffa6c4f643107e9b"
+      }
+    },
+    {
+      "id": "sennheiser-hd-569",
+      "brand": "Sennheiser",
+      "model": "HD 569",
+      "form": "over-ear",
+      "page": "https://us.sennheiser-hearing.com/products/hd-569",
+      "option": "closed-back",
+      "description": "10a1c17bf8ba0304eb6d6c13709cdb7eb06dda5824a134e90eb9df2754a63666",
+      "opinions": {
+        "https://forum.headphones.com/p/200791 comfort": "6e977a6edecf5744d112239e72faf9a2348a7cf8933c95ce715da4c800baf597",
+        "https://forum.headphones.com/p/202343 soundstage": "60cbc24b4c88ace745f6d6284da6ce2cbae3497f84d09061400b36b13510bd69",
+        "https://forum.headphones.com/p/208397 comfort": "127086290938bcd3b40dbdce1fe704dcefe7acac1e5f1e36bea7c7cd67c22a49",
+        "https://www.computerbase.de/forum/posts/25057098/ tone": "c42911f8412fb512630d56801055739ddbc673d039a4099d259919ea39930457",
+        "https://forum.mp3store.pl/topic/212284-suchawki-nauszne-przewodowe-bd-bt-do-600700-z/?do=findComment&comment=1924236 bass": "8368f96e061d9bd89c46433ba2837b2978cd99e462ddd28570861bd696ed5fc3"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "f73ec46e177fb0474a4e372b41e4f4522618234f934d546e188641f62206619f",
+        "US": "6b18718f048da9dd67b0459c282c715f47ca8e53913f4b3c068f624db3777dc7"
+      }
+    },
+    {
+      "id": "audio-technica-ath-m30x",
+      "brand": "Audio-Technica",
+      "model": "ATH-M30x",
+      "form": "over-ear",
+      "page": "https://www.audio-technica.co.jp/product/ATH-M30x",
+      "option": "standard",
+      "description": "1211e0b3db854c675a61420ab1cb6168c55ea45375ccb116d5ccc71880dca83a",
+      "opinions": {
+        "https://forum.mp3store.pl/topic/152766-nowe-pytanie-sluchawki-zamkniete/?do=findComment&comment=1533374 tone": "272140bcb865c82bff75e762bd1852004906e5dc1f0fe16bdbb185c8d79f24a4",
+        "https://www.audiosciencereview.com/forum/index.php?posts/827274/ comfort": "8b50a8e2753b6ceb8373c7477e616ebcd21bdad292aef7f44825309f1c8b16c8",
+        "https://forum.mp3store.pl/topic/148240-shure-srh440-vs-audio-technica-ath-m30x/?do=findComment&comment=1476591 tone": "34855d2b5730d2278e5ee1f3a02d8f47ee3bab5160b692062d244365b8cb03b4",
+        "https://forum.mp3store.pl/topic/116767-test-sluchawek-audio-technica-ath-m40x/?do=findComment&comment=1073633 bass": "d8a6fcb103bec2677bd85cc8541229b3b2928e48edcfffaaf3f451e511d27fc1"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "32f119e34501f69c70018adc3ecc5f568b7e2b04391d1229119e37a4f4fc2fea",
+        "US": "da8798f58308ce87b4d4ec94d80c1e9b737373f1c2ee0feaa709f7e53e3f644b"
+      }
+    },
+    {
+      "id": "beyerdynamic-dt-990-pro-x",
+      "brand": "beyerdynamic",
+      "model": "DT 990 PRO X",
+      "form": "over-ear",
+      "page": "https://global.beyerdynamic.com/p/dt-990-pro-x",
+      "option": "48 ohm",
+      "description": "d73124354093bdac3eedf4e08d544ad586e9421b9c1d0723314095bc677baeef",
+      "opinions": {
+        "https://www.computerbase.de/forum/posts/31068795/ treble": "809e53439cb4faa2e4d7c65321b611193f8f2633e1038caa1505e5be19ba992d"
+      },
+      "videos": {},
+      "prices": {
+        "DE": "c279a03a9a616f6a37439602593970150b3cdc9131d53eebbc09a691a77e1c33",
+        "US": "ac286c4dfd967d2ec8dd8234d72239d980dcf0a40d99bbc9c42fea320a49fe12"
+      }
+    },
+    {
+      "id": "austrian-audio-hi-x65",
+      "brand": "Austrian Audio",
+      "model": "Hi-X65",
+      "form": "over-ear",
+      "page": "https://austrian.audio/product/hi-x65/",
+      "option": "open-back",
+      "description": "71b1863feea212af8050ea1992c40a6618ed4f4b69455104e69448ef78e0024b",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/895435/ treble": "e218d7c0e2ba494321c760f866efb5074b97051bacb41d885ad085a465039c3c",
+        "https://www.audiosciencereview.com/forum/index.php?posts/900059/ issue": "9fe189d87cacb84ce78f248bf9fa48af1283b0012d765d864636dc2020cb3ff8",
+        "https://www.audiosciencereview.com/forum/index.php?posts/1508012/ durability": "e8825eeb3509d2deb1a90c053fdaae01c59c0620bc332bf5cb4a40bf6a44724b",
+        "https://forum.headphones.com/p/160380 comfort": "4357420be0f24287d278395d8d628ca381f8cb63c6dc32f64d03916fa3b5d5e9",
+        "https://forum.headphones.com/p/156405 comfort": "76554edcefaae71e89d2e56fb684465735910af1ada256b3891f7182e3a2ff39"
+      },
+      "videos": {},
+      "prices": {
+        "EU": "5af99348943c99423fec45e6117c6b8f7d6f2503e7839fffa61f536010c0a499",
+        "US": "38e03a2d078e6d15fa41f1865eb2f1987caf400f35a7e0fb54aef6d1305f8551"
+      }
+    },
+    {
+      "id": "austrian-audio-hi-x55",
+      "brand": "Austrian Audio",
+      "model": "Hi-X55",
+      "form": "over-ear",
+      "page": "https://austrian.audio/product/hi-x55/",
+      "option": "closed-back",
+      "description": "3b9aa19a35cf688785994912b8fc57e47b516548ee8f5f2d0c1941b98974d9a4",
+      "opinions": {
+        "https://www.audiosciencereview.com/forum/index.php?posts/780791/ comfort": "74406ec11636308c8a190ed3524c510b508184f81fe660dbeaaa0a233b6e2b69",
+        "https://www.audiosciencereview.com/forum/index.php?posts/902069/ durability": "4ecb3ff94625ecf39eaa3caebc8f7e1f9218e23bd7d1ffa80106da2b204c444c",
+        "https://forum.mp3store.pl/topic/179740-austrian-audio-hi-x55-pierwsze-wrazenia/?do=findComment&comment=1660908 tone": "29e1cdd5856b782360cd4e7914eab81ed143348b66adb5c266a3dfb9bf597f42"
+      },
+      "videos": {},
+      "prices": {
+        "EU": "053927d5fa6ff6c7f50f777a3829c45ed618d6eaba203b278b5ab7bb24f839be",
+        "US": "b0b19560477429e69066ca275529bec8520f8810c7e6a2530b24520a7cfda628"
+      }
+    },
+    {
+      "id": "austrian-audio-hi-x20",
+      "brand": "Austrian Audio",
+      "model": "Hi-X20",
+      "form": "over-ear",
+      "page": "https://austrian.audio/product/hi-x20/",
+      "option": "closed-back",
+      "description": "b992eb37288e1fe292599314eb4d89f496e8e80639bb8e7d51e7d5537c67c585",
+      "opinions": {},
+      "videos": {},
+      "prices": {
+        "EU": "bfa2a02fedd06e3a6c8a8a1680dd3c591c92878a7296961a90527ba5eca8e016",
+        "US": "68851b228bc26e940a93e0c0cfab0ee554a52504c086465c5bc961143ad69558"
+      }
     }
   ]
 }

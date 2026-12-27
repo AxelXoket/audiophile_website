@@ -94,6 +94,6 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
             .Select(v => v.Id).ToArray();
         var index = After == null ? 0 : Array.IndexOf(sorted, After.Id) + 1;
         return new(sorted.Skip(index).Take(Limit).ToArray(), sorted.Length > index + Limit, until, [], [],
-            After != null && index == 0);
+            After != null && index == 0, eligible.Length);
     }
 }
