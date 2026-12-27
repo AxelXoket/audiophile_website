@@ -138,7 +138,7 @@ dotnet worker/bin/Debug/net10.0/CatalogWorker.dll serve
 
 Before opening a listener, `serve` checks a single PostgreSQL target with an explicit database and login. Set `SSL Mode=VerifyFull` for every host except the literal addresses `127.0.0.1` and `::1`. This includes `localhost`.
 
-Give the login only direct, inherited membership in `catalog_reader` without delegation. Keep other application schemas private. The check requires access to all five public read functions and rejects administrative roles, schema creation and table or column write grants in application schemas. Reader connections default to read-only transactions. Invalid configuration exits with code 2. A failed database check exits with code 1. Neither prints a listening address.
+Give the login only direct, inherited membership in `catalog_reader` without delegation. Keep other application schemas private. The check requires access to all five public read functions and rejects administrative roles, schema creation and table or column write grants in application schemas. Reader connections default to read-only transactions and keep their query plans from one request to the next. Two of them stay ready after a quiet time, each for up to an hour. Invalid configuration exits with code 2. A failed database check exits with code 1. Neither prints a listening address.
 
 This startup check does not monitor subsequent permission changes or data freshness. Keep database permissions restricted and restart the reader after changing its login or role grants.
 

@@ -250,4 +250,87 @@ public sealed partial class CatalogTests
         Assert.Empty(await Filter("driver=planar"));
         await app.StopAsync(Cancel);
     }
+
+    // The live site answers over a few connections that keep their plans. No kept plan may remember an earlier answer.
+    [Fact]
+    public async Task AKeptConnectionForgetsAValueWhenItsPermissionEnds()
+    {
+        const Usage searchable = FieldAccess | Usage.Search;
+        var db = await WithEvidence();
+        await using var rights = await fixture.Connect(db, "test_rights");
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var reader = LiveReader(db, seconds: 10);
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<int> Found(string filter = "&maxWeight=25") =>
+            (int)(await client.GetFromJsonAsync<JsonNode>("products" + DestinationQuery + filter, Cancel))!["total"]!;
+        async Task Allow(long version, Usage second = searchable)
+        {
+            foreach (var name in new[] { "a", "b" })
+            {
+                await Execute(rights, $"""
+                    SELECT rights.set_field('{name}','weight',2,{version},{(int)(name == "b" ? second : searchable)},'{name}','{name}.invalid','terms',now()+interval '1 day')
+                    """);
+                var entry = Claim(name, Weight, version - 1) with { SourceVersion = 2, FieldVersion = version };
+                Assert.Equal("recorded", await RecordFieldAsync(writer, entry, Cancel));
+            }
+        }
+        foreach (var name in new[] { "a", "b" })
+            await ChangeGrantAsync(rights, name, new(2, searchable, Now.AddDays(1)), Cancel);
+        await Allow(2);
+        var all = await Found("");
+        // PostgreSQL settles on a kept plan after five runs.
+        for (var run = 0; run < 8; run++) Assert.Equal(1, await Found());
+
+        // Both permissions end now. A plan that remembers when it was made would still count them.
+        await using var admin = await fixture.Connect(db);
+        await Execute(admin, "UPDATE rights.field_grant SET expires_at=clock_timestamp() WHERE field='weight'");
+        Assert.Equal(0, await Found());
+
+        // The second document counts for a filter only with its own permission to be searched.
+        await Allow(3, second: FieldAccess);
+        Assert.Equal(0, await Found());
+        await Allow(4);
+        Assert.Equal(1, await Found());
+        await ChangeGrantAsync(rights, "b", new(3, Usage.None, Now.AddDays(1)), Cancel);
+        Assert.Equal(0, await Found());
+        Assert.Equal(all, await Found(""));
+        await app.StopAsync(Cancel);
+    }
+
+    // A document meets the others about the same value. While it met every document of the list, a request ran out of time here.
+    [Fact]
+    public async Task AFilterReadsThousandsOfValuesWithinTheTimeOfOneRequest()
+    {
+        const int flags = (int)(FieldAccess | Usage.Search);
+        var db = await WithEvidence();
+        await using (var admin = await fixture.Connect(db))
+            await Execute(admin, $"""
+                SET session_replication_role=replica;
+                UPDATE rights.source SET allowed={flags} WHERE source IN ('a','b');
+                UPDATE rights.field_grant SET allowed={flags} WHERE field='weight';
+                CREATE TEMP TABLE model AS SELECT id,i,jsonb_build_object('Id',id,'Brand','Test','Model',id,'Form','over-ear') AS body
+                    FROM generate_series(1,6000) i, LATERAL (SELECT 'many-'||i AS id) name;
+                INSERT INTO projection.variant(id,body) SELECT id,body FROM model;
+                INSERT INTO projection.hardware(id,variant,version,revision) SELECT id,body,1,'v1' FROM model;
+                INSERT INTO projection.evidence(source,id,field,sequence,field_version,hardware_version,digest,url,observed_at,body)
+                    SELECT source,id,'weight',1,1,1,repeat(source,64),'https://'||source||'.invalid/product',now()-interval '1 day',
+                        jsonb_build_object('Revision','v1','Kind','weight','Unit','g','Number',i,'Label',NULL,'Curve',NULL)
+                    FROM model,unnest(ARRAY['a','b']) source;
+                INSERT INTO projection.evidence_head SELECT id,'weight',source,1 FROM model,unnest(ARRAY['a','b']) source;
+                ANALYZE
+                """);
+        await using var reader = LiveReader(db, seconds: 5);
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        var page = await client.GetFromJsonAsync<JsonNode>("products" + DestinationQuery + "&limit=36&maxWeight=1000", Cancel);
+        Assert.Equal((1000, 36), ((int)page!["total"]!, page["data"]!.AsArray().Count));
+        await app.StopAsync(Cancel);
+    }
+
+    private NpgsqlDataSource LiveReader(string db, int seconds) => ReaderDatabase.Configure(
+        new NpgsqlConnectionStringBuilder(fixture.Connection(db, "test_reader"))
+            { Pooling = true, MaxPoolSize = 1, CommandTimeout = seconds }.ConnectionString)!;
 }

@@ -44,7 +44,14 @@ internal static class ReaderDatabase
                 return null;
 
             settings.SearchPath = "pg_catalog";
-            if (readOnly) settings.Options = (settings.Options + " -c default_transaction_read_only=on").TrimStart();
+            if (readOnly)
+            {
+                settings.Options = (settings.Options + " -c default_transaction_read_only=on").TrimStart();
+                // A reader changes nothing in its session. It keeps the plans of its queries from one request to the next, and the
+                // two connections that a page of the catalog uses stay open after a quiet time.
+                settings.NoResetOnClose = true;
+                settings.MinPoolSize = Math.Max(settings.MinPoolSize, Math.Min(2, settings.MaxPoolSize));
+            }
             return new NpgsqlDataSourceBuilder(settings.ConnectionString) { Name = readOnly ? "catalog.read" : "catalog.worker" }.Build();
         }
         catch (Exception error) when (error is ArgumentException or FormatException or OverflowException or

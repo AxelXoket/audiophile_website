@@ -84,6 +84,37 @@ public sealed partial class CatalogTests
         timing.Check(photos ? 2 : 1);
     }
 
+    // Kept plans belong to the session. The reader changes nothing there, so it alone gives a connection back as it is.
+    [Theory]
+    [InlineData(true, "kept on")]
+    [InlineData(false, " off")]
+    public async Task OnlyTheReaderKeepsItsSession(bool readOnly, string expected)
+    {
+        var db = await Published();
+        await using var data = ReaderDatabase.Configure(new NpgsqlConnectionStringBuilder(fixture.Connection(db, "test_reader"))
+            { Pooling = true, MaxPoolSize = 1 }.ConnectionString, readOnly)!;
+        async Task<string> Ask(string sql)
+        {
+            await using var command = data.CreateCommand(sql);
+            return (string)(await command.ExecuteScalarAsync(Cancel))!;
+        }
+        var session = await Ask("SELECT pg_backend_pid()||set_config('catalog.note','kept',false)");
+        Assert.Equal(session, await Ask("SELECT pg_backend_pid()||'kept'"));
+        Assert.Equal(expected, await Ask("SELECT current_setting('catalog.note',true)||' '||current_setting('transaction_read_only')"));
+    }
+
+    [Theory]
+    [InlineData(30, true, 2)]
+    [InlineData(1, true, 1)]
+    [InlineData(30, false, 0)]
+    public void TheReaderKeepsTwoConnectionsReady(int most, bool readOnly, int ready)
+    {
+        using var data = ReaderDatabase.Configure(new NpgsqlConnectionStringBuilder(fixture.Connection("postgres", "test_reader"))
+            { Pooling = true, MaxPoolSize = most }.ConnectionString, readOnly)!;
+        var pool = new NpgsqlConnectionStringBuilder(data.ConnectionString);
+        Assert.Equal((ready, most), (pool.MinPoolSize, pool.MaxPoolSize));
+    }
+
     [Theory]
     [InlineData("accounts")]
     [InlineData("catalog.worker")]
