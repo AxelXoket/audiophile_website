@@ -367,8 +367,8 @@ const scenarios = {
       assert.deepEqual((await part.locator("li").allTextContents()).map(line => line.replace(/\s+/g," ").trim()),lines);
       assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34","threads/56"].map(name => "https://example.org/"+name));
       assert.equal(await part.getByText("Light clamp, dull low end.").count(),1);
-      // Every opinion ends with its source and its day. Only the word of a professional is announced.
-      const day = path.startsWith("/tr") ? "20 Ara 2026" : "20 Dec 2026", expert = path.startsWith("/tr") ? "Uzman incelemesi · " : "Expert review · ";
+      // Every opinion ends with its source and the day of the last check. Only the word of a professional is announced.
+      const day = path.startsWith("/tr") ? "Son kontrol: 20 Ara 2026" : "Last checked: 20 Dec 2026", expert = path.startsWith("/tr") ? "Uzman incelemesi · " : "Expert review · ";
       assert.deepEqual(await part.locator("p").allInnerTexts(),["Light clamp, dull low end.\nFixture Test · "+day,expert+"Fixture Test · "+day,"Fixture Test · "+day],"the line of an opinion");
       assert.equal(await page.getByText(/^(Catalog ID|Katalog kodu)/).count(),0,"no internal number");
       if (capture) await part.screenshot({path:join(capture,"opinions-"+path.slice(1,3)+".png")});
