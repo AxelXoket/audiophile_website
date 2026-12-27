@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { openPanels } from "./screen-matrix.mjs";
 import { build } from "vite";
 
 // Exercise the product component with a delayed poll and no external server.
@@ -27,6 +28,7 @@ const browser = await chromium.launch({ executablePath:process.env.WEB_TEST_BROW
     "--host-resolver-rules=MAP * ~NOTFOUND"] });
 try {
   const profile = await browser.newContext({serviceWorkers:"block",offline:true});
+  await profile.addInitScript(openPanels);
   const requests = [];
   await profile.route("**/*",route => { requests.push(true);return route.abort(); });
   for (const status of [200,503,401]) {

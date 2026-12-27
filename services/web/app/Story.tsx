@@ -1,13 +1,30 @@
-import { Fragment, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { Icon } from "./Icons";
+import { turn, turned } from "./useCatalog";
 import { parts, type Product } from "./catalogDesign";
 import { Pending } from "./Pending";
 import { LocalTime, Site } from "./Reading";
+import s from "./atelier.module.css";
 import c from "./studio.module.css";
 
 type Clip = NonNullable<Product["reviewVideo"]>;
 
-function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
-  const [open, play] = useState(false);
+/** One panel of a model's page, card or quick view. The browser opens and closes it, and what stands inside keeps its state meanwhile.
+    A page that hides drops its content, so the panel finds under its `name` how the reader left it. `label` names the inside where the
+    heading alone says too little, `inside` reaches it, and `shut` hears that the panel closed. */
+export function Fold({ name, title, count, label = title, look, open, inside, shut, children }: {
+  name: string; title: string; count?: string | number; label?: string; look?: string; open?: boolean; inside?: Ref<HTMLElement>; shut?: () => void; children: ReactNode;
+}) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  // The browser opens a panel also before the page has started. Such a panel stays as the reader set it.
+  useLayoutEffect(() => { const box = panel.current!; turn(name, box.open = turned()[name] ?? box.open); }, []);
+  return <details ref={panel} className={c.fold} open={open} onToggle={({ currentTarget }) => { turn(name,currentTarget.open); if (!currentTarget.open) shut?.(); }}>
+    <summary className={s.lined}><h2>{title}</h2>{!!count && <span>· {count}</span>}<Icon name="down" size={18}/></summary>
+    <section ref={inside} tabIndex={-1} className={look} aria-label={label}>{children}</section>
+  </details>;
+}
+
+function ReviewPlayer({ clip, tr, open, play }: { clip: Clip; tr: boolean; open: boolean; play: (open: boolean) => void }) {
   const [ready, setReady] = useState(false);
   return <>
     <p>{tr ? "Oynatıcıyı açınca tarayıcın YouTube’a bağlanır." : "Opening the player connects your browser to YouTube."}</p>
@@ -65,33 +82,51 @@ function pieces(item: Text, tr: boolean, joined = false) {
 /** The six pieces of a product's description, for a comparison that sets each part beside the same part of the other models. */
 export const summary = ({ editorial }: Product, tr: boolean) => editorial?.map(item => pieces(item,tr)).find(Boolean);
 
-/** The description and the linked opinions of one product. A document appears once, however many topics it covers.
-    With `apart` a description in parts stands elsewhere on the page. */
-export function Story({ product: { editorial, reviews, opinions }, tr, apart = false }: { product: Product; tr: boolean; apart?: boolean }) {
+/** The texts of a product that stand as they came, and with `whole` a description in parts too. */
+const texts = ({ editorial }: Product, tr: boolean, whole: boolean) => editorial?.map(item => {
+  // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
+  const blocks = pieces(item,tr,true);
+  return blocks ? whole && <Fragment key={item.digest}>{blocks}</Fragment> :
+    <p className={c.reading} key={item.digest}>{item.body}<br /><Origin item={item} tr={tr}/></p>;
+}).filter(Boolean) ?? [];
+
+/** The linked opinions of one product. A document appears once, however many topics it covers. */
+function documents({ reviews, opinions }: Product) {
   // A copy is not counted, but it keeps its link.
   const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string; posted?: string }[] =
     [...reviews ?? [],...opinions?.flatMap(({ category, references }) => references.map(item => ({ ...item, category }))) ?? []];
-  const documents = [...new Map(listed.map(item => [item.url,item])).values()], title = tr ? "Dinleyici görüşleri" : "Listener opinions";
+  return [...new Map(listed.map(item => [item.url,item])).values()];
+}
+/** With `expert` the heading above already says that professionals speak. Otherwise listeners do, and a review by a professional is named. */
+const Opinions = ({ product, tr, expert = false }: { product: Product; tr: boolean; expert?: boolean }) => <>
+  {product.opinions && <Tally groups={product.opinions} tr={tr}/>}
+  {documents(product).map(review => <p className={c.opinion} key={review.url}>
+    {review.summary && <>{review.summary}<br /></>}
+    {/* The first day is the one of the post, the last one of the last check. */}
+    {review.category === "expert" && !expert && (tr ? "Uzman incelemesi · " : "Expert review · ")}
+    <a href={review.url} rel="noreferrer">{review.source} <Site name={review.license}/></a> · {review.posted && <>{tr ? "Yazıldı: " : "Written: "}<LocalTime day value={review.posted} tr={tr}/> · </>}
+    {tr ? "Son kontrol: " : "Last checked: "}<LocalTime day value={review.observedAt} tr={tr}/>
+  </p>)}
+</>;
+
+/** The panels of the description and the opinions. The description starts open, and a panel without content is left out. */
+export function Story({ product, tr }: { product: Product; tr: boolean }) {
+  const told = texts(product,tr,true), voices = documents(product), expert = voices.every(voice => voice.category === "expert"), at = product.variant.id;
   return <>
-    {editorial?.map(item => {
-      // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
-      const blocks = pieces(item,tr,true);
-      return blocks ? !apart && <Fragment key={item.digest}>{blocks}</Fragment> :
-        <p className={c.reading} key={item.digest}>{item.body}<br /><Origin item={item} tr={tr}/></p>;
-    })}
-    {/* A comparison keeps the place of a model without opinions, as it does for the measurements. */}
-    {apart && !documents.length && <section aria-label={title}><h3>{title}</h3><p>{tr ? "Görüş yok." : "No opinions."}</p></section>}
-    {!!documents.length && <section aria-label={title}>
-      <h3>{title}</h3>
-      {opinions && <Tally groups={opinions} tr={tr}/>}
-      {documents.map(review => <p className={c.opinion} key={review.url}>
-        {review.summary && <>{review.summary}<br /></>}
-        {/* The heading says that listeners speak here, so only a review by a professional is named. The first day is the one of the post, the last one of the last check. */}
-        {review.category === "expert" && (tr ? "Uzman incelemesi · " : "Expert review · ")}
-        <a href={review.url} rel="noreferrer">{review.source} <Site name={review.license}/></a> · {review.posted && <>{tr ? "Yazıldı: " : "Written: "}<LocalTime day value={review.posted} tr={tr}/> · </>}
-        {tr ? "Son kontrol: " : "Last checked: "}<LocalTime day value={review.observedAt} tr={tr}/>
-      </p>)}
-    </section>}
+    {!!told.length && <Fold name={at + "/text"} title={tr ? "Açıklama" : "Description"} open>{told}</Fold>}
+    {!!voices.length && <Fold name={at + "/opinions"} count={voices.length} title={expert ? tr ? "Uzman incelemeleri" : "Expert reviews" :
+      tr ? "Forum yorumları" : "Forum opinions"}><Opinions product={product} tr={tr} expert={expert}/></Fold>}
+  </>;
+}
+
+/** The opinions in a comparison, which reads model against model and folds nothing. Its descriptions stand part by part elsewhere on the page.
+    With `level` a model without opinions keeps its place, as it does for the measurements. */
+export function Beside({ product, tr, level }: { product: Product; tr: boolean; level: boolean }) {
+  const title = tr ? "Dinleyici görüşleri" : "Listener opinions", some = !!documents(product).length;
+  return <>
+    {texts(product,tr,false)}
+    {(some || level) && <section aria-label={title}><h3>{title}</h3>
+      {some ? <Opinions product={product} tr={tr}/> : <p>{tr ? "Görüş yok." : "No opinions."}</p>}</section>}
   </>;
 }
 
@@ -105,15 +140,16 @@ const ties: Record<string, [string, string]> = {
   sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["Kanalın üreticiyle ilişkisi bilinmiyor","The channel's ties to the maker are unknown"]
 };
 
-/** Pass `watch` where the page cannot host the player, and `silent` for a model that nobody described. YouTube needs at least 200 by 200 pixels. */
-export function VideoReview({ clip, tr, watch, silent }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string; silent: boolean }) {
-  if (!clip) return silent ? null : <p>{tr ? "Doğrulanmış video incelemesi yok." : "No verified video review available."}</p>;
-  return <section aria-label={tr ? "Video incelemesi" : "Video review"}>
-    <h3>{tr ? "Video incelemesi" : "Video review"}</h3>
+/** The panel of the video review. Pass `watch` where the page cannot host the player. YouTube needs at least 200 by 200 pixels.
+    A closed panel would go on playing out of sight, so the player closes with it. */
+export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string }) {
+  const [open, play] = useState(false);
+  if (!clip) return null;
+  return <Fold name={clip.variantId + "/video"} title={tr ? "Video incelemesi" : "Video review"} shut={() => play(false)}>
     <p>{clip.channel} · <LocalTime day value={clip.publishedAt} tr={tr}/> · {kinds[clip.method][+!tr]}</p>
     {ties[clip.disclosure] && <p>{ties[clip.disclosure][+!tr]}</p>}
-    {watch ? <a className={c.toVideo} href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr}/>}
+    {watch ? <a className={c.toVideo} href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr} open={open} play={play}/>}
     <p>{tr ? "Kaynak" : "Source"} <a href={"https://www.youtube.com/watch?v=" + clip.videoId} rel="noreferrer">
       {clip.channel} · YouTube</a></p>
-  </section>;
+  </Fold>;
 }

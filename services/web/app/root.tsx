@@ -5,8 +5,12 @@ import { modelTitle, pageHead, pageTitle } from "./journey";
 import { Broken } from "./lost";
 import card from "./assets/mark/card/hero.webp";
 import icon from "./assets/mark/icon/hero.webp";
+import plex from "./assets/plex.ttf";
+import space from "./assets/space.ttf";
 
-export const links: Route.LinksFunction = () => [{ rel:"icon", type:"image/webp", href:icon }, { rel:"apple-touch-icon", href:icon }];
+// Every page is set in these two. A letter that arrives after the first frame moves the menu.
+const letters = [space, plex].map(href => ({ rel:"preload", as:"font", type:"font/ttf", href, crossOrigin:"anonymous" as const }));
+export const links: Route.LinksFunction = () => [...letters, { rel:"icon", type:"image/webp", href:icon }, { rel:"apple-touch-icon", href:icon }];
 
 export function loader({ request }: Route.LoaderArgs) {
   const path = new URL(request.url).pathname;
@@ -29,7 +33,21 @@ const allowTransition = `try {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync("@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}");
   document.adoptedStyleSheets.push(sheet);
-} catch {}`;
+} catch {}
+// Only the page that leaves becomes a picture, and it fades over the next one. A picture of the next page would be drawn anew in every frame.
+addEventListener("pageswap", () => { document.documentElement.style.viewTransitionName = "root"; });
+addEventListener("pagereveal", () => { document.documentElement.style.viewTransitionName = ""; });
+`;
+
+// The browser moves the mark of the menu by its place and its width, and a changing width is drawn by the page, which is busy
+// starting. The same way as a transform alone runs beside the page.
+const smoothMark = `addEventListener("pagereveal", event => event.viewTransition?.ready.then(() => {
+  const way = document.getAnimations().find(item => item.effect.pseudoElement === "::view-transition-group(nav-mark)")?.effect;
+  if (!way) return;
+  const [from, to] = way.getKeyframes();
+  way.setKeyframes([{ offset:0, transform:from.transform + " scaleX(" + parseFloat(from.width)/parseFloat(to.width) + ")", easing:from.easing }]);
+}).catch(() => {}));
+`;
 
 // Back and Forward between two places of one page are the browser's own work. The router would ask the
 // server for the page again, no address answers that, and the page would be lost. This listener is the
@@ -39,8 +57,33 @@ const keepPlace = `{
   addEventListener("popstate", event => { if (location.pathname === here) event.stopImmediatePropagation(); }, true);
 }`;
 
+// A page opened by a link shows what the server has just read, from its first frame on. Every other way to a page waits for a read of
+// its own: Back, a reload, a tab in the background and a browser without scripts. The document knows the cards alone, so a reader
+// who chose the list waits as well. If the page has not taken over by the time of its next read, the content is hidden again.
+const showFresh = (left: number) => `{
+  const page = document.documentElement, hide = () => {
+    if (page.dataset.fresh === undefined || page.dataset.opened !== undefined) return;
+    // The reader may come back to this place, and a page without its content has no height that could tell it. See useCatalog.ts.
+    try {
+      sessionStorage.setItem("catalog.places", JSON.stringify([...JSON.parse(sessionStorage.getItem("catalog.places") ?? "[]"), [visit, scrollY]].slice(-50)));
+    } catch {}
+    delete page.dataset.fresh;
+  };
+  const rest = ${Math.min(left, 15000)} - performance.now();
+  const visit = crypto.randomUUID();
+  let list = false;
+  try { list = location.pathname.endsWith("/catalog") && sessionStorage.getItem("catalog.layout") === "list"; } catch {}
+  if (rest > 0 && !list && !document.hidden && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+    page.dataset.fresh = Date.now() - performance.now();
+    history.replaceState({ ...history.state, visit }, "");
+    setTimeout(hide, rest);
+    addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", hide);
+  }
+}`;
+
 /** What the page's own read answered, as far as the head needs it. A catalog has items, a product has one row. */
-type Shown = { ok?: boolean; items?: unknown[]; rows?: { variant: { brand: string; model: string } }[] } | null | undefined;
+type Shown = { ok?: boolean; remaining?: number; items?: unknown[]; rows?: { variant: { brand: string; model: string } }[] } | null | undefined;
 
 // One shell for every page and for the page that stands in when one of them fails.
 export function Layout({ children }: { children: ReactNode }) {
@@ -66,7 +109,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <link rel="alternate" hrefLang="tr" href={origin + head.addresses.tr} />
       <link rel="alternate" hrefLang="en" href={origin + head.addresses.en} />
     </>}
-    <script nonce={nonce}>{restoreTheme + allowTransition + keepPlace}</script>
+    <script nonce={nonce}>{restoreTheme + allowTransition + smoothMark + keepPlace + (shown?.ok && shown.remaining ? showFresh(shown.remaining) : "")}</script>
     <Links nonce={nonce} />
   </head><body><main>{children}</main><Scripts nonce={nonce} /></body></html>;
 }

@@ -76,6 +76,8 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
   const page: Record<string, unknown> = { lang };
   for (const key of new Set(params.keys())) {
     const values = params.getAll(key);
+    // A form that is sent before the page has started also sends a search without words.
+    if (key === "q" && values.length === 1 && !values[0].trim()) continue;
     check(values.length <= 16 && values.every(v => v.trim() && v.length <= (key === "after" ? 1024 : 100)), 400);
     if (["form", "brand", "driver", "enclosure"].includes(key)) {
       page[key] = [...new Set(values.map(value => value.trim().toLowerCase()))].sort();

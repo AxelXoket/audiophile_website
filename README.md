@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2347_passed-success?style=flat-square" alt="2347 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-313_passed-success?style=flat-square" alt="313 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2354_passed-success?style=flat-square" alt="2354 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-319_passed-success?style=flat-square" alt="319 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -49,7 +49,7 @@ The site runs on one Windows computer today, with a database that stays. Prices 
 **Catalog**
 
 - [Browse, search and filter](services/public-api/README.md#paging-and-filters) by brand, form, driver, enclosure, weight, stock and delivered price.
-- Scroll inside a card to read its specifications, description, opinions, video and comments without leaving the list.
+- Open a card to read its specifications without leaving the list. Its description, opinions, video and comments wait in panels, and several cards stay open side by side.
 - Compare two to five models side by side, with one of them as the reference.
 - Turn the spiral of 24 illustrated headphones on the home page and open a model from it.
 - Use every page in Turkish or English, in a light or a dark theme, on a desktop or a phone.
@@ -214,9 +214,9 @@ The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,347 passed |
+| Database and service tests | 2,354 passed |
 | Catalog checks | No failures |
-| Web unit tests | 313 passed |
+| Web unit tests | 319 passed |
 | Content tests | 45 passed |
 | Browser checks | 17 separate checks passed |
 | Complete site over HTTPS | 2 passed |

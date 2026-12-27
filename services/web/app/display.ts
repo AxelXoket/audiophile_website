@@ -4,7 +4,9 @@ const recheckMs = 15_000;
 // This does not require the browser clock to agree with the server.
 export function watchDisplay<T extends { remaining: number }>(
   read: (signal: AbortSignal) => Promise<T>,
-  show: (page: T | null, error?: unknown) => void
+  show: (page: T | null, error?: unknown) => void,
+  // What the document came with, and the milliseconds since it was asked for. It counts as the first answer.
+  first?: { page: T; spent: number }
 ) {
   let active: AbortController | undefined;
   let refresh: number | undefined;
@@ -18,6 +20,18 @@ export function watchDisplay<T extends { remaining: number }>(
     active = undefined;
   }
 
+  function take(page: T, spent: number, next = recheckMs) {
+    const left = Math.floor(page.remaining - spent);
+    if (!(left > 0)) throw new Error("Expired catalog response");
+    window.clearTimeout(expiry);
+    expiry = window.setTimeout(() => {
+      show(null);
+      void check();
+    }, left);
+    if (left > next) refresh = window.setTimeout(check, next);
+    show(page);
+  }
+
   async function check() {
     if (suspended || active) return;
     const controller = active = new AbortController();
@@ -26,16 +40,7 @@ export function watchDisplay<T extends { remaining: number }>(
     try {
       const page = await read(controller.signal);
       if (controller.signal.aborted) return;
-      const elapsed = Math.max(performance.now() - start, Date.now() - wall);
-      const left = Math.floor(page.remaining - elapsed);
-      if (!(left > 0)) throw new Error("Expired catalog response");
-      window.clearTimeout(expiry);
-      expiry = window.setTimeout(() => {
-        show(null);
-        void check();
-      }, left);
-      if (left > recheckMs) refresh = window.setTimeout(check, recheckMs);
-      show(page);
+      take(page, Math.max(performance.now() - start, Date.now() - wall));
     } catch (error) {
       if (controller.signal.aborted) return;
       window.clearTimeout(expiry);
@@ -68,7 +73,10 @@ export function watchDisplay<T extends { remaining: number }>(
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", restore);
   document.addEventListener("visibilitychange", visibility);
-  resume();
+  if (first && !document.hidden && first.page.remaining - first.spent >= 1) {
+    suspended = false;
+    take(first.page, first.spent, Math.max(0, recheckMs - first.spent));
+  } else resume();
   return () => {
     suspended = true;
     clear();

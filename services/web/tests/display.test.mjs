@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { watchDisplay } from "../app/display.ts";
 import { displayTime } from "../app/catalog.ts";
 
-function fixture(t) {
+function fixture(t, first) {
   let time = 0;
   const doc = Object.assign(new EventTarget(), { hidden: false });
   const timers = new Map();
@@ -22,7 +22,7 @@ function fixture(t) {
     const pending = Promise.withResolvers();
     requests.push({ ...pending, signal });
     return pending.promise;
-  }, page => updates.push(page?.id ?? null));
+  }, page => updates.push(page?.id ?? null), first);
   const stop = start();
   t.after(() => {
     stop();
@@ -63,6 +63,45 @@ test("an open page hides at expiry including time in transit", async t => {
   assert.deepEqual(f.updates, ["first", null]);
   await f.reply(1, "second");
   assert.deepEqual(f.updates, ["first", null, "second"]);
+});
+
+test("what came with the document counts as the first answer, from the time it was asked for", async t => {
+  const f = fixture(t, { page: { id: "sent", remaining: 60_000 }, spent: 400 });
+  assert.deepEqual([f.updates, f.requests.length], [["sent"], 0]);
+  f.advance(14_599);
+  assert.equal(f.requests.length, 0);
+  f.advance(1);
+  assert.equal(f.requests.length, 1);
+  await f.reply(0, "read");
+  assert.deepEqual(f.updates, ["sent", "read"]);
+  f.advance(14_999);
+  assert.equal(f.requests.length, 1);
+  f.advance(1);
+  assert.equal(f.requests.length, 2);
+});
+
+test("what came with the document leaves at its own deadline", t => {
+  const f = fixture(t, { page: { id: "sent", remaining: 9000 }, spent: 1000 });
+  f.advance(7999);
+  assert.deepEqual([f.updates, f.requests.length], [["sent"], 0]);
+  f.advance(1);
+  assert.deepEqual([f.updates, f.requests.length], [["sent", null], 1]);
+});
+
+for (const [spent, remaining] of [[500, 500], [500.4, 501], [900, 400]]) test("a document that came too late waits for a read, " + spent + " of " + remaining, t => {
+  const f = fixture(t, { page: { id: "sent", remaining }, spent });
+  assert.deepEqual([f.updates, f.requests.length], [[], 1]);
+});
+
+test("what came with a document leaves with the page and is read again on return", async t => {
+  const f = fixture(t, { page: { id: "sent", remaining: 60_000 }, spent: 100 });
+  f.hide();
+  assert.deepEqual([f.updates, f.requests.length], [["sent", null], 0]);
+  f.advance(20_000);
+  assert.equal(f.requests.length, 0);
+  f.show();
+  await f.reply(0, "fresh");
+  assert.deepEqual(f.updates, ["sent", null, "fresh"]);
 });
 
 test("never display a response already expired in transit", async t => {

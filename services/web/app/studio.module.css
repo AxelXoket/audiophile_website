@@ -36,11 +36,15 @@ a.switchEntry,.plans a{color:var(--signal)}
 .links{margin:18px 0;gap:10px}.links a,.links button{padding:10px 16px}
 .desk{display:grid;grid-template-columns:minmax(185px,20%) minmax(0,1fr);gap:6%;padding-block:clamp(24px,3vw,60px);align-items:start}
 /* A visitor may turn out to be a guest or a member. Show neither layout before the answer. */
-.unsettled{min-height:60svh;padding-block:clamp(24px,3vw,60px)}
+.unsettled{padding-block:clamp(24px,3vw,60px)}
 .unsettled h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The link onward waits out an ordinary redirect. It shows when the next page is slow or was stopped. */
 .unsettled a{display:flex;align-items:center;width:max-content;min-height:44px;margin-top:12px;animation:late 1.5s step-end both}
 @keyframes late{from{visibility:hidden}}
+/* A page that is being left stays as it is. The wave lies over the middle of the window. */
+.leaving{position:fixed;inset:0;z-index:2;display:grid;place-items:center;pointer-events:none;
+  >*{pointer-events:auto;width:min(92%,560px);padding-block:44px;background:var(--ground);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 26px var(--shade)}
+}
 .desk:not(:has(>.side)){grid-template-columns:minmax(0,1fr)}
 .side{display:grid;gap:8px}
 .side a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:10px 14px;text-decoration:none;font-weight:500}
@@ -128,6 +132,8 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .state{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .wait,.pulse{display:flex;align-items:center;justify-content:center;gap:12px;min-width:0;color:var(--sub);font-size:14px}
 .wait{min-height:245px;flex-direction:column}.wait [data-signal]{width:min(82%,460px);height:142px}
+/* On a whole page the wave alone is the middle, and the word hangs below it. */
+.wait:not(.sheet *){display:block;min-height:0;position:relative;text-align:center;>[data-signal]{margin-inline:auto}>:last-child{position:absolute;inset:calc(50% + 83px) 0 auto}}
 .pulse{min-height:54px;flex-wrap:wrap}.pulse [data-signal]{width:min(54%,178px);height:48px}
 .preview{pointer-events:none;user-select:none;margin-top:22px;padding:0 0 clamp(12px,2vw,26px);display:flow-root}
 .toolbar,.toolbar span,.composer>div,.composer span,.suggestions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -203,6 +209,26 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .detail .specifications dl{margin-top:2px}
 /* On a product page the measures follow its buttons. */
 .detail .product .specifications dl{margin-top:16px}
+/* The panels of a model. A panel's heading takes its look from the button block, as words over a line. */
+.folds{display:grid;grid-template-columns:minmax(0,1fr)}
+.detail p+.folds{margin-top:16px}
+.fold>summary{
+  display:flex;align-items:center;gap:8px;min-height:var(--field);cursor:pointer;touch-action:manipulation;
+  &::-webkit-details-marker{display:none}
+  >h2{min-width:0}
+  >span{flex:none;color:var(--sub);font-variant-numeric:tabular-nums}
+  >svg{margin-inline-start:auto;color:var(--signal)}
+}
+.folds .fold>summary>h2{font-size:17px}
+.fold[open]>summary>svg{rotate:180deg}
+/* Only the height is cut, so a focus outline may pass the sides. The room below the words must shrink with the panel, so it is no padding. */
+.fold>section{min-width:0;min-height:0;overflow-y:clip;padding-inline:2px;&::before,&::after{content:"";display:block;height:6px}&::after{height:12px}}
+.fold::details-content{display:grid;grid-template:0fr/minmax(0,1fr)}
+.fold[open]::details-content{grid-template-rows:1fr}
+@media(prefers-reduced-motion:no-preference){
+  .fold::details-content{transition:grid-template-rows .32s var(--motion),content-visibility .32s allow-discrete}
+  .fold>summary>svg{transition:rotate .32s var(--motion)}
+}
 .total,.offer,.discussion article{border-top:1px solid var(--line);padding-block:16px;font-variant-numeric:tabular-nums}
 .detail .offerSummary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:16px;padding:10px 16px;border-radius:6px;background:var(--soft)}
 .offerSummary a{display:inline-flex;min-height:44px;gap:8px;align-items:center;font-weight:550}
@@ -259,18 +285,15 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .detail .previews{display:flex;align-items:center;flex-wrap:wrap;gap:0 22px;margin:8px 0 18px}
 .detail .previews>span{color:var(--sub);font-size:13px}
 .detail .previews>a{display:inline-flex;align-items:center;min-height:44px;font-weight:500;text-underline-offset:4px}
-.detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child)){
+.detail>.noReadings.noReadings{
   display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px;
   padding:12px clamp(14px,2.25vw,36px);margin-block:0;border:0;border-top:1px solid var(--line);
-  border-radius:0;background:transparent
+  border-radius:0;background:transparent;
+  >*{margin:0}
+  h2{font-size:20px;min-width:7em}
 }
-.detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child))>*{margin:0}
-/* A card of comments keeps its distance from the line above it. */
-.noReadings+.discussion{margin-top:22px}
-.detail>section:is(.noReadings,.discussion:has(>h2+p:not([role])+a:last-child)) h2{font-size:20px;min-width:7em}
 .discussion a[href$="/login"],.toVideo{display:inline-flex;min-height:44px;align-items:center}
 @media(max-width:540px){
-  .detail>.discussion:has(>h2+p:not([role])+a:last-child)>h2{flex-basis:100%}
   .detail .product>.compact{gap:12px}
   .detail .product>.compact>div:has([data-artwork=empty]){width:88px}
   .detail .product>.compact .total{padding-block:8px;&:first-child{margin-top:0}}

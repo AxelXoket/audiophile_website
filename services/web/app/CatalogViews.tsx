@@ -14,6 +14,7 @@ import { LocalTime } from "./Reading";
 import { catalog, CatalogError, displayTime, type Page } from "./catalog";
 import { watchDisplay } from "./display";
 import s from "./atelier.module.css";
+import c from "./studio.module.css";
 
 const places = {
   home:["Ana sayfa","Home"], catalog:["Katalog","Catalog"], collection:sections.collection, research:sections.research
@@ -25,7 +26,6 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
   tr: boolean; place?: keyof typeof places | "account" | "elsewhere"; inside?: boolean; page?: Page; other?: string | null; back?: string; member?: boolean;
 }) {
   const [night, setNight] = useState<boolean>();
-  const mark = useRef<HTMLElement>(null);
   const [leaving, leave] = useDeparture();
   const [next, choose] = useState<string>();
   function theme(dark: boolean) {
@@ -36,17 +36,12 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
     try { theme(localStorage.getItem("catalog.theme") === "dark"); } catch { theme(false); }
     return () => { delete document.documentElement.dataset.theme; };
   }, []);
-  // Return the mark when the visitor cancels the navigation or comes back to a stored page.
-  useEffect(() => { if (!leaving) mark.current?.removeAttribute("style"); }, [leaving]);
-  // Move the mark on the press itself. The next document draws it in the same position.
-  function slide(event: MouseEvent<HTMLElement>) {
+  // The pressed name lights up at once. The mark travels with the next document, in one movement.
+  function light(event: MouseEvent<HTMLElement>) {
     const link = event.target instanceof Element && event.target.closest("a[data-place]");
-    if (!(link instanceof HTMLAnchorElement) || !mark.current || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!(link instanceof HTMLAnchorElement) || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     // A link to the open section only changes the fragment, and no document follows.
     if (link.hash && link.pathname === location.pathname && link.search === location.search) return;
-    const from = mark.current.parentElement!.getBoundingClientRect(), to = link.getBoundingClientRect();
-    mark.current.style.translate = (to.left-from.left) + "px " + (to.top-from.top) + "px";
-    mark.current.style.width = to.width + "px";
     choose(link.dataset.place);
     leave();
   }
@@ -55,11 +50,11 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
     "aria-current":place !== key ? undefined : inside ? "true" as const : "page" as const,
     "data-place":key === "account" && signIn ? undefined : key, "data-next":leaving && next === key ? "" : undefined
   });
-  const dot = (key: typeof place) => place === key && <i ref={mark} className={s.mark} aria-hidden="true"/>;
+  const dot = (key: typeof place) => place === key && <i className={s.mark} aria-hidden="true"/>;
   const links = { home:"/" + page.lang, catalog:browseUrl(page,{}),
     collection:workspaceUrl("collection",page)!, research:workspaceUrl("research",page)! };
   const names = [tr ? "Hesabım" : "Account", tr ? "Giriş yap" : "Sign in"];
-  return <header className={s.head} data-leaving={leaving || undefined}><div className={s.wrap} onClick={slide}>
+  return <header className={s.head} data-leaving={leaving || undefined}><div className={s.wrap} onClick={light}>
     <a className={s.logo} lang="en" href={links.home}><Crest/>The Audiophile Catalog</a>
     {place ? <nav className={s.nav} aria-label={tr ? "Ana gezinme" : "Main navigation"}>
       {(Object.keys(links) as (keyof typeof links)[]).map(key =>
@@ -95,7 +90,7 @@ function canNavigate(e: React.KeyboardEvent) {
     !(e.target instanceof Element && e.target.closest("a, input, textarea, select, summary, [contenteditable]"));
 }
 
-export function Gallery({ product, tr, dark }: { product: Product; tr: boolean; dark?: boolean }) {
+export function Gallery({ product, tr, dark, waits }: { product: Product; tr: boolean; dark?: boolean; waits?: boolean }) {
   const pictures = photos(product);
   const [selected, select] = useState("");
   const first = useRef<React.Touch | null>(null);
@@ -123,7 +118,7 @@ export function Gallery({ product, tr, dark }: { product: Product; tr: boolean; 
         step(e.key === "ArrowLeft" ? -1 : 1);
       }
     }}>
-    <Photograph key={pictures[index].url} photo={pictures[index]} tr={tr} dark={dark}
+    <Photograph key={pictures[index].url} photo={pictures[index]} tr={tr} dark={dark} waits={waits}
       model={product.variant.model + (index ? " · " + (index+1) : "")} />
     {pictures.length > 1 && <div className={s.angles}>
       <button type="button" onClick={() => step(-1)} aria-label={tr ? "Önceki fotoğraf" : "Previous photo"}><Icon name="back" size={16}/></button>
@@ -417,17 +412,37 @@ function keepFocus(content: HTMLElement, region: HTMLElement) {
   };
 }
 
+/** A card that comes back open with its page asks for nothing. It stands where it was read as soon as its story is long enough again, unless the reader touches the card or its buttons first. */
+function putBack(box: HTMLElement, story: HTMLElement, depths: Map<string, number>, id: string) {
+  // A card that hid on its way back to the front stands at its story.
+  let want: number | undefined = Math.max(depths.get(id) ?? 0,box.clientHeight);
+  const grown = new ResizeObserver(() => { if (want) box.scrollTop = want; if (want && box.scrollTop > want-1) rest(); });
+  const rest = () => { want = undefined; grown.disconnect(); }, moves = ["wheel","pointerdown","keydown","click"], card = box.closest("li")!, stop = keepFocus(box,story);
+  grown.observe(story);
+  for (const move of moves) card.addEventListener(move,rest,{ passive:true });
+  return () => {
+    stop();
+    // The page hid again before the story was back.
+    if (want) depths.set(id,want);
+    grown.disconnect();
+    for (const move of moves) card.removeEventListener(move,rest);
+  };
+}
+
 /**
  * The part of a catalog card above its buttons. The front fills it and the story follows below, where it cannot change the outer size.
  * A wheel or a trackpad opens the story by scrolling. The button opens it for a finger and the keyboard.
  */
-export function CardInside({ id, name, query, versions, drafts, open, change, expand, children }: Detail & {
-  name: string; open: boolean; change: (open: boolean) => void; expand: () => void; children: ReactNode;
+export function CardInside({ id, name, query, versions, drafts, open, depths, change, expand, children }: Detail & {
+  name: string; open: boolean; depths: Map<string, number>; change: (open: boolean) => void; expand: () => void; children: ReactNode;
 }) {
-  const inside = useRef<HTMLDivElement>(null), start = useRef<HTMLDivElement>(null), last = useRef<EventTarget | null>(null);
+  const inside = useRef<HTMLDivElement>(null), start = useRef<HTMLDivElement>(null), last = useRef<EventTarget | null>(null), back = useRef(open);
   useLayoutEffect(() => {
     const box = inside.current!, story = start.current!;
+    const quiet = back.current;
+    back.current = false;
     if (!open) { box.scrollTop = 0; return; }
+    if (quiet) return putBack(box,story,depths,id);
     if (!box.scrollTop) {
       // The keyboard waits at the story. From the box, the next Tab would reach the front and scroll the card back.
       story.focus({preventScroll:true});
@@ -456,7 +471,7 @@ export function CardInside({ id, name, query, versions, drafts, open, change, ex
     onScroll={({ currentTarget:box }) => {
       // On a phone the story takes both columns and the front takes one.
       box.toggleAttribute("data-front",!box.scrollTop);
-      if (box.scrollTop > 0) { if (!open) change(true); return; }
+      if (box.scrollTop > 0) { depths.set(id,box.scrollTop); if (!open) change(true); return; }
       // Back at the front. A field or a link in use keeps the story.
       const at = document.activeElement, used = at !== start.current && box.contains(at);
       if (open && !used) change(false);
@@ -479,9 +494,11 @@ function CardStory({ id, name, query, versions, drafts, expand }: Detail & { nam
       !record ? <Pending tr={tr} compact/> : <>
         {photos(record).length > 1 && <Gallery product={record} tr={tr}/>}
         <Specs product={record} tr={tr}/>
-        <Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} silent={!record.editorial?.length} tr={tr} watch={href}/>
       </>}
-    {met && <Comments product={id} drafts={drafts} tr={tr}/>}
+    {met && <div className={c.folds}>
+      {record && <><Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} tr={tr} watch={href}/></>}
+      <Comments product={id} drafts={drafts} tr={tr}/>
+    </div>}
   </>;
 }
 
@@ -513,9 +530,11 @@ export function QuickView({ id, query, href, children, versions, drafts }: Detai
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
         <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
-          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
-        <Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} silent={!product.editorial?.length} tr={tr} watch={href}/></>}
-      <Comments product={id} drafts={drafts} tr={tr}/>
+          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div></>}
+      <div className={c.folds}>
+        {product && <><Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}
+        <Comments product={id} drafts={drafts} tr={tr}/>
+      </div>
     </div>}
   </div>;
 }

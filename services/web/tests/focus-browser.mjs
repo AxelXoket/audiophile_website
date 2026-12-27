@@ -57,7 +57,7 @@ async function coverage({ png, ring, clip, box }) {
     return ring.ink.slice(0,3).every((value,k) => Math.abs(value-data[i+k]) <= tolerance);
   };
   const [left,top,right,bottom] = box, high = ring.tall ? Math.max(0,top) : top, low = ring.tall ? Math.min(ring.view[1],bottom) : bottom;
-  const curve = ring.radius ? ring.radius+ring.offset+ring.thick+1 : ring.thick;
+  const curve = ring.radius ? Math.max(0,ring.radius+ring.offset)+ring.thick+1 : ring.thick;
   const line = (from,to,read) => {
     const middle = Math.round((from+to)/2);
     const [start,end] = !ring.round && to-from > 2*curve+4 ? [from+curve,to-curve] : [middle-1,middle+1];

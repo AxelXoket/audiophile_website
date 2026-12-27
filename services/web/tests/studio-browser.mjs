@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
-import { pathsFor, widths, checkScroll, returnHome, dragPage, pressPage, liftFinger, steadyFrames, settledTop, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair, readMark, markReady, assetFile } from "./screen-matrix.mjs";
+import { openPanels, pathsFor, widths, checkScroll, returnHome, dragPage, pressPage, liftFinger, steadyFrames, settledTop, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair, readMark, markReady, assetFile } from "./screen-matrix.mjs";
 import { homeMarket } from "../app/journey.ts";
 import { publicQuery } from "../app/catalog.ts";
 
@@ -63,6 +63,7 @@ const launch={
     "--disable-sync","--proxy-server=http://127.0.0.1:1","--host-resolver-rules=MAP * ~NOTFOUND"]
 };
 const ctx = await chromium.launchPersistentContext(join(process.env.WEB_TEMP,"profile"),launch);
+await ctx.addInitScript(openPanels);
 let page = ctx.pages()[0] ?? await ctx.newPage();
 const pageTimeout=5000;
 page.setDefaultTimeout(pageTimeout);
@@ -2369,6 +2370,8 @@ async function behavior() {
       const release=hold(key);
       try {
         await page.goto(address(route));
+        // The first frame of a page opened by a link holds the content already. One that is loaded again waits for its own read.
+        await page.reload();
         const canvas=page.locator("[role=status] canvas").first();
         await canvas.waitFor();
         const frame=()=>canvas.evaluate(el=>el.toDataURL());
@@ -2390,6 +2393,7 @@ async function behavior() {
     }
     fault=key;
     await page.goto(address(route));
+    await page.reload();
     await page.locator("[role=alert],output").first().waitFor();
     if (route.endsWith("compare")) await page.getByText("Comparison unavailable. Try again.",{exact:true}).waitFor();
     await snapshot("error"+route.replaceAll("/","-"));

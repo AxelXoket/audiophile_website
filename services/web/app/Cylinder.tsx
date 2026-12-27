@@ -18,35 +18,6 @@ const tiers = [
 const orbitModels = tiers[0].flatMap((_,i) => tiers.map(row => row[i]));
 const slot = 360 / orbitModels.length;
 
-function Airflow() {
-  return <svg className={u.coils} viewBox="0 0 1000 860" fill="none" aria-hidden="true">
-    <defs>
-      <linearGradient id="stream" x1="0" x2="1">
-        <stop stopColor="currentColor" stopOpacity=".12"/>
-        <stop offset=".28" stopColor="currentColor"/>
-        <stop offset=".67" stopColor="currentColor" stopOpacity=".52"/>
-        <stop offset="1" stopColor="currentColor" stopOpacity=".15"/>
-      </linearGradient>
-    </defs>
-    <g stroke="url(#stream)">
-      {[0,1,2,3,4,5,6,7].map(i=><path key={i} strokeWidth={i===3?2:.85} opacity={i===3 ? .82:.43}
-        d={`M${58+i*4} ${215-i*9} C-12 -15 997 5 934 ${148+i*7}
-          S${200-i*6} ${290+i*7} ${215-i*5} ${453+i*6}
-          S926 ${566-i*5} ${937-i*3} ${676-i*6}
-          S110 923 58 ${727+i*6}`}/>)}
-      {[0,1,2,3,4,5].map(i=><path key={i} strokeDasharray={i===3?"2 6":undefined} opacity={i===3 ? .78:.35}
-        d={`M${937-i*4} ${135-i*7} C1090 361 2 409 53 ${176+i*6}
-          C85 ${53-i*5} 795 ${288+i*12} ${785+i*4} ${414+i*4}
-          S42 ${609-i*8} ${61+i*4} ${734-i*4}
-          S966 784 941 ${660-i*6}`}/>)}
-    </g>
-    <g stroke="currentColor" opacity=".55">
-      <ellipse cx="500" cy="169" rx="437" ry="106" transform="rotate(-7 500 169)" strokeDasharray="1 7" strokeWidth="2"/>
-      <ellipse cx="500" cy="689" rx="437" ry="106" transform="rotate(-7 500 689)" strokeDasharray="1 7" strokeWidth="2"/>
-    </g>
-  </svg>;
-}
-
 export function Artwork({ model, tr, track, active, named }: {
   model: Model; tr: boolean; active?: boolean; named?: boolean;
   track?: (key:string, state:"ready" | "error") => void;
@@ -102,6 +73,7 @@ export function Cylinder({ page }: { page: Page }) {
   const loading = Object.keys(loaded).length < orbitModels.length;
   const turn = useRef(0);
   const current = useRef(0);
+  const turning = useRef<Animation>(undefined);
   const [front, setFront] = useState(0);
   const [chosen, choose] = useState<string>();
   const [opening, open] = useState(false);
@@ -123,6 +95,19 @@ export function Cylinder({ page }: { page: Page }) {
     if (current.current !== next) { current.current = next; setFront(next); }
     stage.current?.style.setProperty("--turn", value+"deg");
   }
+  /** Where the drum stands. While it turns by itself, only its movements know. Two runs of one of them are a turn. */
+  function angle() {
+    const motion = turning.current;
+    // A movement that the reader has just switched off has no time.
+    return motion && motion.currentTime !== null ? Number(motion.currentTime)/Number(motion.effect!.getTiming().duration)*180 : turn.current;
+  }
+  /** The page takes the drum over, at the place where it is. */
+  function hold() {
+    if (!turning.current) return;
+    orient(angle());
+    turning.current = undefined;
+    stage.current?.removeAttribute("data-turning");
+  }
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     function preference() { reduce(media.matches); if (media.matches) setAuto(false); }
@@ -140,14 +125,23 @@ export function Cylinder({ page }: { page: Page }) {
   }, []);
   useEffect(() => {
     if (!playing) return;
-    let frame = 0, last = 0;
-    function tick(now:number) {
-      if (last && !document.hidden) orient(turn.current + Math.min(now-last,64)*360/186000);
-      last = now;
-      frame = requestAnimationFrame(tick);
+    stage.current!.dataset.turning = "";
+    const motions = [...stage.current!.querySelectorAll("[data-art]")].flatMap(piece => piece.getAnimations().filter(motion => motion instanceof CSSAnimation));
+    turning.current = motions[0];
+    // A reader may have a tool that takes every movement off a page. The drum then stands.
+    if (!turning.current) return;
+    const half = slot/2, run = Number(turning.current.effect!.getTiming().duration), from = (turn.current % 360 + 360) % 360/180*run;
+    for (const motion of motions) motion.currentTime = from;
+    let next: ReturnType<typeof setTimeout>;
+    // Two drawings change places in depth, and the name goes to the next one, only at a half step. Its middle stands for all of it.
+    function follow() {
+      if (!turning.current) return;
+      const at = angle();
+      orient((Math.floor(at/half) + .5)*half);
+      next = setTimeout(follow,(half - at % half)/180*run + 16);
     }
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    follow();
+    return () => { clearTimeout(next); hold(); };
   }, [playing]);
   function release() {
     point(undefined);
@@ -183,6 +177,7 @@ export function Cylinder({ page }: { page: Page }) {
     if (typeof card === "object") { leave(); location.assign(card.href); }
   }, [opening,card]);
   function advance(amount:number) {
+    hold();
     release();
     setAuto(false);
     change(pending => (pending ?? turn.current) + amount*slot);
@@ -235,6 +230,9 @@ export function Cylinder({ page }: { page: Page }) {
           if (Math.max(Math.abs(dx),Math.abs(dy)) <= slack) return;
           if (Math.abs(dy) > Math.abs(dx)) { drag.current = null; return; }
           d.moved = true;
+          // It went on turning under the resting hand.
+          hold();
+          d.angle = turn.current;
           release();
           setAuto(false);
         }
@@ -245,7 +243,7 @@ export function Cylinder({ page }: { page: Page }) {
         if (d?.id === e.pointerId && !d.moved && d.key) openCard(d.key);
       }}
       onLostPointerCapture={() => {drag.current = null;}} onPointerCancel={() => {drag.current = null;}}>
-      <Airflow/>
+      <span className={u.coils}/>
       {tiers.map((row,index) => <div key={index} data-tier={index} className={u.row}>
         {row.map(item => <Artwork key={item.key} model={item} tr={tr} track={track} active={active && item === model} named={item === model}/>)}
       </div>)}

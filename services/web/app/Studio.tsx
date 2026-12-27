@@ -12,7 +12,7 @@ import m from "./motion.module.css";
 
 export function useDeparture() {
   const [pending, setPending] = useState(false);
-  const press = useRef<{ attempt?: Event } | null>(null);
+  const press = useRef<{ attempt?: Event } | null>(null), limit = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     const attempt = (event: Event) => { if (press.current) press.current.attempt = event; };
     const clear = (event: Event) => {
@@ -36,6 +36,9 @@ export function useDeparture() {
     press.current = {};
     setTimeout(() => { press.current = null; });
     setPending(true);
+    // The answer may open in another tab, and not every browser reports a stopped attempt. A page that is still here stops waiting.
+    clearTimeout(limit.current);
+    limit.current = setTimeout(() => setPending(false),10000);
   }] as const;
 }
 

@@ -27,7 +27,7 @@ export function refusals(tr: boolean, hint: (name: string, why: ValidityState) =
 }
 
 export function Pending({ tr, compact = false, label }: { tr: boolean; compact?: boolean; label?: string }) {
-  return <span className={compact ? c.pulse : c.wait} role="status" aria-live="polite">
+  return <span className={compact ? c.pulse : c.wait} data-loading={compact ? undefined : ""} role="status" aria-live="polite">
     <Signal/><span>{label ?? (tr ? "Yükleniyor" : "Loading")}</span>
   </span>;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { address, documentFor, learn, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
+import { address, clocked, documentFor, learn, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
 import { markFiles } from "./screen-matrix.mjs";
 import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
 import { options } from "../app/catalogDesign.ts";
@@ -195,7 +195,7 @@ check("a catalog that stops answering offers its own address again, and a refuse
     const down = { now:false };
     const {ctx,page} = await open("guest",{},"/"+lang,(request,url) =>
       down.now && /^\/api\/v1\/(products|search)\b/.test(url.pathname) ? {status,contentType:"application/problem+json",body:"{}"} : undefined);
-    await page.clock.install();
+    await clocked(page);
     const clean = address("/"+lang+"/catalog"), here = clean+"&q=studio";
     await page.goto(here); await settled(page);
     await page.locator("article").first().waitFor();
@@ -217,7 +217,7 @@ check("a product that leaves the catalog gives the tab its general name back",as
   const left = { now:false };
   const {ctx,page} = await open("guest",{},"/en",(request,url) =>
     left.now && url.pathname === "/api/v1/products/one" ? {status:404,contentType:"application/problem+json",body:"{}"} : undefined);
-  await page.clock.install();
+  await clocked(page);
   await page.goto(address("/en/products/one")); await settled(page);
   const named = modelName("one")+" \u00b7 "+pageTitle("/");
   await page.waitForFunction(title => document.title === title,named);
@@ -236,7 +236,7 @@ check("an open catalog page that expires restarts without an error",async () => 
   for (const lang of ["tr","en"]) {
     const first = address("/"+lang+"/catalog"), alerts = [];
     const {ctx,page} = await open("guest",{},"/"+lang);
-    await page.clock.install();
+    await clocked(page);
     await page.exposeFunction("report",text => alerts.push(text));
     await page.addInitScript(() => new MutationObserver(() => {
       for (const node of document.querySelectorAll("[role=alert]")) window.report(node.textContent);
@@ -277,63 +277,102 @@ check("hover, press, focus and current look different in both themes",async () =
   }
 });
 
-check("a page shown again returns the mark, also within the task of the press",async () => {
+check("a page shown again puts the light of the pressed name out, also within the task of the press",async () => {
   const {ctx,page} = await open("guest",{viewport:{width:1280,height:730}},"/tr/catalog");
-  const from = await markBox(page);
   // The page is shown again before the press has finished its own task, so no timer of the press has run.
   await page.evaluate(() => addEventListener("click",event => {
     event.preventDefault();
-    window.moved = document.querySelector("header [aria-current] > i").hasAttribute("style");
+    window.lit = document.querySelector("header a[data-next]")?.dataset.place;
     dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
   }));
   await page.locator("header a[data-place=research]").click();
-  assert.equal(await page.evaluate(() => window.moved),true,"the press moved the mark");
-  // A mark that has only begun to move is still near its start. Its place counts once it is at rest.
-  await page.waitForFunction(left => {
-    const mark = document.querySelector("header [aria-current] > i");
-    return !mark.hasAttribute("style") && !mark.getAnimations().length && Math.abs(mark.getBoundingClientRect().left-left) < 1;
-  },from.left,{timeout:3000});
+  assert.equal(await page.evaluate(() => window.lit),"research","the press lit the name");
+  await page.locator("header a[data-next]").waitFor({state:"detached",timeout:3000});
   await ctx.close();
 });
 
-check("a press carries the mark to the chosen item",async () => {
+check("a press lights the chosen name at once and leaves the mark to the page that follows",async () => {
   for (const width of [320,768,1280]) {
     const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/catalog");
-    const from = await markBox(page);
-    // Step through the transition that the press starts. The result does not depend on the frame rate.
-    await page.evaluate(() => {
-      const mark = document.querySelector("header [aria-current] > i");
-      addEventListener("click",event => {
-        event.preventDefault();
-        if (window.path) return;
-        const moves = mark.getAnimations(); window.path = [];
-        for (let step = 0; step <= 10; step++) {
-          for (const move of moves) { move.pause(); move.currentTime = move.effect.getComputedTiming().endTime*step/10; }
-          window.path.push(mark.getBoundingClientRect().left);
-        }
-        for (const move of moves) move.finish();
-      });
-    });
-    const target = page.locator("header a[data-place=research]"), goal = await target.boundingBox();
+    const target = page.locator("header a[data-place=research]"), own = page.locator("header [aria-current]"), color = place => place.evaluate(node => getComputedStyle(node).color);
+    const from = await markBox(page), [lit,plain] = [await color(own),await color(target)];
+    assert.notEqual(lit,plain);
+    await page.evaluate(() => addEventListener("click",event => event.preventDefault()));
     await target.click();
-    const path = await page.evaluate(() => window.path), arrived = await markBox(page);
-    assert.ok(near(arrived.left,goal.x) && near(arrived.width,goal.width) && near(arrived.top,goal.y),width+" arrived");
-    const between = path.filter(x => x > from.left+2 && x < goal.x-2);
-    assert.ok(new Set(between.map(Math.round)).size >= 5,width+" steps "+path);
-    assert.ok(path.every((x,i) => !i || x >= path[i-1]-1),width+" direction "+path);
+    await page.waitForTimeout(400);
+    assert.deepEqual([await color(target),await color(own),await markBox(page)],[lit,plain,from],width+" pressed");
     assert.deepEqual(await current(page),[["catalog","page"]]);
-    // A page restored from history shows its own item again.
     await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
-    await page.waitForFunction(left => Math.abs(document.querySelector("header [aria-current] > i").getBoundingClientRect().left-left) < 1,from.left);
+    await page.mouse.move(width/2,700);
+    await page.waitForTimeout(400);
+    assert.deepEqual([await color(target),await color(own)],[plain,lit],width+" shown again");
     // A modified press opens another tab and leaves this page alone.
     await target.evaluate(node => node.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,ctrlKey:true})));
     await page.waitForTimeout(80);
-    assert.ok(near((await markBox(page)).left,from.left),width+" modified press");
+    assert.equal(await page.locator("header a[data-next]").count(),0,width+" modified press");
     await ctx.close();
   }
 });
 
-check("the mark follows a cancelled and a replaced navigation",async () => {
+check("the mark travels once between two pages, as a transform alone",async () => {
+  for (const width of [320,768,1280]) for (const [start,goal] of [["home","catalog"],["research","catalog"]]) {
+    const {ctx,page} = await open("premium",{viewport:{width,height:730},reducedMotion:"no-preference"},start === "home" ? "/tr" : "/tr/"+start), at = [width,start,goal].join(" ");
+    const from = await markBox(page), seen = [];
+    await page.exposeFunction("report",value => seen.push(value));
+    // The page answers after its own listener. The way is read step by step, so the result does not depend on the frame rate.
+    await page.evaluate(() => addEventListener("pageswap",() => sessionStorage.setItem("left",document.querySelector("header [aria-current] > i").getBoundingClientRect().left)));
+    await page.addInitScript(() => {
+      addEventListener("pagereveal",event => event.viewTransition?.ready.then(() => {}).then(() => {
+        const name = "::view-transition-group(nav-mark)", motion = document.getAnimations().find(item => item.effect.pseudoElement === name), css = getComputedStyle(document.documentElement,name);
+        const { duration } = motion.effect.getComputedTiming(), way = [];
+        motion.pause();
+        for (let step = 0; step <= 10; step++) { motion.currentTime = duration*step/10; const now = new DOMMatrix(css.transform); way.push([now.e,now.a*parseFloat(css.width),now.f,css.width]); }
+        motion.currentTime = 0;
+        motion.play();
+        window.report({ left:+sessionStorage.getItem("left"), way, origin:css.transformOrigin });
+      }));
+    });
+    await page.locator("header a[data-place="+goal+"]").click();
+    await page.waitForURL("**/tr/"+goal+"**");
+    await settled(page);
+    await page.waitForTimeout(500);
+    const to = await markBox(page), [{left,way,origin}] = seen, text = at+" "+JSON.stringify(way), steps = way.slice(1).map(([x],i) => Math.abs(x-way[i][0]));
+    assert.equal(seen.length,1,at);
+    assert.ok(near(left,from.left),"the mark waits for the next page, "+at);
+    assert.equal(origin,"0px 0px");
+    assert.equal(new Set(way.map(row => row[3])).size,1,"its width never changes, "+text);
+    assert.ok(near(way[0][0],from.left) && near(way[0][1],from.width) && near(way[0][2],from.top),"start "+text);
+    assert.ok(near(way[10][0],to.left) && near(way[10][1],to.width) && near(way[10][2],to.top),"end "+text);
+    // One direction, and no second start: each step is shorter than the one before.
+    assert.ok(way.every(([x],i) => !i || (x-way[i-1][0])*(to.left-from.left) > 0) && steps.every((step,i) => !i || step < steps[i-1]+0.01),"way "+text);
+    await ctx.close();
+  }
+});
+
+check("the way of the mark runs beside the page, and the letters of the menu load with it",async () => {
+  const {ctx,page} = await open("premium",{viewport:{width:1280,height:730},reducedMotion:"no-preference"},"/tr"), browser = ctx.browser(), notes = [];
+  await browser.startTracing(page,{categories:["blink.animations","devtools.timeline","blink.user_timing"]});
+  await page.locator("header a[data-place=catalog]").click();
+  await page.waitForURL("**/tr/catalog**");
+  await settled(page);
+  await page.waitForTimeout(600);
+  await page.evaluate(() => performance.mark("this page"));
+  // Other scenarios have pages of their own in this browser.
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()), { pid } = traceEvents.find(event => event.name === "this page");
+  const events = traceEvents.filter(event => event.name === "Animation" && event.pid === pid), key = event => event.id2?.local ?? event.id;
+  // An identity may be used again for a later animation, so only the time of this one counts.
+  for (const first of events.filter(event => event.args.data?.nodeName === "::view-transition-group(nav-mark)")) {
+    const last = events.find(event => event.ph === "e" && key(event) === key(first) && event.ts > first.ts)?.ts ?? Infinity;
+    notes.push(events.filter(event => key(event) === key(first) && event.ts >= first.ts && event.ts <= last).map(event => event.args.data?.compositeFailed).filter(Boolean));
+  }
+  assert.deepEqual(notes,[[]],"the compositor carries the mark");
+  // A letter that comes after the first frame would move the menu. The head asks for both files, once.
+  const fonts = await page.evaluate(() => performance.getEntriesByType("resource").filter(item => item.name.endsWith(".ttf")).map(item => item.initiatorType));
+  assert.deepEqual(fonts,["link","link"]);
+  await ctx.close();
+});
+
+check("the light follows a cancelled and a replaced navigation, and the mark stays",async () => {
   let release; const answer = new Promise(done => { release = done; });
   const {ctx,page} = await open("guest",{},"/tr/catalog",async (request,url) => {
     if (request.isNavigationRequest() && /research|collection|products/.test(url.pathname)) await answer;
@@ -344,7 +383,7 @@ check("the mark follows a cancelled and a replaced navigation",async () => {
     const after = async delay => {
       await new Promise(done => setTimeout(done,delay));
       const left = document.querySelector("header [aria-current] > i").getBoundingClientRect().left;
-      return ["catalog","collection","research"].find(place => Math.abs(link(place).getBoundingClientRect().left-left) < 1);
+      return Math.abs(link("catalog").getBoundingClientRect().left-left) < 1 ? document.querySelector("header a[data-next]")?.dataset.place ?? "none" : "moved";
     };
     const steps = [];
     link("research").click(); steps.push(await after(500));
@@ -358,16 +397,15 @@ check("the mark follows a cancelled and a replaced navigation",async () => {
     window.stop(); steps.push(await after(500));
     return steps;
   });
-  assert.deepEqual(seen,["research","catalog","research","collection","collection","catalog","catalog","collection","collection","catalog"]);
+  assert.deepEqual(seen,["research","none","research","collection","collection","none","none","collection","collection","none"]);
   // The page itself may stop an attempt during the press.
-  const own = await markBox(page), moved = page.locator("header[data-leaving]");
+  const moved = page.locator("header[data-leaving]");
   await page.evaluate(() => navigation.addEventListener("navigate",event => {
     window.stopped = document.querySelector("header").dataset.leaving; event.preventDefault(); },{once:true}));
   await page.locator("header a[data-place=research]").click();
   await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => window.stopped),"true");
   assert.equal(await moved.count(),0);
-  assert.ok(near((await markBox(page)).left,own.left),"stopped");
   release();
   // The open section has no other document to go to.
   await page.goto(address("/tr/collection"));
@@ -376,6 +414,74 @@ check("the mark follows a cancelled and a replaced navigation",async () => {
   await link.click(); await link.click();
   await page.waitForTimeout(100);
   assert.equal(await page.locator("header[data-leaving]").count(),0);
+  await ctx.close();
+});
+
+/** Where the wave of a waiting page stands: how far it is from the middle of the header, and from the middle of the window that the header leaves. */
+const stands = () => {
+  const node = [...document.querySelectorAll("[role=status] [data-signal]")].find(el => el.checkVisibility());
+  if (!node) return null;
+  const box = el => el.getBoundingClientRect(), [wave,head] = [node,document.querySelector("header")].map(box);
+  const block = box(node.parentElement), word = box(node.parentElement.lastElementChild);
+  const words = [...document.querySelectorAll("h1,h1 ~ *,nav[aria-label] a")].filter(el => !el.closest("header") && el.checkVisibility({opacityProperty:true}) && Math.min(box(el).width,box(el).height) > 1).map(box);
+  return { aside:wave.left+wave.width/2-head.left-head.width/2, off:wave.top+wave.height/2-(Math.max(0,head.bottom)+innerHeight)/2,
+    under:Math.round(word.top-wave.bottom), block:[block.height,Math.round(wave.top-block.top-block.bottom+word.bottom)], room:Math.round(wave.top-Math.max(...words.map(word => word.bottom))), covered:words.some(word => word.bottom > wave.top && word.top < wave.bottom && word.right > wave.left && word.left < wave.right), scrolls:document.documentElement.scrollHeight > innerHeight };
+};
+check("the wave of a waiting page stands in the middle of the window under the header",async () => {
+  for (const [width,height] of [[1440,900],[1024,620],[390,844],[390,664],[320,568]]) {
+    let answer;
+    const held = new Promise(done => { answer = done; });
+    const ctx = await site.context("premium",{viewport:{width,height},server:() => undefined},async (request,url) => { if (url.pathname.startsWith("/api/")) await held; });
+    for (const path of ["/tr/catalog","/en/products/one","/tr/compare","/en/collection","/tr/account","/en/notifications"]) {
+      const page = await ctx.newPage(), at = [width,height,path].join(" ");
+      await page.goto(address(path));
+      if (/catalog|products|compare/.test(path)) await page.reload();
+      const wave = await (await page.waitForFunction(stands)).jsonValue();
+      assert.deepEqual([near(wave.aside,0),wave.under,wave.covered,wave.scrolls],[true,12,false,false],at+JSON.stringify(wave));
+      // Five sections and a name fill the upper half of the smallest window, so there the wave stands right under them.
+      const full = path.endsWith("notifications") && height < 600;
+      assert.ok(full ? wave.off > 0 && wave.room >= 0 && wave.room < 6 : near(wave.off,0),at+JSON.stringify(wave));
+      await page.close();
+    }
+    // The sign-in card keeps its own block, with the wave and its word in the middle of it.
+    const card = await ctx.newPage();
+    await card.goto(address("/en/login"));
+    assert.deepEqual((await (await card.waitForFunction(stands)).jsonValue()).block,[245,0],"the sign-in card at "+width);
+    answer();
+    await ctx.close();
+  }
+});
+
+check("a page that is being left shows its wave in the middle and stays as it was",async () => {
+  let release;
+  const held = new Promise(done => { release = done; });
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800}},async (request,url) => { if (request.isNavigationRequest() && url.pathname.includes("/products/")) await held; });
+  const page = await ctx.newPage();
+  await page.goto(address("/en/compare"));
+  await settled(page);
+  for (const deep of [0,120]) {
+    // One script presses, looks and stops, because the browser answers no second question while the next page is on its way.
+    const [before,away,back] = await page.evaluate(`(async () => {
+      const stands = ${stands}, wait = () => new Promise(done => setTimeout(done,400));
+      const hit = el => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)); };
+      const look = () => { const home = document.querySelector("header a[data-place=home]"), box = home.getBoundingClientRect();
+        return { wave:stands(), name:document.querySelector("article h2").checkVisibility({opacityProperty:true}), place:[scrollY,document.documentElement.scrollHeight],
+          menu:box.bottom < 0 || hit(home), press:hit(document.querySelector("article button[aria-label^='Remove ']")), below:!document.querySelector("article").parentElement.contains(document.elementFromPoint(innerWidth/2,innerHeight/2)) }; };
+      scrollTo({top:${deep},behavior:"instant"});
+      const seen = [look()];
+      document.querySelector("article button[aria-label^='Remove ']").click();
+      await wait(); seen.push(look());
+      window.stop();
+      await wait(); seen.push(look());
+      return seen;
+    })()`);
+    const rest = { wave:null, name:true, place:[deep,before.place[1]], menu:true, press:true, below:false };
+    assert.deepEqual([before,back],[rest,rest],"a stopped attempt brings the page back at "+deep);
+    assert.ok(near(away.wave.aside,0) && near(away.wave.off,0),deep+JSON.stringify(away));
+    // Only the panel of the wave itself keeps a press from the page.
+    assert.deepEqual({...away,wave:null},{...rest,below:true},"left at "+deep);
+  }
+  release();
   await ctx.close();
 });
 
@@ -397,10 +503,12 @@ check("documents cross-fade, also when the later stylesheet is slow, and stay st
     await settled(page);
     await page.waitForTimeout(500);
     assert.equal(seen.length,1,[reducedMotion,slow].join());
-    // The next page fades in, the last one stays still below it, and the mark travels on its own.
-    for (const name of ["::view-transition-new(root)","::view-transition-group(nav-mark)"])
+    // The last page fades as one picture, and the mark travels on its own. The next page stays live: a picture of it would be drawn anew in every frame.
+    for (const name of ["::view-transition-old(root)","::view-transition-group(nav-mark)"])
       assert.equal(seen[0].includes(name),reducedMotion === "no-preference",[reducedMotion,slow,name,seen[0]].join());
-    assert.ok(!seen[0].includes("::view-transition-old(root)"),"old page");
+    assert.ok(!seen[0].includes("::view-transition-new(root)"),"next page");
+    // A page that the browser kept is the next page again when the reader comes back to it.
+    assert.deepEqual(await page.evaluate(() => ["pageswap","pagereveal"].map(type => { dispatchEvent(new Event(type)); return getComputedStyle(document.documentElement).viewTransitionName; })),["root","none"]);
     await ctx.close();
   }
 });
@@ -1151,6 +1259,281 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
   }
 });
 
+// The renderer has just read the list. A page opened by a link shows it at once, and the first live read comes with the clock.
+const pages = [["/tr/catalog","li[id^=card-]","products"],["/tr/products/one","main h1","products/one"],["/tr/compare","main h2","comparisons"]];
+/** Note in every frame whether the header stands without the content, whether the content is still fading in, and whether the wave shows. */
+const watchFrames = (ctx,content) => ctx.addInitScript(content => {
+  const seen = window.frames = { drawn:0, bare:0, faint:0, wave:0 }, there = box => !!box && box.checkVisibility() && box.getBoundingClientRect().height > 0;
+  requestAnimationFrame(function look() {
+    if (there(document.querySelector("header"))) { seen.drawn++; if (!there(document.querySelector(content))) seen.bare++; if
+      (document.getAnimations().some(motion => !motion.effect.pseudoElement && motion.effect.target?.contains(document.querySelector(content)))) seen.faint++; if (there(document.querySelector("[data-loading]"))) seen.wave++; }
+    requestAnimationFrame(look);
+  });
+},content);
+/** Move the clock of a page to a time after its document was asked for. */
+const until = async (page,time) => page.clock.runFor(Math.max(0,Math.round(time-await page.evaluate(() => Date.now()-Number(document.documentElement.dataset.fresh)))));
+/** A page whose own scripts wait until `start`. What it shows until then comes from the document and its head alone. */
+async function halted(path,options = {},answer) {
+  const { away, ...rest } = options, ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false,...rest},answer), page = await ctx.newPage(), files = [];
+  if (away) await ctx.addInitScript(() => Object.defineProperty(document,"hidden",{configurable:true,value:true}));
+  let start; const held = new Promise(done => { start = done; });
+  page.on("request",request => files.push(new URL(request.url()).pathname));
+  await page.route(/\/assets\/[\w.-]+\.js$/,async route => { await held; await route.fallback(); });
+  if (rest.clock) await clocked(page);
+  await page.goto(path.includes("#") ? address(path.split("#")[0])+"#"+path.split("#")[1] : address(path),{waitUntil:"commit"});
+  await page.locator("header nav").first().waitFor();
+  if (rest.javaScriptEnabled !== false) await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const shows = async () => [await page.locator(rest.content ?? "li[id^=card-]").first().isVisible(),await page.locator("main [data-loading]").first().isVisible().catch(() => false)];
+  return { ctx,page,files,start,shows };
+}
+check("a page opened by a link shows its content in its first frame and reads nothing twice",async () => {
+  for (const [path,content,read] of pages) for (const width of [390,1280]) {
+    const ctx = await site.context("guest",{viewport:{width,height:800},hasTouch:false}), page = await ctx.newPage(), at = path+" "+width;
+    const reads = [];
+    page.on("request",request => { const { pathname } = new URL(request.url()); if (pathname === "/api/v1/"+read) reads.push(pathname); });
+    await watchFrames(ctx,content);
+    await page.goto(address("/tr")); await settled(page);
+    await page.evaluate(href => { const link = document.createElement("a"); link.href = href; document.body.append(link); link.click(); },address(path));
+    await page.waitForURL(address(path)); await settled(page);
+    await page.waitForFunction(() => document.documentElement.dataset.opened === "");
+    await page.waitForTimeout(400);
+    const { drawn, bare, faint, wave } = await page.evaluate(() => window.frames);
+    assert.ok(drawn > 5,at+" frames "+drawn);
+    assert.deepEqual([bare,faint,wave,reads],[0,0,0,[]],at);
+    // The page has taken the content over: nothing of it hangs on the word in the head any more.
+    assert.equal(await page.locator("main [hidden]").filter({ has:page.locator(content) }).count(),0,at);
+    // After a look at another tab the content is read again, and then it fades in as ever.
+    if (!path.endsWith("catalog")) { await ctx.close(); continue; }
+    await conceal(page,true); await conceal(page,false);
+    await page.waitForFunction(() => window.frames.faint > 0);
+    assert.equal(reads.length,1,at);
+    await ctx.close();
+  }
+});
+check("the content of a new document stands before the page starts, with quiet buttons and no photograph file",async () => {
+  const photo = { kind:"original", url:"/media/products/one/"+"c".repeat(64)+".jpg", width:640, height:480, original:{ width:640, height:480, sha256:"c".repeat(64) },
+    source:"https://photo.example/p", credit:"Studio", license:"https://photo.example/l" };
+  const {ctx,page,files,start,shows} = await halted("/tr/catalog",{viewport:{width:1280,height:1100}},async (request,url) => url.pathname.startsWith("/media/") ?
+    { contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>' } :
+    listed(() => [invented("one","Reference 01",{photo}),invented("two","Monitor 02")])(request,url));
+  const boxes = () => page.evaluate(() => [...document.querySelectorAll("li[id^=card-], li[id^=card-] [data-artwork]")].map(node => { const box = node.getBoundingClientRect(); return [box.x,box.y,box.width,box.height].map(Math.round); }));
+  const more = page.locator("#card-one [aria-controls]"), answers = () => more.evaluate(button => {
+    const box = button.getBoundingClientRect(), hit = document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+    return hit ? button.contains(hit) : "outside the window"; });
+  assert.deepEqual(await shows(),[true,false]);
+  assert.deepEqual([await page.locator("#card-one [data-artwork]").getAttribute("data-artwork"),files.filter(file => file.startsWith("/media/"))],["pending",[]]);
+  assert.equal(await page.locator("#card-one [data-artwork] svg").count(),0,"no wave of its own");
+  const before = await boxes();
+  assert.equal(await answers(),false,"a button that cannot answer yet takes no press");
+  start();
+  await page.locator("#card-one [data-artwork=ready]").waitFor();
+  assert.equal(files.filter(file => file.startsWith("/media/")).length,1);
+  assert.deepEqual(await boxes(),before,"nothing moves when the page starts");
+  assert.equal(await answers(),true);
+  await ctx.close();
+});
+check("a product and a comparison stand where they stay when the page starts",async () => {
+  for (const [path,content] of pages.slice(1)) for (const [width,height] of [[1440,900],[390,844],[320,568]]) {
+    const {ctx,page,start} = await halted(path,{viewport:{width,height},content}), at = [path,width].join(" ");
+    const place = () => page.evaluate(() => ["header","main h1","main article","main article [data-artwork]"].map(name => { const box = document.querySelector(name).getBoundingClientRect(); return [box.x,box.y,box.width].map(Math.round); }));
+    const before = await place();
+    assert.ok(before[1][1] < 300,at+" "+before);
+    start();
+    await page.waitForFunction(() => document.documentElement.dataset.opened === "");
+    assert.deepEqual(await place(),before,at);
+    await ctx.close();
+  }
+});
+check("a reader who chose the list never meets the cards first",async () => {
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false}), page = await ctx.newPage();
+  await ctx.addInitScript(() => { window.cards = 0; requestAnimationFrame(function look() {
+    const grid = document.querySelector("ul:has(>li[id^=card-])"); if (grid?.checkVisibility() && grid.dataset.list === "false") window.cards++; requestAnimationFrame(look); }); });
+  await page.goto(address("/tr/catalog")); await settled(page);
+  assert.ok(await page.evaluate(() => window.cards) > 0);
+  await page.getByRole("button",{name:"Liste",exact:true}).click();
+  await page.getByRole("link",{name:"Kulak çevreleyen",exact:true}).click();
+  await page.waitForURL(url => url.searchParams.get("form") === "over-ear"); await settled(page);
+  assert.deepEqual([await page.locator("ul:has(>li[id^=card-])").getAttribute("data-list"),await page.evaluate(() => window.cards)],["true",0]);
+  // Also while the page is still loading its scripts, which takes long on a slow line.
+  let go; const held = new Promise(done => { go = done; });
+  await page.route(/\/assets\/[\w.-]+\.js$/,async route => { await held; await route.fallback(); });
+  await page.reload({waitUntil:"commit"});
+  await page.locator("header nav").first().waitFor();
+  await page.evaluate(href => { const link = document.createElement("a"); link.href = href; document.body.append(link); link.click(); },address("/tr/catalog?form=over-ear"));
+  await page.waitForURL(address("/tr/catalog?form=over-ear"),{waitUntil:"commit"});
+  await page.locator("header nav").first().waitFor(); await page.waitForTimeout(200);
+  assert.deepEqual([await page.locator("li[id^=card-]").first().isVisible(),await page.evaluate(() => window.cards)],[false,0]);
+  go(); await settled(page);
+  await page.unroute(/\/assets\/[\w.-]+\.js$/);
+  // A product has one look, so it opens at once here as well.
+  await page.goto(address("/tr/products/one")); await settled(page);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.opened),"");
+  await ctx.close();
+});
+check("a search before the page has started keeps the market and the filters, and a card leaves the writing hand alone",async () => {
+  const {ctx,page,start} = await halted("/tr/catalog?form=over-ear&sort=name#card-one"), search = page.getByRole("searchbox");
+  await search.click(); await page.keyboard.type("stu");
+  start();
+  await page.waitForFunction(() => document.documentElement.dataset.opened === "");
+  await page.waitForTimeout(200);
+  assert.deepEqual(await search.evaluate(field => [document.activeElement === field,field.value]),[true,"stu"]);
+  await ctx.close();
+  const early = await halted("/tr/catalog?form=over-ear&sort=name");
+  const here = [...new URL(early.page.url()).searchParams];
+  await early.page.getByRole("searchbox").fill("studio");
+  await early.page.keyboard.press("Enter");
+  await early.page.waitForURL(url => url.searchParams.has("q"),{waitUntil:"commit"});
+  assert.deepEqual([...new URL(early.page.url()).searchParams].map(String).sort(),[...here,["q","studio"]].map(String).sort());
+  await early.ctx.close();
+  // Enter without a word opens the list as it was.
+  const empty = await halted("/tr/catalog?form=over-ear&sort=name"); empty.start();
+  await empty.page.waitForFunction(() => document.documentElement.dataset.opened === "");
+  await empty.page.evaluate(() => document.querySelector("form[role=search], form:has([type=search])").submit());
+  await empty.page.waitForURL(url => url.searchParams.has("q")); await settled(empty.page);
+  assert.equal(new URL(empty.page.url()).searchParams.get("q"),"");
+  assert.ok(await empty.page.locator("li[id^=card-]").first().isVisible());
+  await empty.ctx.close();
+});
+check("a page that never starts hides its content again at its deadline, and at the latest when a read is due",async () => {
+  for (const [life,early] of [[60_000,14_000],[5000,4000]]) {
+    const {ctx,page,shows} = await halted("/tr/catalog",{clock:true},(request,url) => {
+      if (url.pathname !== "/api/v1/products") return;
+      const reply = listed(() => [invented("one","Reference 01")])(request,url);
+      return {...reply,json:{...reply.json,displayUntil:new Date(Date.parse(reply.json.asOf)+life).toISOString()}};
+    });
+    assert.deepEqual(await shows(),[true,false],life+" at first");
+    await until(page,early);
+    assert.deepEqual(await shows(),[true,false],life+" early");
+    await page.clock.runFor(1500);
+    assert.deepEqual(await shows(),[false,true],life+" late");
+    await ctx.close();
+  }
+  // The time on the way counts: an answer that was good for three seconds as it left has less than that when it arrives.
+  {
+    const {ctx,page} = await halted("/tr/catalog",{},async (request,url) => {
+      if (url.pathname !== "/api/v1/products") return;
+      const reply = listed(() => [invented("one","Reference 01")])(request,url);
+      await new Promise(done => setTimeout(done,1200));
+      return {...reply,json:{...reply.json,displayUntil:new Date(Date.parse(reply.json.asOf)+3000).toISOString()}};
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.fresh === undefined);
+    const gone = await page.evaluate(() => performance.now());
+    assert.ok(gone > 2000 && gone < 3900,"hidden after "+gone);
+    await ctx.close();
+  }
+  // The browser may keep the page as it leaves it.
+  for (const type of ["pagehide","visibilitychange"]) {
+    const {ctx,page,shows} = await halted("/tr/catalog");
+    await page.evaluate(type => (type === "pagehide" ? window : document).dispatchEvent(new Event(type)),type);
+    assert.deepEqual(await shows(),[false,true],type);
+    await ctx.close();
+  }
+});
+check("Back, a reload, a tab in the background and a browser without scripts show no content before a read",async () => {
+  const quietServer = () => undefined;
+  for (const way of ["reload","back","away","no scripts"]) {
+    let release; const read = { held:way === "away" ? new Promise(done => { release = done; }) : undefined };
+    const {ctx,page,start,shows} = await halted("/tr/catalog",{ server:quietServer, away:way === "away", javaScriptEnabled:way !== "no scripts" },
+      async (request,url) => { if (url.pathname === "/api/v1/products") await read.held; });
+    if (way === "reload" || way === "back") {
+      start(); await settled(page);
+      read.held = new Promise(done => { release = done; });
+      if (way === "reload") await page.reload({waitUntil:"commit"});
+      else { await page.goto(address("/tr/products/one")); await settled(page); await page.goBack({waitUntil:"commit"}); }
+      await page.waitForURL(url => url.pathname === "/tr/catalog");
+      await page.locator("header nav").first().waitFor();
+    }
+    assert.deepEqual(await shows(),[false,true],way);
+    if (way !== "no scripts") {
+      start();
+      await page.waitForFunction(() => document.querySelector("header nav") && Object.keys(document.querySelector("header")).some(key => key.startsWith("__react")));
+      await page.waitForTimeout(300);
+      assert.deepEqual(await shows(),[false,true],way+", started");
+      if (way === "away") await conceal(page,false);
+      release();
+      await page.locator("li[id^=card-]").first().waitFor();
+      assert.deepEqual(await shows(),[true,false],way+", read");
+    }
+    await ctx.close();
+  }
+});
+check("a model withdrawn after the document was made leaves with the first live read",async () => {
+  let shelf = ["one","two"]; const reads = [];
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false,server:undefined},(request,url) => {
+    if (url.pathname === "/api/v1/products" && !url.searchParams.has("inStock")) reads.push(shelf.length);
+    return listed(() => shelf.map(id => invented(id,"Model "+id)))(request,url);
+  }), page = await ctx.newPage();
+  await clocked(page);
+  await page.goto(address("/tr/catalog")); await settled(page);
+  await page.waitForFunction(() => document.documentElement.dataset.opened === "");
+  shelf = ["one"]; reads.length = 0;
+  await page.evaluate(() => { window.again = 0; addEventListener("animationstart",event => { if (event.animationName.includes("dawn")) window.again++; }); });
+  await until(page,14_000);
+  assert.deepEqual([reads.length,await page.locator("li[id^=card-]").count()],[0,2]);
+  await page.clock.runFor(1500);
+  await page.locator("#card-two").waitFor({state:"detached"});
+  await page.waitForTimeout(100);
+  assert.deepEqual([reads.length,await page.locator("#card-one").isVisible(),await page.evaluate(() => window.again)],[1,true,0]);
+  await ctx.close();
+});
+check("the drum of the home page comes in once the page has changed",async () => {
+  const {ctx,page} = await open("guest",{},"/tr/collection"), seen = [];
+  await page.exposeFunction("report",value => seen.push(value));
+  await page.addInitScript(() => addEventListener("pagereveal",event => event.viewTransition?.finished.then(() =>
+    window.report(Number(getComputedStyle(document.querySelector("[data-cylinder]")).opacity)))));
+  await page.locator("header a[data-place=home]").click();
+  await page.waitForURL("**/tr"); await settled(page);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-cylinder]")).opacity === "1");
+  assert.ok(seen.length === 1 && seen[0] < .3,"at the end of the change "+seen);
+  await ctx.close();
+});
+check("a page whose scripts come late reads fifteen seconds after it was asked for, not after they came",async () => {
+  const {ctx,page,files,start} = await halted("/tr/catalog",{clock:true}), reads = () => files.filter(file => file === "/api/v1/products").length;
+  await until(page,10_000);
+  start();
+  await page.waitForFunction(() => document.documentElement.dataset.opened === "");
+  await until(page,14_000);
+  assert.equal(reads(),0);
+  await page.clock.runFor(1500);
+  await page.waitForTimeout(200);
+  assert.equal(reads(),1);
+  await ctx.close();
+});
+check("a linked card stands in the window from the first frame on and takes the keyboard",async () => {
+  const shelf = Array.from({length:30},(_,i) => invented("shelf-"+i,"Shelf "+i));
+  for (const [width,height] of [[1280,800],[390,844]]) {
+    const {ctx,page,start} = await halted("/tr/catalog#card-shelf-20",{viewport:{width,height}},listed(() => shelf));
+    const card = page.locator("#card-shelf-20"), place = () => card.evaluate(node => { const { top, bottom } = node.getBoundingClientRect(); return { top, inside:top >= 0 && bottom <= innerHeight, off:Math.abs(top+bottom-innerHeight)/2 }; });
+    await page.waitForFunction(() => scrollY > 0);
+    const before = await place();
+    assert.ok(before.inside && before.off < 100,width+" at first "+JSON.stringify(before));
+    start();
+    await page.waitForFunction(() => document.activeElement?.id === "card-shelf-20");
+    await settled(page);
+    const after = await place();
+    assert.ok(after.inside && near(after.top,before.top),width+" "+before.top+" then "+after.top);
+    await ctx.close();
+    // A reader who has scrolled on in the meantime stays there.
+    const moved = await halted("/tr/catalog#card-shelf-20",{viewport:{width,height}},listed(() => shelf));
+    await moved.page.waitForFunction(() => scrollY > 0);
+    const top = await moved.page.evaluate(() => { scrollBy({top:-400,behavior:"instant"}); return scrollY; });
+    moved.start();
+    await moved.page.waitForFunction(() => document.activeElement?.id === "card-shelf-20");
+    assert.ok(near(await moved.page.evaluate(() => scrollY),top),width+" thrown back");
+    await moved.ctx.close();
+    // Nor does a reader lose the place who opens a card before the page has started, and then comes back.
+    const early = await halted("/tr/catalog",{viewport:{width,height}},listed(() => shelf));
+    const left = await early.page.evaluate(() => { document.getElementById("card-shelf-20").scrollIntoView({block:"start",behavior:"instant"}); return scrollY; });
+    assert.ok(left > 500,width+" "+left);
+    await early.page.locator("#card-shelf-20 a[href*='/products/']").first().click();
+    await early.page.waitForURL(url => url.pathname.includes("/products/"),{waitUntil:"commit"});
+    early.start(); await settled(early.page);
+    await early.page.goBack(); await settled(early.page);
+    await early.page.waitForFunction(left => Math.abs(scrollY-left) < 2,left);
+    await early.ctx.close();
+  }
+});
+
 // The page empties itself while it is out of sight, so the browser alone would show its top again.
 check("a reader who comes back to a list stands where the reading stopped",async () => {
   // The model in the middle has a page of its own here.
@@ -1245,7 +1628,7 @@ const filterForm = async (lang,server,own = ownMarket(),act,answer) => {
   try {
     await page.locator("article").first().waitFor();
     const sort = page.getByRole("combobox",{name:w.sort,exact:true});
-    if (answer) await sort.waitFor();
+    if (answer) { await conceal(page,true); await conceal(page,false); await sort.waitFor(); }
     const sorts = await sort.count();
     // The line in front of the two views parts them from the order, so it leaves with it.
     assert.equal(await page.getByRole("button",{name:lang === "tr" ? "Izgara" : "Grid",exact:true}).evaluate(node => getComputedStyle(node.parentElement,"::before").content !== "none"),sorts > 0,"line");

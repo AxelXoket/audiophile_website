@@ -15,13 +15,14 @@ export function pathsFor(product) {
   return routes;
 }
 
-/** The pictures of the logo by their address. The moving one gives way to its still picture, so two captures of one page compare. */
-const assets=new URL("../build/client/assets/",import.meta.url),marks=new URL("../app/assets/mark/",import.meta.url);
+/** The pictures of the logo and of the orbits by their address. They share the name of a drawing. The moving one gives way to its still picture, so two captures of one page compare. */
+const assets=new URL("../build/client/assets/",import.meta.url),marks=new URL("../app/assets/mark/",import.meta.url),orbits=new URL("../app/assets/orbit/",import.meta.url);
 const picture=name=>new URL(name+"/hero.webp",marks);
-const pictures=new Map(readdirSync(marks).map(name=>[readFileSync(picture(name)).toString("base64"),name]));
+const pictures=new Map([...readdirSync(marks).map(name=>[picture(name),name]),...readdirSync(orbits).map(name=>[new URL(name+"/hero.webp",orbits),"orbit-"+name])]
+  .map(([file,name])=>[readFileSync(file).toString("base64"),name]));
 export const markFiles=new Map(readdirSync(assets).filter(file=>/^hero-.*webp$/.test(file))
   .map(file=>["/assets/"+file,pictures.get(readFileSync(new URL(file,assets)).toString("base64"))]).filter(([,name])=>name));
-assert.deepEqual([...markFiles.values()].sort(),[...pictures.values()].sort(),"every picture of the logo is part of the build");
+assert.deepEqual([...markFiles.values()].sort(),[...pictures.values()].sort(),"every picture of the logo and of the orbits is part of the build");
 export const stillMark=path=>["day","night"].includes(markFiles.get(path)) ? fileURLToPath(picture(markFiles.get(path)+"-still")) : undefined;
 export const assetFile=path=>stillMark(path) ?? join("build/client",path);
 
@@ -322,3 +323,15 @@ export function checkPair(paint,full) {
   assert.deepEqual(paint.first.crest,full.crest,"logo moved during full-page capture");
   assert.deepEqual(paint.first.header,full.header,"header moved during full-page capture");
 }
+
+/** Where the drum of the home page stands, in degrees. While it turns by itself, its movements know it. Two runs of one of them are a turn. */
+/** Opens each panel of a model once, as it appears. The suites that read what stands inside the panels start from here. */
+export const openPanels=()=>{
+  const met=new WeakSet();
+  new MutationObserver(()=>{for(const panel of document.querySelectorAll("details:has(>summary>h2)")) if(!met.has(panel)){met.add(panel);panel.open=true;}})
+    .observe(document,{childList:true,subtree:true});
+};
+export const drumTurn=()=>{
+  const drum=document.querySelector("[data-cylinder]"), way=drum.querySelector("[data-art]").getAnimations().find(item=>item instanceof CSSAnimation);
+  return way ? way.currentTime/way.effect.getComputedTiming().duration*180 : parseFloat(drum.style.getPropertyValue("--turn")) || 0;
+};

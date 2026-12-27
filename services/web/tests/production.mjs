@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { catalog } from "../app/catalog.ts";
 import { watchJob } from "../app/research.ts";
 import { exchange, failureLine, hostLine, input, launch, origin, passed, sameOrigin, startRenderer } from "./production-site.mjs";
-import { memberReady } from "./screen-matrix.mjs";
+import { memberReady, openPanels } from "./screen-matrix.mjs";
 
 const { a, b, discussionSession, c, d, screens, job, pass, factor } = JSON.parse(await hostLine());
 const site = startRenderer();
@@ -122,7 +122,24 @@ try {
   passed("server documents, nonce rotation and no private hydration");
   stage = "browser launch";
   browser = await launch();
+  // A page opened by a link stands on the screen before its script runs. Every step here needs the script, so an address counts as open once it does.
+  const started = page => page.waitForFunction(() => { const { fresh, opened } = document.documentElement.dataset; return fresh === undefined || opened !== undefined; });
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async options => {
+    const made = await newContext(options), newPage = made.newPage.bind(made);
+    made.newPage = async () => {
+      const page = await newPage(), visit = page.goto.bind(page);
+      page.goto = async (...way) => {
+        const answer = await visit(...way);
+        await started(page);
+        return answer;
+      };
+      return page;
+    };
+    return made;
+  };
   const profile = await browser.newContext({ serviceWorkers: "block" });
+  await profile.addInitScript(openPanels);
   const rejected = [];
   let challengeScripts = 0;
   const remembered = [];
@@ -546,7 +563,7 @@ try {
         const left=node=>node.getBoundingClientRect().left;
         const summary=article.querySelector('a[href="#offers"]').parentElement;
         const box=link.getBoundingClientRect();
-        const overlaps=[link.previousElementSibling,link.nextElementSibling].some(node=>{
+        const overlaps=[link.previousElementSibling ?? link.closest("details").querySelector("summary"),link.nextElementSibling].some(node=>{
           const area=node.getBoundingClientRect();
           return area.top<box.bottom && area.bottom>box.top && area.left<box.right && area.right>box.left;
         });
@@ -554,7 +571,7 @@ try {
           active:document.activeElement===link && link.matches(":focus-visible"),
           hit:document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===link,
           comments:link.parentNode.querySelectorAll("article").length,summary:left(summary),
-          first:left(first),video:left(video),inside:video.getBoundingClientRect().right<=summary.getBoundingClientRect().right};
+          first:left(first),video:left(video.closest("details")),inside:video.getBoundingClientRect().right<=summary.getBoundingClientRect().right};
       });
       await productScreen(guestTest,lang+"-guest-comments-"+width);
       await commentBar.click();
@@ -619,6 +636,7 @@ try {
   await page.locator("li").filter({ hasText: /ananda/i }).waitFor();
   stage = "visible catalog";
   async function restorePage(selector, count) {
+    await started(page);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
     assert.equal(await page.locator(selector).count(), 0);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
@@ -1117,6 +1135,7 @@ try {
   stage = "completed research lifetime";
   const gaps = [];
   const evidenceProfile = await browser.newContext({serviceWorkers:"block"});
+  await evidenceProfile.addInitScript(openPanels);
   await evidenceProfile.addCookies(await profile.cookies());
   try {
     let reads = 0, paid = 0;
@@ -1540,6 +1559,7 @@ try {
   stage = "licensed catalog image";
   stage = "unused photo slot on a direct visit";
   const rights=await browser.newContext({serviceWorkers:"block",viewport:{width:1440,height:940}});
+  await rights.addInitScript(openPanels);
   const upcoming=await rights.newPage();
   upcoming.setDefaultTimeout(7000);
   upcoming.on("pageerror",()=>failures.push("photo"));
@@ -1746,6 +1766,7 @@ try {
     for (const layout of paths) {
       stage = "photo frame " + layout;
       if (layout === "Comparison") {
+        await plates.goto(origin + "/en/compare?" + region + "&id=airpods-pro-3&id=" + id);
         const refresh = url => url.origin === origin && url.pathname === "/api/v1/comparisons";
         const release = Promise.withResolvers();
         await plates.route(refresh, async route => {
@@ -1754,7 +1775,7 @@ try {
         }, {times:1});
         const pending = plates.waitForRequest(req => refresh(new URL(req.url())));
         try {
-          await plates.goto(origin + "/en/compare?" + region + "&id=airpods-pro-3&id=" + id);
+          await plates.reload();
           const request = await pending;
           assert.equal(request.method(),"POST");
           assert.deepEqual(request.postDataJSON().ids,["airpods-pro-3",id]);

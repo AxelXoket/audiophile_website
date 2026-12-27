@@ -65,6 +65,16 @@
 }
 
 .wrap{width:var(--content);margin-inline:auto}
+/* The wave of a waiting page stands in the middle of the window under the header. Where the page says more above it, the wave gives way. */
+:where(:root:not([data-fresh])) .site:has(>[data-loading]){
+  display:grid;height:100dvh;grid-template:auto minmax(auto,1fr) auto minmax(0,1fr)/minmax(0,1fr);
+  >*{grid-column:1}
+  >[data-loading]{grid-row:3;+.wrap{grid-row:4}}
+  /* The bars never reach the edge of their box, so the box may take the last margin above it. */
+  >.wrap:has(+[data-loading]){grid-row:2;padding-bottom:0;margin-bottom:-12px}
+}
+/* The sections of an account stand beside the wave here, not above it. */
+@media(min-width:901px) and (min-height:600px){.site:has(>[data-loading])>.wrap:has(+[data-loading]){grid-row:2/5;margin-bottom:0}}
 .head{position:relative;background:var(--ground);border-bottom:1px solid var(--line);z-index:1;--bar:78px;--mark:60px;--drop:calc((44px - var(--bar))/2)}
 .head>.wrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:clamp(12px,3.2vw,56px);height:var(--bar)}
 .logo{justify-self:start;gap:12px;font-family:var(--display);font-size:clamp(18px,1.5vw,25px);font-weight:550;letter-spacing:-.056em;white-space:nowrap}
@@ -86,8 +96,8 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .account>span{display:grid}
 .account>span>span{grid-area:1/1}
 .account [data-off]{visibility:hidden}
-/* The mark covers its link, so one offset and one width carry it to any other item. It stays below the label and the focus outline. */
-.mark{position:absolute;z-index:-1;inset:0 auto 0 0;width:100%;pointer-events:none;view-transition-name:nav-mark;transition:translate .34s var(--motion),width .34s var(--motion);--edge:12px}
+/* The mark covers its link. It stays below the label and the focus outline. */
+.mark{position:absolute;z-index:-1;inset:0 auto 0 0;width:100%;pointer-events:none;view-transition-name:nav-mark;--edge:12px}
 /* The wordmark wave. Whole pixels keep the bars crisp, and the last period ends on a bar. */
 .mark::before{content:"";position:absolute;inset:auto auto var(--drop) var(--edge);width:calc(round(down,100% - 2*var(--edge),5px) + 2px);height:13px;background:repeating-linear-gradient(90deg,var(--signal) 0 2px,#0000 2px 5px);clip-path:polygon(0 100%,0 86%,12% 62%,24% 22%,36% 0,48% 40%,60% 64%,74% 30%,88% 66%,100% 86%,100% 100%)}
 .head[data-leaving] .mark::before{animation:tick .5s ease-in-out infinite alternate}
@@ -122,13 +132,17 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .view::before{content:"";width:1px;background:var(--line);height:21px;margin-right:14px}
 .view button{width:44px}
 @property --ring {syntax:"<angle>";inherits:true;initial-value:0deg}
-/* Let the next document rise over the last one. The mark travels between their positions. See root.tsx. */
+/* The last document fades over the next one, and content that waited for a read fades in. The mark travels between their positions. See root.tsx. */
 @keyframes dawn{from{opacity:0}}
 .rise{animation:dawn .42s var(--motion)}
+/* The head says that the content came fresh with the document. It shows at once in place of the wave, and the change of the page brings it in. */
+:root[data-fresh]{.site>[data-loading]{display:none}.site>[hidden]{display:block}.site>[hidden] :is(button,label,select){&,&::after{pointer-events:none}}}
+:root[data-fresh] .rise{animation:none}
 ::view-transition{pointer-events:none}
-::view-transition-old(root){animation:none}
-::view-transition-new(root){animation:dawn .36s cubic-bezier(.22,.65,.32,1);mix-blend-mode:normal}
-::view-transition-group(nav-mark){animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.65,.32,1)}
+:root{view-transition-name:none}
+::view-transition-old(root){animation:dusk .36s cubic-bezier(.22,.65,.32,1) both}
+@keyframes dusk{to{opacity:0}}
+::view-transition-group(nav-mark){transform-origin:0 0;animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.65,.32,1)}
 /* `--tray` is the space that the selection tray may cover at the end of a page and under the keyboard. */
 html:has(.site){scrollbar-gutter:stable;scroll-padding-block:8px;--tray:140px}
 html:has(.dock){scroll-padding-bottom:var(--tray)}
@@ -172,7 +186,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --crest:url("./assets/mark/night/hero.webp");
   --raise:#222328;--note:#232d33;--warm:#d8c7a02b;--lift:0 1px 2px #00000080,0 6px 14px -4px #000
 }
-.site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick,.raised){
+.site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick,.raised,.lined){
   --face:var(--ground);--hold:var(--thin);--halo:var(--face);--mist:color-mix(in srgb,var(--halo) calc(var(--sky,0)*100%),#0000);
   position:relative;isolation:isolate;overflow:clip;padding-inline:14px;color:var(--ink);border:1px solid #0000;border-radius:var(--corner);
   background:linear-gradient(var(--face) 0 0) padding-box,conic-gradient(from var(--from,200deg),var(--hold)) border-box;
@@ -198,6 +212,9 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
       linear-gradient(color-mix(in srgb,var(--face) 58%,#0000) 0 0) border-box,conic-gradient(from 200deg,var(--hold)) border-box
   }
   &.raised[aria-current]{--wash:var(--warm)}
+  /* The heading of a panel is words over a line, and the line takes the full rim while the panel is open. */
+  &.lined{border-width:0 0 1px;border-radius:0;padding-inline:2px;background:linear-gradient(90deg,var(--hold)) 0 100%/100% 1px no-repeat border-box}
+  [open]>&.lined{--hold:var(--rim)}
   &:is(.pick:has(:checked),[aria-pressed=true]:not(.theme),.raised[aria-current]){--face:var(--tint);--hold:var(--rim);color:var(--film-ink)}
   &:is(.tune,.primary,form:not([action="/auth/google"]) button:not([type=button],[aria-label])){--halo:var(--film-halo);color:var(--film-ink);box-shadow:var(--glow),var(--cover,0 0 #0000);background:var(--fill)}
   /* A final one deletes for good. The danger color takes the place of the iridescence and the stars. */
@@ -273,14 +290,18 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .chips :is(a,span){padding:5px 12px;min-height:44px;font-size:13px}
 .notice{font-size:12px;margin-bottom:14px}
 .grid{display:grid;grid-auto-rows:1fr;--link-height:28px;--columns:4;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:clamp(20px,2vw,34px) clamp(17px,1.55vw,30px);list-style:none;padding:0}
-.grid li{border-radius:8px;isolation:isolate;position:relative}
+.grid li{border-radius:8px;isolation:isolate;position:relative;scroll-margin-top:max(16px,calc(50vh - 270px))}
 .tile{border-radius:inherit;background:var(--ground);position:relative;box-shadow:0 0 0 1px var(--line),0 6px 26px var(--shade);display:flex;flex-direction:column;height:100%;transition:transform .38s var(--motion),box-shadow .3s}
-.grid li:target .tile{box-shadow:0 0 0 2px var(--signal),0 6px 26px var(--shade)}
+/* The card that a link names is found among the others by a soft ring that fades. A lone card needs none. */
+.grid li:target:not(:only-child) .tile{animation:found 1.8s}
+@keyframes found{0%,50%{box-shadow:0 0 0 1px var(--signal),0 0 0 5px color-mix(in srgb,var(--signal) 20%,#0000),0 6px 26px var(--shade)}}
+/* A card takes the keyboard only from a link. The next stop wears the frame. */
+.grid>li:focus-visible{outline:0}
 .title{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:18px 36px 12px 20px;position:relative;text-decoration:none}
 .title svg{position:absolute;right:18px;top:43px;transition:transform .25s var(--motion)}
 @media(hover:hover){.title:hover svg{transform:translate(2px,-2px)}}
 /* The card clips at its sides, so the outline stays inside. */
-.title:focus-visible{outline-offset:-4px}
+.title:focus-visible{outline-offset:-8px}
 .brand{font-size:11px;color:var(--signal);font-weight:570;text-transform:uppercase;letter-spacing:.15em}
 .model{font:515 clamp(20px,1.52vw,28px)/1.24 var(--display);letter-spacing:-.037em}
 .info{font-size:13px;color:var(--sub)}
@@ -363,8 +384,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .story [role=alert] button,.viewer .empty button{min-width:44px}
 /* What the keyboard reaches below the sticky name stops under it, and so does the caret of a field while typing. The name itself needs no room. */
 .grid[data-list=false] .inside:has(>.story>:not(.crown):focus-within){scroll-padding-top:52px}
-/* Heavier than the page rule for second headings, so a card and the sections of a quick view keep their own size. */
-.site :is(.story,.copy section) :is(h2,h3){font-size:17px}
 @container (max-width:250px){
   /* A narrow card gives the name three shorter lines inside the same strip. */
   .crown{padding-inline:12px 2px}.crown strong{font-size:12px;line-height:1.2;-webkit-line-clamp:3}
@@ -438,7 +457,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 :where(.viewer:has(>:first-child>.empty:only-child)) .pager{width:calc(100% - 32px)}
 .copy{display:flex;flex-direction:column;justify-content:center;gap:14px;padding:54px clamp(28px,3vw,54px) 36px;min-width:0}
 .copy h2{font-size:clamp(30px,3vw,44px)}
-/* The gap of the column is the only space between the parts of the description. */
+/* The gap of the column is the only space between its lines. */
 .viewer .copy>p{margin-block:0}
 .specs{font-size:14px;margin:6px 0}
 /* A value stands beside its name, and on a line of its own where the two do not fit. */
@@ -464,6 +483,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .single>article{display:flow-root}
 .single>article>.pictures{float:left;width:46%;margin:0 5% 2% 0;position:sticky;top:24px}
 .single>article>:not(.pictures,h1){margin-left:51%}
+/* The picture fills its column and ends above the edge of the window. With the buttons of its angles it leaves their room too. */
+@media(min-width:761px){.single>article>.pictures{--below:330px;&:has(.angles){--below:442px}[data-artwork]{max-height:max(clamp(170px,20vw,300px),100dvh - var(--below))}}}
 .single>article>h1,.compare>article>h1{font-size:clamp(28px,3.8vw,54px);margin-bottom:26px}
 .single>article>*+*,.compare>article>*+*,.site>.wrap>section>*+*{margin-top:12px}
 .single section>*+*{margin-top:8px}
@@ -508,7 +529,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 }
 @media(min-width:761px){
   .viewer .details{height:min(700px,94dvh);min-height:0;grid-template-rows:minmax(0,1fr)}
-  .viewer .copy{min-height:0;overflow-y:auto;overscroll-behavior:contain;justify-content:safe center;scroll-padding:54px 0 16px}
+  .viewer .copy{min-height:0;overflow-y:auto;overscroll-behavior:contain;justify-content:start;margin-top:54px;padding-top:0;scroll-padding:4px 0 16px}
   .viewer .copy>*{flex-shrink:0}
   .viewer .stage{min-height:0;grid-template-columns:minmax(0,1fr)}
   .viewer .pictures [data-artwork]{max-height:max(90px,calc(94dvh - 152px))}
@@ -577,7 +598,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
     .save{right:calc(var(--front) + 20px)}
     &:nth-child(even){--around:calc(-100% - 13px) -1px;.tile{margin-inline-start:calc(-100% - 12px)}.inside>:is(.photo,.title,.facts){margin-inline-start:auto}.save{right:8px}}
   }
-  .grid[data-list=false] li:is(:nth-child(odd):has(+li [data-open]:not([data-front])),:nth-child(odd):has([data-open]:not([data-front]))+li){visibility:hidden}
+  .grid[data-list=false] li:is(:nth-child(odd):not(:has([data-open]:not([data-front]))):has(+li [data-open]:not([data-front])),:nth-child(odd):has([data-open]:not([data-front]))+li){visibility:hidden}
   .meta{margin:0 10px;font-size:12px}.meta button svg,.pick span{display:none}
   .meta .pick{width:36px;min-height:36px;padding:0;justify-content:center;--reach:-5px}
   .controls>:is(.primary,[aria-pressed]:not(.save)){padding-inline:12px}
@@ -613,4 +634,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .site{--crest:url("./assets/mark/day-still/hero.webp")}
   :global(html[data-theme=dark]) .site{--crest:url("./assets/mark/night-still/hero.webp")}
   .site *,.site *::before,.site *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  /* The ring leaves at once instead of fading. */
+  .site .grid li:target:not(:only-child) .tile{animation:found 1.8s step-end!important}
 }

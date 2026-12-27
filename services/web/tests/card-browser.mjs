@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { drawnModel, address, openSite, parallel, settled } from "./local-site.mjs";
+import { drawnModel, address, clocked, openSite, parallel, settled } from "./local-site.mjs";
 import { money } from "../app/catalogDesign.ts";
 
 // The opened catalog card scrolls inside its own size. Replies stay under the comment they answer.
@@ -42,7 +42,7 @@ function conversation(rows = []) {
     } };
   state.answer = async (request,url) => {
     const match = url.pathname.match(/^\/api\/v1\/(member-)?comments\/one(?:\/([\w-]+)(\/like|\/report)?)?$/);
-    if (!match) return ["two",drawnModel.variant.id].some(id => url.pathname.endsWith("comments/"+id)) ? { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } } : undefined;
+    if (!match) return ["two","three","five",drawnModel.variant.id].some(id => url.pathname.endsWith("comments/"+id)) ? { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } } : undefined;
     const [, member, id, action] = match, method = request.method();
     const parent = url.searchParams.get("parent"), after = url.searchParams.get("after");
     calls.push({ method, member:!!member, id, action, parent, after, body:method === "POST" ? request.postDataJSON() : undefined });
@@ -87,7 +87,7 @@ const stated = (kind,unit,number,label,page = "spec") => ({ incompatibleWith:[],
 
 const site = await openSite();
 const item = (id,model,more) => ({ variant:{ id, brand:"Studio", model, form:"over-ear" }, formLabel:"Over-ear", lowestTotal:null, ...more });
-async function visit(path,{ role = "free", talk = conversation(), clock = false, ...options } = {}) {
+async function visit(path,{ role = "free", talk = conversation(), clock = false, early, ...options } = {}) {
   const context = await site.context(role,{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },async (request,url) => {
     // A white picture is the hardest background for an outline.
     if (url.pathname.startsWith("/media/products/one/")) return { contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>' };
@@ -133,7 +133,8 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
     return talk.answer(request,url);
   });
   const page = await context.newPage();
-  if (clock) await page.clock.install();
+  if (clock) await clocked(page);
+  if (early) await page.addInitScript(early);
   await page.goto(address(path));
   return { page, talk };
 }
@@ -275,7 +276,223 @@ const misses = button => button.evaluate(el => {
   return [[-21.5,0],[21.5,0],[0,-21.5],[0,21.5]].filter(([dx,dy]) => !el.contains(document.elementFromPoint(x+dx,y+dy))).join(" ");
 });
 
+/** The panels of a place, each with its heading, its count, whether it is open and whether its inside can be read. */
+const panels = place => place.locator("details:has(>summary>h2)").evaluateAll(all => all.map(panel => [panel.querySelector("h2").textContent,panel.querySelector("summary>span")?.textContent ?? "",panel.open,
+  panel.lastElementChild.checkVisibility({ contentVisibilityAuto:true, opacityProperty:true })]));
+/** What holds the keyboard: a field with its words, the inside of a panel with its name, and anything else with its text. */
+const keyboard = page => page.evaluate(() => { const at = document.activeElement; return at.localName+" "+(at.value ?? (at.localName === "section" ? at.ariaLabel : at.textContent)); });
+const panel = (place,name) => place.locator("details").filter({ has:place.page().getByRole("heading",{ name, exact:true }) });
+/** The three places of the panels: the page of a model, its open card and its quick view. */
+const places = { product:async page => page.locator("main article").first(),
+  card:async page => { await more(page).click(); return opened(page); },
+  quick:async page => { await more(page).click(); await opened(page).getByRole("button",{ name:"Open wide Studio Reference 01" }).click(); return page.getByRole("dialog"); } };
+async function placed(where,options) {
+  const { page, talk } = await visit(where === "product" ? "/en/products/one" : "/en/catalog",{ folded:true, ...options });
+  const place = await places[where](page);
+  await panel(place,"Comments").waitFor();
+  await panel(place,"Description").waitFor();
+  return { page, talk, place };
+}
+
 const scenarios = {
+  async "the texts of a model stand in panels, and only the description is open at first"() {
+    for (const where of Object.keys(places)) for (const width of [1280,390]) {
+      const { page, place } = await placed(where,{ viewport:{ width, height:800 }, talk:conversation([["Ada"],["Bo"],["Cy",1]]) }), fail = where+" "+width;
+      await place.locator("summary",{ hasText:"Comments· 2" }).waitFor();
+      assert.deepEqual(await panels(place),[["Description","",true,true],["Forum opinions","· 3",false,false],["Video review","",false,false],["Comments","· 2",false,false]],fail);
+      const rows = await place.locator("summary:has(>h2)").evaluateAll(all => all.map(row => Math.round(row.getBoundingClientRect().height)));
+      assert.ok(rows.every(height => height >= 44),fail+" "+rows);
+      await page.context().close();
+    }
+    // A model that only professionals wrote about has no forum heading, and a part without content has no panel.
+    for (const [lang,names] of [["tr",["Uzman incelemeleri","Yorumlar"]],["en",["Expert reviews","Comments"]]]) {
+      const { page } = await visit("/"+lang+"/products/one",{ folded:true, talk:Object.assign(conversation(),{ price:() => ({ editorial:undefined, opinions:undefined, reviewVideo:undefined, reviews:[{ ...proof("reviews/34"), category:"expert" }] }) }) });
+      await page.getByRole("heading",{ name:names[1], exact:true }).waitFor();
+      assert.deepEqual((await panels(page.locator("main"))).map(row => row[0]),names,lang);
+      await page.context().close();
+    }
+  },
+  async "a panel answers the mouse, a finger and the keyboard, says its state and leaves the others alone"() {
+    for (const where of Object.keys(places)) {
+      const { page, place } = await placed(where), forum = panel(place,"Forum opinions"), row = forum.locator("summary"), cdp = await page.context().newCDPSession(page);
+      const state = async () => {
+        const { result } = await cdp.send("Runtime.evaluate",{ expression:"document.activeElement" });
+        const { nodes } = await cdp.send("Accessibility.getPartialAXTree",{ objectId:result.objectId, fetchRelatives:false });
+        return [nodes[0].name.value,nodes[0].properties.find(item => item.name === "expanded")?.value.value];
+      };
+      const ways = { mouse:() => row.click(), finger:() => row.tap(), enter:() => page.keyboard.press("Enter"), space:() => page.keyboard.press("Space") };
+      let open = false;
+      for (const [way,press] of Object.entries(ways)) for (let i = 0; i < 2; i++) {
+        if (way === "enter" || way === "space") await row.focus();
+        await press();
+        open = !open;
+        assert.deepEqual((await panels(place)).map(item => item[2]),[true,open,false,false],[where,way,i].join(" "));
+      }
+      await row.focus();
+      const names = [await state()];
+      await page.keyboard.press("Enter");
+      names.push(await state());
+      assert.deepEqual(names,[["Forum opinions · 3",false],["Forum opinions · 3",true]],where);
+      await page.context().close();
+    }
+  },
+  async "the heading of a panel is words over a line, which brightens while the panel is open, and a pointer brings the stars of the buttons"() {
+    for (const where of Object.keys(places)) for (const theme of ["light","dark"]) {
+      const { page, place } = await placed(where,{ theme, hasTouch:false }), row = panel(place,"Forum opinions").locator("summary"), fail = where+" "+theme;
+      const look = () => row.evaluate(node => { const css = getComputedStyle(node); return { box:[css.backgroundColor,css.boxShadow,css.borderRadius,css.borderTopWidth,css.backgroundSize].join(" | "), line:css.backgroundImage, stars:getComputedStyle(node,"::after").opacity }; });
+      const shut = await look();
+      assert.deepEqual([shut.box,shut.stars],["rgba(0, 0, 0, 0) | none | 0px | 0px | 100% 1px","0"],fail);
+      await row.click();
+      await settle(page);
+      const lit = await look();
+      assert.deepEqual([lit.box,lit.stars],[shut.box,"1"],fail+" under the pointer");
+      assert.ok(shut.line.startsWith("linear-gradient") && lit.line.startsWith("linear-gradient") && lit.line !== shut.line,fail+" open line "+lit.line);
+      // The other headings keep the look of a closed or an open panel each.
+      assert.equal(await panel(place,"Description").locator("summary").evaluate(node => getComputedStyle(node).backgroundImage),lit.line,fail);
+      await page.context().close();
+    }
+  },
+  async "a panel grows step by step under a heading that stays, and stands at once with less motion"() {
+    for (const where of Object.keys(places)) {
+      const { page, place } = await placed(where,{ reducedMotion:"no-preference" }), forum = panel(place,"Forum opinions"), cdp = await page.context().newCDPSession(page);
+      await settle(page);
+      await forum.scrollIntoViewIfNeeded();
+      await settle(page);
+      // Ten times slower, so a busy machine still paints many steps of the third of a second.
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate",{ playbackRate:0.1 });
+      const seen = await forum.evaluate(async node => {
+        const row = node.firstElementChild, top = () => Math.round(row.getBoundingClientRect().top), at = [top()], shut = node.offsetHeight;
+        const run = async () => {
+          const heights = [node.offsetHeight], end = () => node.open ? node.lastElementChild.scrollHeight+shut : shut, from = performance.now();
+          row.click();
+          while (Math.abs(node.offsetHeight-end()) > 1 && performance.now()-from < 6000) { await new Promise(requestAnimationFrame); heights.push(node.offsetHeight); at.push(top()); }
+          return heights;
+        };
+        return { opening:await run(), closing:await run(), at:[...new Set(at)] };
+      });
+      const steps = (heights,way) => heights.slice(1).every((height,i) => (height-heights[i])*way >= 0) && new Set(heights).size >= 7;
+      assert.ok(steps(seen.opening,1),where+" opens "+seen.opening);
+      assert.ok(steps(seen.closing,-1),where+" closes "+seen.closing);
+      assert.equal(seen.at.length,1,where+" heading at "+seen.at);
+      await page.context().close();
+    }
+    const { page, place } = await placed("product"), still = await panel(place,"Forum opinions").evaluate(node => { node.firstElementChild.click(); const from = node.offsetHeight, inside = node.lastElementChild; return inside.offsetHeight >= inside.scrollHeight && from > inside.offsetHeight; });
+    assert.equal(still,true,"less motion");
+    await page.context().close();
+  },
+  async "a closed panel keeps the words in progress, and the end of a session never closes it under a writer"() {
+    for (const where of Object.keys(places)) {
+      const { page, place, talk } = await placed(where,{ talk:conversation([["Ada"]]), clock:true }), comments = panel(place,"Comments"), row = comments.locator("summary");
+      await row.click();
+      const field = comments.getByLabel("Comment",{ exact:true });
+      await field.fill("Half a thought");
+      await row.click();
+      assert.equal(await field.isVisible(),false,where);
+      await row.click();
+      assert.equal(await field.inputValue(),"Half a thought",where);
+      // The conversation ends under the reader, who types on. The next space must not hide the reason.
+      await field.focus();
+      talk.out = true;
+      await refresh(page);
+      const why = comments.getByText("Your session ended.",{ exact:true });
+      await why.waitFor();
+      assert.equal(await comments.evaluate(node => node.lastElementChild === document.activeElement),true,where+" focus");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Enter");
+      assert.deepEqual([await comments.evaluate(node => node.open),await why.isVisible()],[true,true],where+" stays open");
+      await page.context().close();
+    }
+  },
+  async "a page that hides and returns shows its panels and its place as the reader left them"() {
+    for (const where of Object.keys(places)) {
+      const { page, place } = await placed(where,{ talk:conversation(Array.from({length:9},(_,i) => ["Reader "+i])) }), left = [["Description",false],["Forum opinions",true],["Video review",false],["Comments",true]];
+      for (const name of ["Description","Forum opinions","Comments"]) await panel(place,name).locator("summary").click();
+      await note(page,4).last().scrollIntoViewIfNeeded();
+      await settle(page);
+      const state = async () => (await panels(place)).map(([name,,open]) => [name,open]), at = async () => Math.round((await note(page,4).last().boundingBox()).y);
+      assert.deepEqual(await state(),left,where);
+      const before = await at(), hide = value => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
+      await hide(true);
+      await note(page,4).first().waitFor({ state:"detached" });
+      await hide(false);
+      await note(page,4).last().waitFor();
+      await settle(page);
+      assert.deepEqual(await state(),left,where+" after a return");
+      if (where !== "quick") assert.ok(Math.abs(await at()-before) <= 1,where+" place "+before+" "+await at());
+      if (where === "product") {
+        await page.reload();
+        await note(page,4).waitFor();
+        assert.deepEqual(await state(),left,"after a reload");
+        // A link opens the page as it comes.
+        await page.goto(address("/en/products/one"));
+        await panel(place,"Comments").waitFor();
+        assert.deepEqual((await state()).map(row => row[1]),[true,false,false,false],"a new visit");
+      }
+      await page.context().close();
+    }
+  },
+  async "the first document holds every panel, and one that a reader opens before the page starts stays open"() {
+    const names = ["Description","Forum opinions","Video review","Comments"], { page:still } = await visit("/en/products/one",{ folded:true, javaScriptEnabled:false });
+    assert.deepEqual((await panels(still.locator("main"))).map(row => [row[0],row[2]]),names.map((name,i) => [name,!i]),"without a script");
+    await still.context().close();
+    // The reader is faster than the script of the page: this panel opens while the document still arrives.
+    const { page, place } = await placed("product",{ early:() => { new MutationObserver((_,watch) => {
+      const panel = [...document.querySelectorAll("details:has(>summary>h2)")].find(item => item.textContent.startsWith("Forum opinions"));
+      if (panel) { panel.open = true; watch.disconnect(); }
+    }).observe(document,{ childList:true, subtree:true }); } });
+    await settle(page);
+    assert.deepEqual((await panels(place)).map(row => row[2]),[true,true,false,false],"opened early");
+    await page.context().close();
+  },
+  async "the heading of the comments counts what can be read, and says when there is more"() {
+    const talk = conversation([["Ada"],["Bo",1],["Cy"]]);
+    talk.remove(uuid(1));
+    for (const [rows,count] of [[talk,"· 1"],[conversation(Array.from({ length:26 },(_,i) => ["Reader "+i])),"· 25+"]]) {
+      const { page, place } = await placed("product",{ talk:rows });
+      await place.locator("summary",{ hasText:"Comments"+count }).waitFor();
+      await page.context().close();
+    }
+  },
+  async "nothing of a quick view passes under its closing button"() {
+    for (const width of [1440,800]) {
+      const { page, place } = await placed("quick",{ viewport:{ width, height:800 } });
+      const room = await place.getByRole("region",{ name:"Product information" }).evaluate(node => {
+        const shut = node.closest("dialog").querySelector("button[aria-label=Close]").getBoundingClientRect(), scrolls = node.scrollHeight > node.clientHeight;
+        node.scrollTop = 1e6;
+        return [scrolls,Math.round(node.getBoundingClientRect().top-shut.bottom)];
+      });
+      assert.ok(room[0] && room[1] >= 0,width+" "+room);
+      await page.context().close();
+    }
+  },
+  async "the comments ask for nothing before the model is on the screen"() {
+    const { page } = await talkPage([["Ada"]]), asked = [];
+    let free;
+    const held = new Promise(done => { free = done; });
+    await page.route("**/api/v1/products/one*",async route => { await held; await route.fallback(); });
+    page.on("request",request => { if (/comments/.test(request.url())) asked.push(request.url()); });
+    await page.reload();
+    await page.locator("[role=status] canvas").first().waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(asked,[]);
+    free();
+    await note(page,1).waitFor();
+    assert.ok(asked.length);
+    await page.context().close();
+  },
+  async "a video does not play on in a closed panel"() {
+    const { page, place } = await placed("product"), video = panel(place,"Video review"), row = video.locator("summary");
+    await page.route("https://www.youtube-nocookie.com/**",route => route.fulfill({ body:"" }));
+    await row.click();
+    await video.getByRole("button",{ name:"Open video review" }).click();
+    assert.equal(await video.locator("iframe").count(),1);
+    await row.click();
+    await video.locator("iframe").waitFor({ state:"detached" });
+    await row.click();
+    assert.equal(await video.getByRole("button",{ name:"Open video review" }).getAttribute("aria-expanded"),"false");
+    await page.context().close();
+  },
   async "on a phone an open card takes the whole row and leaves its front and its neighbour in place"() {
     for (const width of [320,390,600]) for (const [id,name,beside] of [["one","Reference 01","two"],["two","Monitor 02","one"]]) {
       const at = name+" at "+width, { page } = await visit("/en/catalog",{ viewport:{width,height:844}, hasTouch:false, talk:conversation() }), open = more(page,"More Studio "+name);
@@ -334,7 +551,7 @@ const scenarios = {
       const read = await inside.evaluate((el,body) => {
         const top = node => node.getBoundingClientRect().top;
         const find = value => [...el.querySelectorAll("p,h2,h3")].find(node => node.textContent.includes(value));
-        return { start:top(el.lastElementChild), order:[el.querySelector("[data-artwork]"),el.querySelector("dl"),find(body),find("Listener opinions"),find("Video review"),find("Comments")].map(top),
+        return { start:top(el.lastElementChild), order:[el.querySelector("[data-artwork]"),el.querySelector("dl"),find(body),find("Forum opinions"),find("Video review"),find("Comments")].map(top),
           room:el.scrollHeight-el.clientHeight, wide:el.scrollWidth-el.clientWidth, focus:el.lastElementChild === document.activeElement,
           frames:document.querySelectorAll("iframe").length, box:el.getBoundingClientRect().toJSON(), card:el.parentElement.getBoundingClientRect().toJSON() };
       },describe);
@@ -363,8 +580,8 @@ const scenarios = {
     }
   },
   async "opinions show counts by topic and every document once"() {
-    for (const [path,lines,label] of [["/en/products/one",["Comfort with glasses · 1 positive, 1 negative · community","Bass · 1 negative · community"],"Listener opinions"],
-      ["/tr/products/one",["Konfor gözlükle · 1 olumlu, 1 olumsuz · topluluk","Bas · 1 olumsuz · topluluk"],"Dinleyici görüşleri"]]) {
+    for (const [path,lines,label] of [["/en/products/one",["Comfort with glasses · 1 positive, 1 negative · community","Bass · 1 negative · community"],"Forum opinions"],
+      ["/tr/products/one",["Konfor gözlükle · 1 olumlu, 1 olumsuz · topluluk","Bas · 1 olumsuz · topluluk"],"Forum yorumları"]]) {
       const { page } = await visit(path);
       const part = page.locator("section[aria-label='"+label+"']");
       await part.waitFor();
@@ -381,7 +598,7 @@ const scenarios = {
     }
     // An earlier server sends the links alone.
     const { page } = await visit("/en/products/one",{ talk:Object.assign(conversation(),{ early:true }) });
-    const part = page.locator("section[aria-label='Listener opinions']");
+    const part = page.locator("section[aria-label='Forum opinions']");
     await part.waitFor();
     assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34"].map(name => "https://example.org/"+name));
     assert.equal(await part.locator("li").count(),0);
@@ -399,7 +616,7 @@ const scenarios = {
       const comment = page.locator("section[aria-label='Product comments'] article time").first(), offer = page.getByText("Lowest delivered total").locator("time");
       await comment.waitFor();
       const told = place => place.evaluate(node => [node.textContent,node.title]);
-      const opinion = page.locator("section[aria-label='Listener opinions'] time");
+      const opinion = page.locator("section[aria-label='Forum opinions'] time");
       assert.equal(await opinion.count(),2);
       assert.deepEqual([await told(offer),await told(opinion.first()),await told(opinion.last()),(await told(comment))[0]],
         [["20 Dec 2026",day],["18 Dec 2019","2019-12-18"],["20 Dec 2026",day],hour],timezoneId);
@@ -409,7 +626,7 @@ const scenarios = {
   async "an empty list of measures speaks only where no description stands"() {
     for (const [path,line] of [["/en/products/one","No verified specifications available."],["/tr/products/one","Doğrulanmış teknik veri bulunmuyor."]]) for (const told of [true,false]) {
       const { page } = await visit(path,{ talk:Object.assign(conversation(),{ price:() => ({ fields:[], ...!told && { editorial:undefined } }) }) });
-      await page.locator("section[aria-label='Listener opinions'],section[aria-label='Dinleyici görüşleri']").waitFor();
+      await page.locator("section[aria-label='Forum opinions'],section[aria-label='Forum yorumları']").waitFor();
       assert.equal(await page.getByText(line).count(),told ? 0 : 1,[path,told].join(" "));
       await page.context().close();
     }
@@ -427,6 +644,107 @@ const scenarios = {
       });
       assert.ok(room > 400,"the description is longer than the picture, "+width);
       if (stays) assert.equal(top,24,"beside the text"); else assert.ok(top < -100,"scrolls away on a phone, "+top);
+      await page.context().close();
+    }
+  },
+  async "a page that answers in another tab stops waiting"() {
+    const { page } = await visit("/en/products/one?sourceCurrency=EUR",{ clock:true });
+    const ask = page.getByRole("button",{ name:"View offers", exact:true }), waits = page.locator("[data-loading]");
+    await ask.waitFor();
+    await freeze(page);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"),ask.click({ modifiers:["Control"] })]);
+    await tab.close();
+    await waits.waitFor();
+    assert.ok(await ask.isVisible());
+    await page.clock.fastForward(9000);
+    assert.equal(await waits.count(),1);
+    await page.clock.fastForward(1100);
+    await waits.waitFor({ state:"detached" });
+    await page.context().close();
+  },
+  async "the keyboard frame of a name keeps clear of the words around it"() {
+    for (const width of [1280,390]) {
+      const { page } = await visit("/en/catalog",{ viewport:{ width, height:900 }, talk:Object.assign(conversation(),{ shelf:() => [item("one","Reference 01",{ listPrice:lists[0] })] }) });
+      const name = first(page).locator("a:has(h2)");
+      await name.waitFor();
+      await name.focus();
+      const [style,above,below,within] = await name.evaluate(link => {
+        const css = getComputedStyle(link), edge = parseFloat(css.outlineOffset)+parseFloat(css.outlineWidth), box = link.getBoundingClientRect(), lines = node => { const words = document.createRange(); words.selectNodeContents(node); return words.getBoundingClientRect(); };
+        const own = lines(link), price = lines(link.closest("article").querySelector("[class*=listed]"));
+        return [css.outlineStyle,own.top-(box.top-edge),price.top-(box.bottom+edge),box.bottom+edge-parseFloat(css.outlineWidth)-own.bottom];
+      });
+      assert.equal(style,"solid");
+      assert.ok(above > 2 && below >= 0 && within > 1,[width,above,below,within].join(" "));
+      await page.context().close();
+    }
+  },
+  async "a card that closes over a comment gives the keyboard back to its button"() {
+    const { page } = await visit("/en/catalog",{ talk:conversation([["Reader One"]]) });
+    await more(page).click();
+    const words = note(page,1);
+    await words.waitFor();
+    await words.focus();
+    assert.equal(await words.evaluate(el => el === document.activeElement),true);
+    await page.keyboard.press("Escape");
+    await opened(page).waitFor({ state:"detached" });
+    assert.ok(await more(page).evaluate(el => el === document.activeElement));
+    await page.context().close();
+  },
+  async "a card reached from a link keeps the keyboard when the page has loaded"() {
+    const { page } = await visit("/en"); let release;
+    const held = new Promise(done => { release = done; });
+    // The page is ready long before its last file, so the browser goes to the linked place after the page has.
+    await page.route("**/*.ttf",async route => { await held; await route.fallback(); });
+    await page.goto(address("/en/catalog")+"#card-one",{ waitUntil:"commit" });
+    await page.waitForFunction(() => document.activeElement?.closest("li"));
+    const state = () => page.evaluate(() => [document.readyState,document.activeElement.id]);
+    assert.deepEqual(await state(),["interactive","card-one"]);
+    release();
+    await page.waitForFunction(() => document.readyState === "complete");
+    await settle(page);
+    assert.deepEqual(await state(),["complete","card-one"]);
+    await page.keyboard.press("Tab");
+    assert.ok(await first(page).evaluate(card => document.activeElement === card.querySelector("a[href],button")),"the keyboard goes on into the card");
+  },
+  async "a wheel over a card reached from a link draws no frame"() {
+    const { page } = await visit("/en/catalog",{ viewport:{ width:1280, height:700 }, hasTouch:false });
+    await page.evaluate(() => { location.hash = "card-one"; });
+    await page.reload();
+    await page.waitForFunction(() => document.activeElement?.closest("#card-one"));
+    const point = await middle(first(page));
+    await page.mouse.move(point.x,point.y);
+    await settle(page);
+    await page.mouse.wheel(0,200);
+    await opened(page).waitFor();
+    await settle(page);
+    // The keyboard is still at the place of the link, and Escape works from there.
+    await page.keyboard.press("Escape");
+    await opened(page).waitFor({ state:"detached" });
+    await page.mouse.wheel(0,200);
+    await opened(page).waitFor();
+    await settle(page);
+    await page.mouse.wheel(0,-600);
+    await opened(page).waitFor({ state:"detached" });
+    assert.deepEqual(await first(page).evaluate(card => [document.activeElement.localName,document.activeElement.ariaLabel,...[card,...card.querySelectorAll("*")].filter(el => getComputedStyle(el).outlineStyle !== "none").map(el => el.localName)]),["li","Studio Reference 01"]);
+    await page.context().close();
+  },
+  async "the picture of a product page fills its column and stays whole in the window"() {
+    const more = [1,2].map(n => ({ ...photo, url:photo.url.replace("ccc",n+"cc"), original:{ ...photo.original, sha256:n+photo.original.sha256.slice(1) } }));
+    for (const gallery of [undefined,more]) for (const [width,height] of [[1366,768],[1440,900],[1536,730],[1920,1080],[2560,1440],[1280,600],[390,844]]) {
+      const { page } = await visit("/en/products/one",{ viewport:{ width, height }, talk:Object.assign(conversation(),{ picture:photo, price:() => ({ gallery }) }) });
+      const picture = page.locator("article > [class*=pictures]"), at = [width,height,gallery ? "three pictures" : "one picture"].join(" ");
+      await picture.locator("[data-artwork=ready]").waitFor();
+      assert.equal(await picture.getByRole("button").count(),gallery ? 5 : 0,at);
+      // Only the sample carries this line above the product.
+      await page.getByRole("note").filter({hasText:"Sample product"}).evaluate(line => line.remove());
+      const [share,wide,tall,...ends] = await picture.evaluate(node => { const [frame,all,name] = [node.querySelector("[data-artwork]"),node,node.parentElement.querySelector("h1")].map(el => el.getBoundingClientRect()); return [frame.width/name.width,frame.width,frame.height,frame.bottom,all.bottom]; });
+      // The buttons of the angles must be in the window too. The line of a single picture may follow with the first scroll.
+      const left = height-ends[gallery ? 1 : 0];
+      assert.ok(width < 761 ? share === 1 : Math.abs(share-0.46) < 0.005,at+" share "+share);
+      if (width < 761) assert.equal(tall,170,"a phone keeps its size");
+      else if (gallery && height < 700) assert.equal(tall,256,"a short window keeps the least height");
+      // Either the picture has its full shape, or it goes down as far as the window lets it.
+      else assert.ok(left >= 8 && (Math.abs(wide/tall-1.08) < 0.01 || left < (gallery ? 48 : 32)),[at,wide,tall,left].join(" "));
       await page.context().close();
     }
   },
@@ -495,24 +813,20 @@ const scenarios = {
     await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).focus();
     await settle(page);
     assert.equal(await depth(),500,"a focused button of the sticky name leaves the card in place");
-    // A reader inside this card returns to its button when a wheel opens the next card.
+    // A wheel opens the next card. The reader and the keyboard stay in this one.
     const next = await middle(page.locator("li[id=card-two]"));
     await page.mouse.move(next.x,next.y);
     await settle(page);
     await page.mouse.wheel(0,120);
     await opened(page,"two").waitFor();
-    assert.ok(await more(page).evaluate(el => el === document.activeElement),"the keyboard returns to the button of the first card");
-    await page.mouse.move(point.x,point.y);
-    await settle(page);
-    await page.mouse.wheel(0,200);
-    await inside.getByText(describe).waitFor();
-    await settle(page);
+    assert.deepEqual([await depth(),await page.evaluate(() => document.activeElement.ariaLabel)],[500,"Open wide Studio Reference 01"],"the first card stays as it is");
     await inside.evaluate(el => el.scrollTo(0,el.scrollHeight));
     await settle(page);
     const end = await middle(first(page));
     await page.mouse.move(end.x,end.y);
     await follow(page,() => page.mouse.wheel(0,40));
-    await inside.evaluate(el => el.scrollTo(0,0));
+    // A control in use would keep the story.
+    await inside.evaluate(el => { document.activeElement.blur(); el.scrollTo(0,0); });
     await inside.waitFor({state:"detached"});
     assert.equal(await page.locator("#story-one section").count(),0,"the front stands alone again");
   },
@@ -557,7 +871,7 @@ const scenarios = {
     assert.ok(end[1]-end[0] <= 1,"end of the story "+end);
     await follow(page,() => swipe(page,point,90));
   },
-  async "keyboard opens, scrolls, closes and widens one card at a time"() {
+  async "keyboard opens, scrolls, closes and widens a card"() {
     const { page } = await visit("/en/catalog",{ talk:conversation(chain) });
     const button = more(page);
     await button.focus();
@@ -574,10 +888,6 @@ const scenarios = {
     assert.ok(await button.evaluate(el => el === document.activeElement && el.getAttribute("aria-expanded") === "false"));
     await button.click();
     await inside.waitFor();
-    await more(page,"More Studio Monitor 02").click();
-    await opened(page,"two").waitFor();
-    assert.equal(await inside.count(),0,"one open card");
-    await button.click();
     await inside.getByText(describe).waitFor();
     await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
     const dialog = page.getByRole("dialog");
@@ -687,6 +997,196 @@ const scenarios = {
       await page.context().close();
     }
   },
+  async "open cards keep their places side by side until each is closed by itself"() {
+    for (const width of [1280,390]) {
+      // On a phone an open card covers the one beside it, so the second card is one of another row.
+      const [id,name] = width > 600 ? ["two","Monitor 02"] : ["three","İz 03"];
+      const { page, talk } = await visit("/en/catalog",{ viewport:{ width, height:900 }, talk:conversation(chain), clock:true, reducedMotion:"no-preference" });
+      await more(page).waitFor();
+      const before = await sizes(page), inside = opened(page), other = opened(page,id), depth = box => box.evaluate(el => Math.round(el.scrollTop)), both = async () => [await inside.count(),await other.count()];
+      await openCard(page);
+      await settle(page);
+      await settle(page);
+      await page.keyboard.press("PageDown");
+      await settle(page);
+      await settle(page);
+      const read = await depth(inside);
+      assert.ok(read > await inside.evaluate(el => el.clientHeight)+50,"the reader is inside the story");
+      await more(page,"More Studio "+name).click();
+      await settle(page);
+      await settle(page);
+      assert.deepEqual([...await both(),await depth(inside)],[1,1,read],"a second card at "+width);
+      assert.ok(await other.evaluate(el => el.lastElementChild === document.activeElement),"the second card takes the keyboard");
+      assert.deepEqual(await sizes(page),before,"no card changes its size at "+width);
+      // The quick view of a third model comes and goes above them.
+      await page.getByRole("button",{ name:"Quick view Studio 05" }).click();
+      await page.getByRole("dialog").getByRole("heading",{ name:"Studio 05" }).waitFor();
+      await page.keyboard.press("Escape");
+      assert.deepEqual([...await both(),await depth(inside)],[1,1,read],"after a quick view at "+width);
+      // So does an outage. The cards come back open, and none of them takes the keyboard or moves the page.
+      talk.unlisted = true;
+      await refresh(page);
+      await page.getByText("Catalog unavailable.").waitFor();
+      talk.unlisted = false;
+      await refresh(page);
+      await other.waitFor();
+      await page.waitForFunction(read => Math.abs(document.getElementById("story-one").scrollTop-read) <= 1,read);
+      assert.deepEqual([await depth(other) === await other.evaluate(el => el.clientHeight),await page.evaluate(() => document.activeElement.localName)],[true,"body"],"after an outage at "+width);
+      // Pressing the layout that is on closes nothing.
+      await page.getByRole("button",{ name:"Grid", exact:true }).click();
+      assert.deepEqual([...await both(),await depth(inside)],[1,1,read],"the same layout at "+width);
+      await page.getByRole("button",{ name:"Close Studio "+name, exact:true }).press("Escape");
+      await other.waitFor({ state:"detached" });
+      assert.deepEqual(await both(),[1,0],"one closes, the other stays at "+width);
+      await more(page,"More Studio "+name).click();
+      await page.getByRole("button",{ name:"List", exact:true }).click();
+      await page.getByRole("button",{ name:"Grid", exact:true }).click();
+      assert.deepEqual([...await both(),await page.locator("#story-one").evaluate(el => el.scrollTop)],[0,0,0],"another layout closes them all");
+      await page.context().close();
+    }
+  },
+  async "a card closes after its story has moved back to the front"() {
+    for (const reducedMotion of ["no-preference","reduce"]) for (const way of ["button","Escape"]) {
+      const { page } = await visit("/en/catalog",{ talk:conversation(chain), reducedMotion }), inside = opened(page);
+      await openCard(page);
+      await settle(page);
+      await settle(page);
+      await page.evaluate(() => {
+        const box = document.getElementById("story-one"), seen = window.__way = [];
+        box.scrollTop = box.clientHeight+300;
+        (function look() { seen.push([Math.round(box.scrollTop),"open" in box.dataset]); if ("open" in box.dataset) requestAnimationFrame(look); })();
+      });
+      if (way === "button") await page.getByRole("button",{ name:"Close Studio Reference 01", exact:true }).click(); else await page.keyboard.press("Escape");
+      await inside.waitFor({ state:"detached" });
+      await page.waitForFunction(() => !window.__way.at(-1)[1]);
+      const seen = await page.evaluate(() => window.__way), [[from]] = seen, steps = [...new Set(seen.map(([at]) => at))].filter(at => at > 0 && at < from), at = [reducedMotion,way,JSON.stringify(steps)].join(" ");
+      assert.deepEqual(seen.at(-1),[0,false],at);
+      assert.ok(reducedMotion === "reduce" ? !steps.length : steps.length > 1 && steps.every((step,i) => !i || step < steps[i-1]),at);
+      assert.ok(await more(page).evaluate(el => el === document.activeElement),at);
+      await page.context().close();
+    }
+  },
+  async "a card that comes back to its place lets go at the first touch"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:conversation(chain), clock:true, reducedMotion:"no-preference", hasTouch:false });
+    const inside = await openCard(page), at = async () => Math.round(await inside.evaluate(el => el.scrollTop-el.clientHeight));
+    let free;
+    // The cards leave with the list and come back with it, but the story of the open one is still on its way.
+    const away = async () => {
+      talk.wait = new Promise(done => { free = done; });
+      talk.unlisted = true;
+      await refresh(page);
+      await page.getByText("Catalog unavailable.").waitFor();
+      talk.unlisted = false;
+      await refresh(page);
+      await inside.waitFor();
+      await settle(page);
+      assert.ok(await at() <= 1,"the card waits at its story");
+    };
+    const settled = () => page.waitForFunction(() => { const el = document.getElementById("story-one"); return Math.abs(el.scrollTop-el.clientHeight-300) <= 1; });
+    await settle(page);
+    await settle(page);
+    await inside.evaluate(el => { el.scrollTop = el.clientHeight+300; });
+    await settle(page);
+    // The page leaves once more before the story is back. The place is still known.
+    await away();
+    await away();
+    free();
+    await settled();
+    // A wheel says that the reader goes on from here.
+    await away();
+    const point = await middle(first(page));
+    await page.mouse.move(point.x,point.y);
+    await page.mouse.wheel(0,40);
+    await settle(page);
+    free();
+    await inside.getByText(describe).waitFor();
+    await settle(page);
+    assert.ok(await at() <= 1,"the story grows under the reader and stays");
+    await inside.evaluate(el => { el.scrollTop = el.clientHeight+300; });
+    await settle(page);
+    // The card closes although its story arrives while it moves back.
+    await away();
+    await page.getByRole("button",{ name:"Close Studio Reference 01", exact:true }).click();
+    free();
+    await inside.waitFor({ state:"detached" });
+  },
+  async "a window that opens while a comment is on its way reads nothing as a guest"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:conversation([["Ada"]]) }), inside = await openCard(page), dialog = page.getByRole("dialog"), warning = "It may be saved. Check the list before trying again.";
+    let answer, free;
+    Object.assign(talk,{ lost:true, hold:new Promise(done => { answer = done; }) });
+    await inside.getByLabel("Comment",{ exact:true }).fill("On its way");
+    await Promise.all([page.waitForRequest(request => request.method() === "POST"),inside.getByRole("button",{ name:"Post comment" }).click()]);
+    // The window over the card shows the same model and still asks who reads when the answer to the card is lost.
+    talk.me = new Promise(done => { free = done; });
+    await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
+    await dialog.getByRole("button",{ name:"Previous model" }).click();
+    await dialog.getByRole("heading",{ name:"Reference 01" }).waitFor();
+    await dialog.getByRole("heading",{ name:"Comments" }).waitFor();
+    const before = talk.calls.length, reads = () => talk.calls.slice(before).filter(call => call.method === "GET");
+    answer();
+    await inside.getByText(warning).waitFor();
+    await page.waitForTimeout(300);
+    free();
+    await dialog.getByText(warning).waitFor();
+    assert.equal(await dialog.getByLabel("Comment",{ exact:true }).inputValue(),"On its way");
+    // One read of the card and two of the window: the warning asks the reader to check the list, so the second one follows at once.
+    for (let i = 0; i < 40 && reads().length < 3; i++) await page.waitForTimeout(100);
+    assert.deepEqual(reads().map(call => call.member),[true,true,true]);
+  },
+  async "two open cards in one row of a narrow window show one after the other"() {
+    const { page } = await visit("/en/catalog",{ talk:conversation(chain) });
+    await openCard(page);
+    await more(page,"More Studio Monitor 02").click();
+    await opened(page,"two").waitFor();
+    await page.setViewportSize({ width:390, height:800 });
+    const seen = () => Promise.all(["one","two"].map(id => page.locator("#card-"+id).evaluate(li => li.checkVisibility({ checkVisibilityCSS:true }))));
+    assert.deepEqual(await seen(),[true,false]);
+    await page.getByRole("button",{ name:"Close Studio Reference 01", exact:true }).click();
+    assert.deepEqual([await seen(),await opened(page,"two").count()],[[false,true],1]);
+    await page.getByRole("button",{ name:"Close Studio Monitor 02", exact:true }).click();
+    assert.deepEqual(await seen(),[true,true]);
+  },
+  async "a model that is open in its card and in the quick view keeps one draft"() {
+    const { page, talk } = await visit("/en/catalog",{ talk:Object.assign(conversation([["Ada"],["Bo"]]),{ myName:null }) }), dialog = page.getByRole("dialog");
+    const inside = await openCard(page), field = (place,name = "Comment") => place.getByLabel(name,{ exact:true });
+    await field(inside).fill("Begun in the card");
+    await field(inside,"Display name").fill("Ada");
+    // The pager reaches the model of the open card from its neighbour.
+    await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
+    await dialog.getByRole("button",{ name:"Previous model" }).click();
+    await field(dialog).waitFor();
+    assert.deepEqual([await field(dialog).inputValue(),await field(dialog,"Display name").inputValue()],["Begun in the card","Ada"]);
+    await field(dialog).fill("Finished in the quick view");
+    await field(dialog,"Display name").fill("Eda");
+    // The keyboard goes to the comment in the window, not to the same one in the card under it.
+    const talked = dialog.locator("#comment-"+uuid(1));
+    await press(talked,"Reply");
+    await talked.getByRole("button",{ name:"Cancel" }).click();
+    assert.ok(await talked.evaluate(el => el === document.activeElement),"the keyboard stays in the window");
+    await page.keyboard.press("Escape");
+    assert.equal(await dialog.count(),0);
+    assert.deepEqual([await field(inside).inputValue(),await field(inside,"Display name").inputValue()],["Finished in the quick view","Eda"],"the card shows the newer words");
+    await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
+    await dialog.getByRole("button",{ name:"Previous model" }).click();
+    await dialog.getByRole("button",{ name:"Post comment" }).click();
+    await dialog.getByText("Finished in the quick view").waitFor();
+    assert.equal(await field(dialog).inputValue(),"");
+    await page.keyboard.press("Escape");
+    assert.equal(await field(inside).inputValue(),"","words that were sent leave the card too");
+    // The card would read its list by itself only after fifteen seconds.
+    await inside.locator("#comment-"+uuid(3)).waitFor({ timeout:5000 });
+    // The window closes while a comment is on its way. The words stay in the card, with the warning beside them.
+    // No list comes after it, so only the news between the two views can bring the warning.
+    talk.hold = new Promise(() => {});
+    await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
+    await dialog.getByRole("button",{ name:"Previous model" }).click();
+    await field(dialog).fill("On its way");
+    await Promise.all([page.waitForRequest(request => request.method() === "POST"),dialog.getByRole("button",{ name:"Post comment" }).click()]);
+    talk.down = true;
+    await page.keyboard.press("Escape");
+    await inside.getByText("It may be saved. Check the list before trying again.").waitFor({ timeout:5000 });
+    assert.equal(await field(inside).inputValue(),"On its way");
+  },
   async "a card closed deep in its story leaves the page still and opens at the story again"() {
     const { page } = await visit("/en/catalog",{ viewport:{width:1280,height:520}, talk:conversation(chain) });
     const inside = opened(page), button = more(page), shut = page.getByRole("button",{name:"Close Studio Reference 01",exact:true});
@@ -772,7 +1272,7 @@ const scenarios = {
         range.selectNodeContents(el);
         return { font:style.fontSize, lines:range.getClientRects().length };
       });
-      const [comments,opinions] = [await size("Comments"),await size("Listener opinions")];
+      const [comments,opinions] = [await size("Comments"),await size("Forum opinions")];
       assert.deepEqual(comments,{ font:"17px", lines:1 },width+" "+JSON.stringify(comments));
       assert.equal(opinions.font,"17px");
       await page.context().close();
@@ -1013,22 +1513,18 @@ const scenarios = {
       close:() => button("Close Studio Reference 01").click(),
       escape:async () => { await field(inside).focus(); await page.keyboard.press("Escape"); },
       front:() => inside.evaluate(el => { document.activeElement.blur(); el.scrollTo(0,0); }),
-      next:() => more(page,"More Studio Monitor 02").click(),
-      view:async () => { await button("Quick view Monitor 02").click(); await page.keyboard.press("Escape"); },
-      layout:async () => { await button("List").click(); await button("Grid").click(); },
-      outage:async () => {
-        talk.unlisted = true;
-        await refresh(page);
-        await page.getByText("Catalog unavailable.").waitFor();
-        talk.unlisted = false;
-        await refresh(page);
-        await more(page).waitFor();
-      }
+      layout:async () => { await button("List").click(); await button("Grid").click(); }
     })) {
       await leave();
       await inside.waitFor({state:"detached"});
       assert.equal(await field(await openCard(page)).inputValue(),words,name);
     }
+    talk.unlisted = true;
+    await refresh(page);
+    await page.getByText("Catalog unavailable.").waitFor();
+    talk.unlisted = false;
+    await refresh(page);
+    assert.equal(await field(inside).inputValue(),words,"outage");
     // The conversation cannot be read when the card opens again. The words wait for it.
     talk.down = true;
     await button("Close Studio Reference 01").click();
@@ -1038,7 +1534,7 @@ const scenarios = {
     talk.down = false;
     await inside.getByRole("button",{name:"Reopen comments"}).click();
     await note(page,1).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),"h2 Comments","the button left, the heading took the keyboard");
+    assert.equal(await keyboard(page),"section Product comments","the button left, the heading took the keyboard");
     assert.equal(await field(inside).inputValue(),words,"comments outage");
     await press(note(page,1),"Reply");
     assert.equal(await note(page,1).getByLabel("Reply",{exact:true}).inputValue(),"An answer in progress");
@@ -1085,7 +1581,7 @@ const scenarios = {
     await page.getByRole("button",{name:"Cancel"}).click();
     assert.equal(await field.count(),0);
     assert.equal(await page.locator("section[aria-label='Product comments'] > [role=status]").count(),0,"news that was already told does not come back");
-    assert.equal(await page.evaluate(() => document.activeElement.localName),"h2");
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"section");
   },
   async "words written while a comment is on its way stay"() {
     const { page, talk } = await talkPage([["Ada"]]);
@@ -1326,7 +1822,7 @@ const scenarios = {
     // Nothing keeps a comment without replies.
     await note(page,3).getByRole("button",{name:"Delete comment"}).click();
     await note(page,3).waitFor({state:"detached"});
-    assert.equal(await focused(),"h2");
+    assert.equal(await focused(),"section");
     talk.remove(uuid(2));
     await refresh(page);
     await note(page,1).waitFor({state:"detached"});
@@ -1380,16 +1876,16 @@ const scenarios = {
     assert.equal(await told.innerText(),"Your session ended.");
     assert.equal(await page.getByText("Check your session before trying again.").count(),0);
     assert.equal(await page.locator("section[aria-label='Product comments'] article").count(),0);
-    assert.equal(await page.evaluate(() => document.activeElement.localName),"h2","the keyboard stays with the comments");
+    assert.equal(await page.evaluate(() => document.activeElement.localName),"section","the keyboard stays with the comments");
     assert.equal(await field.count(),0);
     // The way back in stands next to the reason, before the comments are opened again.
     const back = page.getByRole("link",{name:"Sign in again",exact:true});
     assert.equal(await back.getAttribute("href"),"/en/login");
-    // On a page the link and the button that reopens the comments stand side by side, apart. A narrow card puts one under the other.
-    for (const width of [1280,320]) {
+    // The link and the button that reopens the comments stand side by side, apart. The narrowest phone puts one under the other.
+    for (const width of [1280,390,320]) {
       await page.setViewportSize({width,height:800});
       const [link,reopen] = [await back.boundingBox(),await page.getByRole("button",{name:"Reopen comments"}).boundingBox()];
-      assert.ok(link.height >= 44 && reopen.y < link.y+link.height && reopen.x-(link.x+link.width) >= 8,width+" "+JSON.stringify([link,reopen]));
+      assert.ok(link.height >= 44 && (width === 320 ? reopen.y-(link.y+link.height) >= 8 : reopen.y < link.y+link.height && reopen.x-(link.x+link.width) >= 8),width+" "+JSON.stringify([link,reopen]));
     }
     // The server ended the session, so the words went with it. A member who reads on in this page does not find them.
     talk.refuse = undefined;
@@ -1582,7 +2078,7 @@ const scenarios = {
     await page.getByRole("button",{name:"Reopen comments"}).focus();
     await page.keyboard.press("Enter");
     await note(page,1).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),"h2 Comments","the button left, the heading took the keyboard");
+    assert.equal(await keyboard(page),"section Product comments","the button left, the heading took the keyboard");
     assert.equal(await page.getByText("Comments unavailable. Reopen this discussion.").count(),0,"the outage is over, and so is its message");
     assert.equal(await top.inputValue(),"Top words");
     // The conversation starts over from its first page, so the reply waits under its comment.
@@ -1592,7 +2088,7 @@ const scenarios = {
   },
   async "a member deadline that passes brings the words and the keyboard back"() {
     // Where the keyboard is when the deadline passes, and where it must be when the conversation is back.
-    const cases = { page:"textarea Slow answer", card:"textarea Slow answer", top:"textarea Top words", pen:"input Ada B", named:"h2 Comments", send:"h2 Comments", away:"a Türkçe", left:"a Türkçe", idle:"body " };
+    const cases = { page:"textarea Slow answer", card:"textarea Slow answer", top:"textarea Top words", pen:"input Ada B", named:"section Product comments", send:"section Product comments", away:"a Türkçe", left:"a Türkçe", idle:"body " };
     for (const [where,back] of Object.entries(cases)) {
       const talk = conversation([["Ada"],["Bo"]]), card = where === "card";
       // A member who has not written before is asked for a display name.
@@ -1601,7 +2097,6 @@ const scenarios = {
       const place = card ? await openCard(page) : page;
       await note(page,1).waitFor();
       const top = place.getByLabel("Comment",{exact:true}), answer = note(page,1).getByLabel("Reply",{exact:true});
-      const held = () => page.evaluate(() => document.activeElement.localName+" "+(document.activeElement.value ?? document.activeElement.textContent));
       const elsewhere = () => page.getByRole("link",{name:"Türkçe",exact:true}).focus();
       await top.fill("Top words");
       await press(note(page,1),"Reply");
@@ -1621,9 +2116,9 @@ const scenarios = {
       await page.clock.fastForward(5100);
       await note(page,1).waitFor({state:"detached"});
       assert.equal(await page.locator("form textarea").count(),0,where);
-      // The field in use left the page. The keyboard waits at the heading of the comments, not at the top of the card.
-      assert.ok((await held()).startsWith(where === "away" ? "a Türkçe" : where === "idle" ? "body " : "h2 Comments"),where);
-      // A reader who leaves the heading meanwhile is at work elsewhere.
+      // The field in use left the page. The keyboard waits inside the panel of the comments, not at the top of the card.
+      assert.ok((await keyboard(page)).startsWith(where === "away" ? "a Türkçe" : where === "idle" ? "body " : "section Product comments"),where);
+      // A reader who leaves that place meanwhile is at work elsewhere.
       if (where === "left") await elsewhere();
       // The name was saved from another page meanwhile, so the field that held the keyboard does not return.
       if (where === "named") talk.myName = "Ada B";
@@ -1631,8 +2126,8 @@ const scenarios = {
       await note(page,1).waitFor();
       assert.equal(await top.inputValue(),"Top words",where);
       assert.equal(await answer.inputValue(),"Slow answer",where);
-      // The field that was in use takes the keyboard again from the heading, and from nowhere else.
-      assert.ok((await held()).startsWith(back),where+" "+(await held()).slice(0,40));
+      // The field that was in use takes the keyboard again from there, and from nowhere else.
+      assert.ok((await keyboard(page)).startsWith(back),where+" "+(await keyboard(page)).slice(0,40));
       await page.context().close();
     }
   },
@@ -1717,7 +2212,7 @@ const scenarios = {
     await page.getByText("This comment is no longer available.").waitFor();
     assert.deepEqual(await page.locator("section[aria-label='Product comments'] > [role=status]").allInnerTexts(),["This comment is no longer available."]);
   },
-  async "a saved comment whose list is late leaves the keyboard at the heading or with a reader who went on"() {
+  async "a saved comment whose list is late leaves the keyboard with the comments or with a reader who went on"() {
     for (const where of ["page","card","away"]) {
       const rows = [["Ada"]], card = where === "card";
       const { page, talk } = card ? await visit("/en/catalog",{ talk:conversation(rows) }) : await talkPage(rows);
@@ -1732,7 +2227,7 @@ const scenarios = {
       if (where === "away") await page.getByRole("link",{name:"Türkçe",exact:true}).focus();
       free();
       await place.getByText("Saved. The list will refresh shortly.").waitFor();
-      assert.equal(await page.evaluate(() => document.activeElement.localName+" "+document.activeElement.textContent),where === "away" ? "a Türkçe" : "h2 Comments",where);
+      assert.equal(await keyboard(page),where === "away" ? "a Türkçe" : "section Product comments",where);
       assert.equal(talk.list.filter(row => row.text === "Saved words").length,1);
       await page.context().close();
     }
@@ -2009,12 +2504,12 @@ const scenarios = {
       await dialog.locator("section[aria-label='Product comments'] article").first().waitFor();
       assert.ok(await height(dialog.getByRole("link",{name:"Watch on the product page"})) >= 44,role+" quick view video");
       if (role === "guest") assert.ok(await height(dialog.getByRole("link",{name:"Sign in to comment"})) >= 44,"quick view sign-in");
-      // The five parts of the description follow each other at the gap of the column, and the comments are named like the sections beside them.
+      // The five parts of the description follow each other at the gap of the column, and the comments are named like the panels beside them.
       const rhythm = await dialog.getByRole("region",{name:"Product information"}).evaluate(el => {
-        const blocks = [...el.querySelectorAll(":scope > p:has(> strong:first-child)")].map(p => p.getBoundingClientRect());
+        const blocks = [...el.querySelectorAll("p:has(> strong:first-child)")].map(p => p.getBoundingClientRect());
         const size = name => getComputedStyle([...el.querySelectorAll("h2,h3")].find(h => h.textContent === name)).fontSize;
         return { count:blocks.length, gaps:blocks.slice(1).map((box,i) => Math.round(box.top-blocks[i].bottom)), column:getComputedStyle(el).rowGap,
-          sizes:[size("Comments"),size("Video review"),size("Listener opinions")], model:size("Reference 01") };
+          sizes:[size("Comments"),size("Video review"),size("Forum opinions")], model:size("Reference 01") };
       });
       assert.equal(rhythm.count,5,JSON.stringify(rhythm));
       assert.deepEqual(rhythm.gaps,Array(4).fill(parseFloat(rhythm.column)),JSON.stringify(rhythm));
@@ -2216,9 +2711,9 @@ const scenarios = {
       assert.deepEqual(read.days.map(day => day[0]),["2026-12-01T12:00:00Z"],fail("one date, the day it came out"));
       const day = read.days[0][1], maker = "Review desk · "+day+" · "+words[+!tr], source = (tr ? "Kaynak" : "Source")+" Review desk · YouTube";
       assert.ok(/2026/.test(day) && !/\d:\d\d/.test(day),fail("day without the hour "+day));
-      assert.equal(read.lines[1],maker,fail("maker, day and kind"));
+      assert.equal(read.lines[0],maker,fail("maker, day and kind"));
       // Every line of the block is one that a reader needs. A field of the record that came back would be a line more.
-      assert.deepEqual(read.lines,[tr ? "Video incelemesi" : "Video review",maker,...(place === "card" ? [tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"] :
+      assert.deepEqual(read.lines,[maker,...(place === "card" ? [tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"] :
         tr ? ["Oynatıcıyı açınca tarayıcın YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
       assert.deepEqual(await video.getByRole("link",{ name:"Review desk · YouTube", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel])),
         [["https://www.youtube.com/watch?v=abcdefghijk","noreferrer"]],fail("source"));
@@ -2239,9 +2734,9 @@ const scenarios = {
       const lines = await video.evaluateAll(nodes => nodes.flatMap(node => node.innerText.split("\n").map(line => line.trim()).filter(Boolean)));
       // The words stand right under the maker, the day and the kind. An independent review has the player there, and one line fewer.
       const player = tr ? "Oynatıcıyı açınca tarayıcın YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
-      if (place === "card") assert.deepEqual([lines.length,lines[2]],words.length ? [5,words[+!tr]] : [4,tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"],
+      if (place === "card") assert.deepEqual([lines.length,lines[1]],words.length ? [4,words[+!tr]] : [3,tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"],
         fail(words.length ? "a card says "+disclosure : "a card stays silent when independent"));
-      else assert.deepEqual([lines.length,lines[2]],words.length ? [6,words[+!tr]] : [5,player],fail(words.length ? "says "+disclosure : "silent when independent"));
+      else assert.deepEqual([lines.length,lines[1]],words.length ? [5,words[+!tr]] : [4,player],fail(words.length ? "says "+disclosure : "silent when independent"));
       await page.context().close();
     }
   },

@@ -12,7 +12,7 @@ import { homeAddress, homeMarket, modelTitle, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Comments, useDrafts } from "./Comments";
-import { Story, summary, VideoReview } from "./Story";
+import { Beside, Story, summary, VideoReview } from "./Story";
 import { data, redirect, useLoaderData, useRouteLoaderData } from "react-router";
 import type { loader as documentLoader } from "./root";
 import type { LoaderFunctionArgs } from "react-router";
@@ -117,7 +117,7 @@ function DetailPage({ params }: DetailProps) {
   const why = !initial.ok ? initial : error === undefined ? null : reason(error);
   // Keep only the layout choice across grant changes in the same document.
   const [reserved, reserve] = useState(false);
-  const hasPhoto = !!params.id && !hidden && !!page?.rows.some(row => photos(row).length);
+  const hasPhoto = !!params.id && !!page?.rows.some(row => photos(row).length);
   useEffect(() => {
     if (hasPhoto) reserve(true);
   }, [hasPhoto]);
@@ -128,6 +128,8 @@ function DetailPage({ params }: DetailProps) {
     if (params.id && general) document.title = model ? modelTitle(model) : general;
   }, [model]);
   const [leaving, leave] = useDeparture();
+  // The part of the header that is still in the window takes no share of the middle.
+  const under = (node: HTMLElement | null) => { if (node) node.style.top = Math.max(0,document.querySelector("header")!.getBoundingClientRect().bottom) + "px"; };
   const library = useLibrary();
   const choice = useChosen(), chosen = choice.ids;
   const tr = params.lang === "tr";
@@ -169,7 +171,7 @@ function DetailPage({ params }: DetailProps) {
   </div>;
   return <div className={s.site}>
     <Masthead tr={tr} place="catalog" inside page={page?.query} other={speech.current} member={library.signedIn}/>
-    {(hidden || leaving) && <Pending tr={tr}/>}
+    {hidden ? <Pending tr={tr}/> : leaving && <div className={c.leaving} ref={under}><Pending tr={tr}/></div>}
     {!page && !hidden && <div className={s.wrap + " " + c.failure}>
       <h1>{params.id ? tr ? "Ürün ayrıntıları" : "Product details" : tr ? "Karşılaştırma" : "Comparison"}</h1>
       <p role="alert">{why?.missing ? params.id ? tr ? "Bu ürün katalogda yok." : "This product is not in the catalog." :
@@ -198,7 +200,7 @@ function DetailPage({ params }: DetailProps) {
       className={params.id && !reserved && !hasPhoto && !drawingOf(row.variant.id) ? c.compact : undefined}>
       {params.id ? <h1 tabIndex={-1}><span lang="en">{row.variant.brand}</span> {row.variant.model}</h1> :
         <h2 tabIndex={-1}><span lang="en">{row.variant.brand}</span> {row.variant.model}</h2>}
-      {params.id && !hidden && <Gallery product={row} tr={tr}/>}
+      {params.id && <Gallery product={row} tr={tr} waits={hidden}/>}
       <div className={c.specifications}>
         {/* A product page opens with its price and its actions, above the list of measures: without a photo the smallest phone
             shows its main button before any scroll. A photo still stands above them.
@@ -236,7 +238,7 @@ function DetailPage({ params }: DetailProps) {
         {params.id && row.lowestTotal != null && !unpriced && <ListPrice price={row.listPrice} tr={tr} block={c.total}/>}
         {params.id && <Specs product={row} tr={tr}/>}
       </div>
-      {!params.id && !hidden && <Gallery product={row} tr={tr}/>}
+      {!params.id && <Gallery product={row} tr={tr} waits={hidden}/>}
       {page.readings && <>
         <div className={c.editChoice}>
           <a href={detailUrl(page.query,row.variant.id)}>{tr ? "Ürün ayrıntıları" : "Product details"}</a>
@@ -258,14 +260,18 @@ function DetailPage({ params }: DetailProps) {
           !page.readings[index]?.length ? <p>{tr ? "Ölçüm yok." : "No measurements."}</p> :
           page.readings[index]?.map((field,i) => <Measurement key={i} field={field} tr={tr} />)}
       </>}
-      <Story product={row} tr={tr} apart={!params.id && !plain}/>
-      {params.id && !hidden && <VideoReview tr={tr} silent={plain} clip={row.reviewVideo}
-        key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
-          row.reviewVideo.checkedAt].join(":")}/>}
+      {!params.id && <Beside product={row} tr={tr} level={!plain}/>}
       {row.compatibility?.results.map((test,i) => <p key={i}>
         {test.feature} {test.supported ? tr ? "Destekleniyor" : "Supported on" : tr ? "Desteklenmiyor" : "Unavailable on"} {Object.values(test.setup).join(" / ")}
         <br />{tr ? "Kaynaklar" : "Sources"} {test.proofs.map(p => <a key={p.digest} href={p.url} rel="noreferrer"> {p.source} {p.license}</a>)}
       </p>)}
+      {params.id && <div className={c.folds}>
+        <Story product={row} tr={tr}/>
+        <VideoReview tr={tr} clip={row.reviewVideo}
+          key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
+            row.reviewVideo.checkedAt].join(":")}/>
+        <Comments key={params.id} product={params.id} drafts={drafts} tr={tr} waits={hidden}/>
+      </div>}
       </div>
     </article>)}
     </div>
@@ -309,7 +315,6 @@ function DetailPage({ params }: DetailProps) {
           <Measurement key={i} field={field} tr={tr}/>)}
       </section>}
     </>}
-    {params.id && !hidden && <Comments key={params.id} product={params.id} drafts={drafts} tr={tr}/>}
     </div>}
   </div>;
 }

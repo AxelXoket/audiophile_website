@@ -1,6 +1,7 @@
 import { LocalTime } from "./Reading";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Pending } from "./Pending";
+import { Fold } from "./Story";
 import c from "./studio.module.css";
 import { flushSync } from "react-dom";
 import { discussion, type Comment, type Thread, type Write } from "./discussion";
@@ -39,14 +40,23 @@ export function useDrafts(): Drafts {
   return drafts;
 }
 
-export function Comments({ product, drafts, tr = false }: { product: string; drafts: Drafts; tr?: boolean }) {
+/** The panel of the comments. It outlives the conversation inside, which starts over when the account changes. On a page that still
+    `waits` for its content the heading alone stands, so nothing below it moves later. */
+export function Comments({ product, drafts, tr = false, waits }: { product: string; drafts: Drafts; tr?: boolean; waits?: boolean }) {
   const [epoch, reset] = useState(0);
   const [visible, show] = useState(false);
-  useEffect(() => watchVisit(() => flushSync(() => { show(false); reset(value => value + 1); }), () => show(true)), []);
-  return visible && <Discussion key={product + ":" + epoch} product={product} drafts={drafts} tr={tr}/>;
+  const [count, tell] = useState<string>();
+  const inside = useRef<HTMLElement>(null);
+  // The page notes the place of its reader before it hides. It has to hear of that first, so the comments listen only once it has started.
+  useEffect(() => waits ? undefined : watchVisit(() => flushSync(() => { show(false); reset(value => value + 1); }), () => show(true)), [waits]);
+  return <Fold name={product + "/comments"} title={tr ? "Yorumlar" : "Comments"} label={tr ? "Ürün yorumları" : "Product comments"} look={c.discussion} count={count} inside={inside}>
+    {visible && <Discussion key={product + ":" + epoch} product={product} drafts={drafts} tr={tr} inside={inside} tell={tell}/>}
+  </Fold>;
 }
 
 type Api = ReturnType<typeof discussion>;
+// A model can stand in its card and in the quick view over it. When one of the two has written, the other reads the list again.
+const written = new EventTarget();
 // One open level of the conversation. The empty key is the product itself.
 type Branch = { items: Comment[]; more: boolean; member: { myName: string | null } | null };
 // How far a level has been read. New comments push its last one to a later page.
@@ -77,29 +87,32 @@ function Composer({ at, claim, myName, draft, reply = false, working, tr, submit
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [, redraw] = useState(0);
+  // The same field can stand in a card and in the quick view over it. Both show the words that the page keeps.
+  useLayoutEffect(() => {
+    const box = field.current!, name = box.form!.elements.namedItem("pen") as HTMLInputElement | null, { text = "", pen = "" } = draft;
+    if (box.value !== text) box.value = text;
+    if (name && name.value !== pen) name.value = pen;
+  });
   useEffect(() => {
     // Set as a value: default text would become part of the label.
     const box = field.current!, active = document.activeElement, mine = claim(at);
-    if (draft.text) box.value = draft.text;
     // The field that is due the keyboard takes it. A reply whose comment left stands outside every comment and takes it when nothing else holds it.
     if (mine) (box.form!.elements.namedItem(mine) as HTMLElement | null)?.focus();
-    else if (reply && !box.closest("article") && (!active || active.contains(box))) box.focus();
+    else if (reply && !box.closest("[id^=comment-]") && (!active || active.contains(box))) box.focus();
   }, []);
   return <form data-at={at} onKeyDown={event => { if (cancel && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}
     onInput={event => {
-      const data = new FormData(event.currentTarget);
-      draft.text = String(data.get("text"));
-      if (!myName) draft.pen = String(data.get("pen"));
+      draft.text = field.current!.value;
+      if (!myName) draft.pen = String(new FormData(event.currentTarget).get("pen"));
       // The warning shows next to the words that were sent, and next to no others.
       if (draft.unsure !== undefined) redraw(value => value + 1);
     }}
     onSubmit={event => {
       event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      submit(String(data.get("text")), myName ?? String(data.get("pen")));
+      submit(field.current!.value, myName ?? String(new FormData(event.currentTarget).get("pen")));
     }}>
     {myName ? !reply && <p>{tr ? "Görünen adın" : "Posting as"} {myName}</p> :
-      <label>{tr ? "Görünen ad" : "Display name"} <input name="pen" defaultValue={draft.pen} required minLength={2} maxLength={32}/></label>}
+      <label>{tr ? "Görünen ad" : "Display name"} <input name="pen" required minLength={2} maxLength={32}/></label>}
     {!reply && <p>{tr ? "Yorumlarını herkes, görünen adını üyeler okuyabilir." : "Everyone can read your comments. Members see your display name."}</p>}
     <label>{reply ? tr ? "Yanıt" : "Reply" : tr ? "Yorum" : "Comment"} <textarea ref={field} name="text" required maxLength={2000}/></label>
     {warns(draft) && <p role="status">{maybeSaved(tr)}</p>}
@@ -108,7 +121,9 @@ function Composer({ at, claim, myName, draft, reply = false, working, tr, submit
   </form>;
 }
 
-function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; tr: boolean }) {
+function Discussion({ product, drafts, tr, inside, tell }: {
+  product: string; drafts: Drafts; tr: boolean; inside: RefObject<HTMLElement | null>; tell: (count?: string) => void;
+}) {
   const [branches, display] = useState<Record<string, Branch>>({});
   const [client, setClient] = useState<Api>();
   const [note, notice] = useState<{ at: string; text: string; from?: string; signIn?: true }>();
@@ -116,7 +131,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   const [replying, reply] = useState<string>();
   const [sent, count] = useState(0);
   const [reload, retry] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const [, redraw] = useState(0);
   const open = useRef(new Map<string, Extent>([[root,{ pages:1 }]]));
   const revision = useRef(0);
   // The field that is due the keyboard when it appears: its button was pressed, or it was in use when the conversation closed.
@@ -128,6 +143,8 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   const gone = tr ? "Bu yorum artık yok." : "This comment is no longer available.";
   const saved = tr ? "Kaydedildi. Liste birazdan yenilenir." : "Saved. The list will refresh shortly.";
   const slot = (key: string) => product + "/" + key;
+  /** A comment or its replies in this conversation. The quick view may show the same ones over the card. */
+  const part = (id: string) => inside.current?.querySelector<HTMLElement>("#" + id);
   function draftOf(key: string) {
     const draft = drafts.get(slot(key)) ?? {};
     drafts.set(slot(key),draft);
@@ -137,25 +154,25 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   function close(text?: string, signedOut = false) {
     if (signedOut) drafts.clear();
     const active = document.activeElement;
-    if (heading.current?.parentElement?.contains(active)) {
-      // The control in use leaves with the conversation. The heading stays and takes the keyboard, and a field in use is remembered.
+    if (inside.current?.contains(active)) {
+      // The control in use leaves with the conversation. The inside of the panel stays and takes the keyboard, and a field in use is remembered.
       const at = active?.closest<HTMLElement>("form")?.dataset.at, field = active?.getAttribute("name");
       if (at !== undefined && field) due.current = { at, field, back:true };
-      heading.current.focus();
+      inside.current.focus();
     }
     display({});
     setClient(undefined);
     if (text) notice({ at:root, text, signIn:signedOut || undefined });
   }
-  /** The name of the field that is due the keyboard in this form, once. A field that waits for it after a close gets it only while the keyboard still rests at the heading. */
+  /** The name of the field that is due the keyboard in this form, once. A field that waits for it after a close gets it only while the keyboard still rests where that left it. */
   function claim(at: string) {
     const want = due.current;
     if (want?.at !== at) return;
     due.current = undefined;
-    if (!want.back || document.activeElement === heading.current) return want.field;
+    if (!want.back || document.activeElement === inside.current) return want.field;
   }
   /** The control in use has just left the page. A reader who moved on keeps the focus. */
-  const idle = () => document.activeElement?.contains(heading.current) ?? true;
+  const idle = () => document.activeElement?.contains(inside.current) ?? true;
 
   // A read that started before a later change must not overwrite the newer totals. True means that the list on screen is this read.
   async function sync(api: Api, keys = [...open.current.keys()]) {
@@ -176,6 +193,8 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     let active = true;
     function shut() {
       const out = api.signedOut;
+      ready = false;
+      window.clearTimeout(timeout);
       controller.abort();
       close(out ? tr ? "Oturumun sona erdi." : "Your session ended." :
         tr ? "Yorumlar alınamadı. Yeniden açmayı dene." : "Comments unavailable. Reopen this discussion.", out);
@@ -185,7 +204,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       active = false;
       flushSync(() => { close(); retry(value => value + 1); });
     });
-    let timeout: number, missed = 0;
+    let timeout: number, missed = 0, ready = false, news = false;
     async function load(initial: boolean) {
       const started = revision.current;
       try {
@@ -201,28 +220,39 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
         // The list that a saved comment was waiting for is here.
         if (drawn) notice(now => now?.text === saved ? undefined : now);
         setClient(api);
+        ready = true;
       } catch {
         // A short outage keeps the conversation. Member content still ends at its own deadline.
         if (active && (initial || api.closed || started === revision.current && ++missed > 3)) return shut();
       }
-      if (active) timeout = window.setTimeout(() => void load(false), 15000);
+      window.clearTimeout(timeout);
+      if (active) timeout = window.setTimeout(() => void load(false), news ? 0 : 15000);
+      news = false;
     }
+    const hear = (event: Event) => {
+      if ((event as CustomEvent).detail === api) return;
+      // The words and their warning are known now, whatever becomes of the list.
+      redraw(value => value + 1);
+      // The first read of this view first learns who asks. The next one then follows at once.
+      if (ready) void load(false); else news = true;
+    };
+    written.addEventListener(product,hear);
     display({});
     notice(undefined);
     busy(undefined);
     void load(true);
-    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); written.removeEventListener(product,hear); };
   }, [product, reload, tr]);
 
   /** Run one action at a time and show its answer next to the comment that caused it. */
-  async function act(at: string, task: (api: Api) => Promise<string | void>) {
+  async function act(at: string, task: (api: Api) => Promise<string | void>): Promise<true | void> {
     if (!client || working !== undefined) return;
     busy(at);
     notice(undefined);
     try {
       const text = await task(client);
       // The comment itself may be gone by now. Its answer then belongs to the whole discussion.
-      if (text) notice({ at:document.getElementById("comment-" + at) ? at : root, text, from:at });
+      if (text) notice({ at:part("comment-" + at) ? at : root, text, from:at });
     } catch {
       if (client.closed) {
         // The same words as a refused read: the reader learns one reason for one state.
@@ -230,9 +260,10 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
           tr ? "Yeniden denemeden önce oturumunu kontrol et." : "Check your session before trying again.", client.signedOut);
       } else notice({ at, text:tr ? "İşlem tamamlanamadı. Yeniden dene." : "Not completed. Try again." });
     } finally { busy(undefined); }
+    return true;
   }
-  function change(at: string, input: Write, done?: () => void, unsure?: () => boolean) {
-    return act(at, async api => {
+  async function change(at: string, input: Write, done?: () => void, unsure?: () => boolean) {
+    const ran = await act(at, async api => {
       let outcome;
       try { outcome = await api.write(input); } catch (error) {
         if (input.method !== "POST") throw error;
@@ -256,18 +287,19 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
         if (api.signedOut) throw error;
         if (outcome === "done") {
           // The form in use left with the saved words, and no list came to take the keyboard.
-          if (idle()) heading.current?.focus();
+          if (idle()) inside.current?.focus();
           return saved;
         }
       }
       if (idle()) {
         if (input.method === "POST" && outcome === "done") focusLatest(at);
         // A removed comment with replies keeps its place, and so does the keyboard.
-        else if (outcome === "gone" || !("like" in input && input.like)) (document.getElementById("comment-" + at) ?? heading.current)?.focus();
+        else if (outcome === "gone" || !("like" in input && input.like)) (part("comment-" + at) ?? inside.current)?.focus();
       }
       if (outcome === "gone") return at ? gone :
         tr ? "Bu ürün artık yorum almıyor." : "This product no longer takes comments.";
     });
+    if (ran) written.dispatchEvent(new CustomEvent(product,{ detail:client }));
   }
   function post(parent: string, text: string, name: string) {
     const draft = draftOf(parent);
@@ -286,7 +318,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     });
   }
   function focusLatest(parent: string) {
-    const list = parent ? document.getElementById("replies-" + parent) : heading.current?.parentElement;
+    const list = parent ? part("replies-" + parent) : inside.current;
     list?.querySelector<HTMLElement>(":scope > article")?.focus();
   }
   function expand(key: string, pages: number) {
@@ -300,7 +332,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
       }
       if (open.current.has(key)) {
         // The button leaves with the last page. Go on from the first comment it brought.
-        const next = before?.last && idle() && document.getElementById("comment-" + before.last)?.nextElementSibling;
+        const next = before?.last && idle() && part("comment-" + before.last)?.nextElementSibling;
         if (next instanceof HTMLElement) next.focus();
         return;
       }
@@ -320,6 +352,9 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
   }
 
   const member = branches[root]?.member;
+  // The heading counts the comments that were read. A removed one only keeps the place of its replies.
+  const read = branches[root]?.items.filter(item => item.text !== null).length;
+  useEffect(() => tell(read ? read + (branches[root].more ? "+" : "") : undefined), [read, branches[root]?.more]);
   const locked = working !== undefined;
   const pending = (at: string) => working === at && <Pending tr={tr} compact/>;
   const nameOf = (item: Comment) => item.text === null ? tr ? "Silinmiş yorum" : "Removed comment" :
@@ -369,7 +404,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
           {member && replying === id && <Composer at={id} claim={claim} reply myName={member.myName} draft={draftOf(id)} working={locked} tr={tr}
             submit={(text,name) => post(id,text,name)} cancel={() => {
               reply(undefined);
-              document.getElementById("comment-" + id)?.focus();
+              part("comment-" + id)?.focus();
             }}/>}
           {pending(id)}{answer(id)}
           {shown && <div className={c.replies} id={"replies-" + id} role="group" data-deep={depth >= deepest || undefined}
@@ -381,8 +416,7 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     </>;
   }
 
-  return <section className={c.discussion} aria-label={tr ? "Ürün yorumları" : "Product comments"}>
-    <h2 ref={heading} tabIndex={-1}>{tr ? "Yorumlar" : "Comments"}</h2>
+  return <>
     {!branches[root] && !note && <Pending tr={tr} compact/>}
     {branches[root] && !branches[root].items.length && <p>{tr ? "Henüz yorum yok." : "No comments yet."}</p>}
     {branches[root] && !member && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yorum yapmak için giriş yap" : "Sign in to comment"}</a>}
@@ -391,15 +425,15 @@ function Discussion({ product, drafts, tr }: { product: string; drafts: Drafts; 
     {adrift && <>
       <p role="status">{tr ? "Bu yorum artık yok. Yazdığın yanıt duruyor." : "This comment is gone. Your reply is still here."}</p>
       <Composer key={adrift} at={adrift} claim={claim} reply myName={member!.myName} draft={draftOf(adrift)} working={locked} tr={tr}
-        submit={(text,name) => post(adrift,text,name)} cancel={() => { drafts.delete(slot(adrift)); reply(undefined); heading.current?.focus(); }}/>
+        submit={(text,name) => post(adrift,text,name)} cancel={() => { drafts.delete(slot(adrift)); reply(undefined); inside.current?.focus(); }}/>
       {pending(adrift)}
     </>}
     {!branches[root] && note && <div className={c.ways}>
       {note.signIn && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yeniden giriş yap" : "Sign in again"}</a>}
       {/* Starts over from the first page. A reply in progress waits under its comment. */}
-      <button type="button" onClick={() => { open.current = new Map([[root,{ pages:1 }]]); reply(undefined); due.current = undefined; heading.current?.focus(); retry(value => value + 1); }}>
+      <button type="button" onClick={() => { open.current = new Map([[root,{ pages:1 }]]); reply(undefined); due.current = undefined; inside.current?.focus(); retry(value => value + 1); }}>
         {tr ? "Yorumları yeniden aç" : "Reopen comments"}</button>
     </div>}
     {level(root,0)}
-  </section>;
+  </>;
 }

@@ -18,6 +18,8 @@ export function ModelSources({sources, tr = false}: {tr?: boolean; sources?: (Pi
 
 type PhotoProps = {
   photo: ImageRecord; model: string; compare?: boolean; tr?: boolean; dark?: boolean
+  /** The page has not started. Only the place of the photograph stands. */
+  waits?: boolean;
 };
 
 /** The place of a photograph that a model does not have. With `id` it holds the drawing of exactly that variant, where one exists. */
@@ -49,7 +51,7 @@ export function Photograph(props: PhotoProps) {
   return <Exposure key={JSON.stringify([photo.url, photo.original.sha256, photo.mask, props.dark])} {...props}/>;
 }
 
-function Exposure({ photo, model, tr = false, dark, compare = false }: PhotoProps) {
+function Exposure({ photo, model, tr = false, dark, compare = false, waits = false }: PhotoProps) {
   const [failed, setFailed] = useState<ImageRecord>();
   const [loaded, setLoaded] = useState<ImageRecord | "original">();
   // A fresh mask render clears the canvas even when the JPEG is cached.
@@ -59,7 +61,7 @@ function Exposure({ photo, model, tr = false, dark, compare = false }: PhotoProp
   const framed = !!photo.mask;
   const unavailable = failed === photo;
   useEffect(() => {
-    if (unavailable) return;
+    if (unavailable || waits) return;
     if (!framed) {
       // A server-rendered image may already have loaded before hydration.
       const image = original.current;
@@ -99,12 +101,12 @@ function Exposure({ photo, model, tr = false, dark, compare = false }: PhotoProp
       image.onload = image.onerror = null;
       canvas.getContext("2d")?.clearRect(0,0,frameSize,frameSize);
     };
-  },[photo,framed,dark,unavailable]);
+  },[photo,framed,dark,unavailable,waits]);
   if (unavailable) return <NoPhoto tr={tr} unavailable/>;
   return <figure className={media.mount}>
     <div className={media.frame} data-artwork={ready ? "ready" : "pending"} aria-busy={!ready}>
-      {!ready && <span className={media.wait}><Signal/></span>}
-      {framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
+      {!ready && !waits && <span className={media.wait}><Signal/></span>}
+      {waits ? null : framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
         <img ref={original} loading={compare ? "lazy" : "eager"} decoding="async" onLoad={() => setLoaded("original")}
           onError={() => { setLoaded(undefined); setFailed(photo); }} src={photo.url} alt={model}
           width={photo.width} height={photo.height} />}

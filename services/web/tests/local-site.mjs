@@ -7,7 +7,7 @@ import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
 import { homeMarket } from "../app/journey.ts";
 import { publicQuery } from "../app/catalog.ts";
-import { assetFile, markReady } from "./screen-matrix.mjs";
+import { assetFile, markReady, openPanels } from "./screen-matrix.mjs";
 
 // One headless browser serves the production build with synthetic answers. Nothing leaves the process.
 export const origin = process.env.BFF_ORIGIN = "https://127.0.0.1:56103";
@@ -41,7 +41,7 @@ function catalogReply(url,compared = []) {
 // A scenario may answer what the renderer itself asks. The store keeps that answer to its own document while others render beside it.
 const own = new AsyncLocalStorage();
 globalThis.fetch = async request => {
-  const url = new URL(request.url), told = own.getStore()?.(url,request);
+  const url = new URL(request.url), told = await own.getStore()?.(url,request);
   if (told) return told;
   // One model of the whole catalog has a delivered price, so the order and the total stand in the toolbar and in the filter form.
   if (url.searchParams.get("inStock") && url.searchParams.get("limit") === "1") return Response.json({...catalogReply(url),data:[{...products[0],lowestTotal:100}]},{headers});
@@ -51,6 +51,23 @@ globalThis.fetch = async request => {
   if (url.searchParams.get("after") === "old") return new Response("",{status:409,headers});
   return Response.json(catalogReply(url,request.method === "POST" ? (await request.json()).ids : []),{headers});
 };
+
+/** The renderer gets the answers that a scenario gives the browser. A page shows first what the renderer has read. */
+const alike = answer => async (url,request) => {
+  // What a filter form may offer is learned once for all scenarios.
+  if (url.searchParams.get("limit") === "1") return;
+  const sent = request.method === "POST" ? await request.clone().json() : null;
+  const told = await answer({ method:() => request.method, url:() => request.url, headers:() => ({}), isNavigationRequest:() => false, postDataJSON:() => sent },url);
+  if (!told) return;
+  const { status = 200, json, body = json === undefined ? "" : JSON.stringify(json) } = told;
+  return new Response(status === 204 ? null : body,{ status, headers:{ ...told.headers, ...(json === undefined ? {} : { "Content-Type":"application/json" }) } });
+};
+
+/** A clock that the scenario moves. The one of the test tool forgets how the page was opened, and a page opened by a link shows its content at once. */
+export async function clocked(page) {
+  await page.clock.install();
+  await page.addInitScript(() => { performance.getEntriesByType = kind => kind === "navigation" ? [{ type:"navigate" }] : []; });
+}
 
 /** `registration` is the word the gateway would send about new accounts: "closed" while none can be made. */
 export async function documentFor(url,language,registration,server) {
@@ -108,10 +125,12 @@ export async function openSite() {
       "--disable-sync","--proxy-server=http://127.0.0.1:1","--host-resolver-rules=MAP * ~NOTFOUND"]});
   const rejected = [], errors = [];
   /** `answer(request,url)` may return a route.fulfill value to replace one synthetic response, and `server(url,request)` a Response to the renderer. */
+  // Every panel of a model stands open, unless a scenario asks for the page as it comes with `folded`.
   async function context(role,options = {},answer = () => undefined) {
-    const { language, theme = "light", registration, server, ...rest } = options;
+    const { language, theme = "light", registration, server = alike(answer), folded, ...rest } = options;
     const ctx = await browser.newContext({serviceWorkers:"block",hasTouch:true,...rest});
     await ctx.addInitScript(value => { try { localStorage.setItem("catalog.theme",value); } catch { /* Opaque origin. */ } },theme);
+    if (!folded) await ctx.addInitScript(openPanels);
     ctx.setDefaultTimeout(8000);
     ctx.on("page",page => page.on("pageerror",error => errors.push(error.message)));
     await ctx.route("**/*",async route => {
@@ -146,7 +165,7 @@ export async function openSite() {
     await browser.close();
     await rm(temp,{recursive:true,force:true,maxRetries:5});
   }
-  return {context,close,rejected,errors};
+  return {browser,context,close,rejected,errors};
 }
 
 /** Wait until the page has its heading, fonts and no visible loading signal. */

@@ -280,8 +280,8 @@ export default function Member() {
             <><p role="alert">{identity}</p><button onClick={() => void run(c => c.refresh())}>{retryName(tr)}</button></>}
         </div>
       </>}
-    </div> : access && view.kind === "loading" ? <div className={s.wrap + " " + c.unsettled}><h1>{title}</h1><Pending tr={tr}/>
-      {onward && <a className={m.plainLink} href={onward}>{tr ? "Devam et" : "Continue"}</a>}</div> :
+    </div> : access && view.kind === "loading" ? <><Pending tr={tr}/><div className={s.wrap + " " + c.unsettled}><h1>{title}</h1>
+      {onward && <a className={m.plainLink} href={onward}>{tr ? "Devam et" : "Continue"}</a>}</div></> :
     <div className={s.wrap + " " + c.desk}>
       {siblings.length > 1 && <nav className={c.side} aria-label={tr ? "Hesap bölümleri" : "Account sections"}>
         {siblings.map(key =>
@@ -296,7 +296,7 @@ export default function Member() {
         <h1>{title}{area === "collection" && view.kind === "member" && !!view.collection?.length && <span aria-hidden="true">{view.collection.length}</span>}</h1>
         {guest && (!preview || over) && <Guest target={target} reason={over}/>}
         {preview && <Preview target={target} premium={view.kind === "loading" ? undefined : premium} guest={guest && !over}/>}
-        {view.kind === "loading" ? <Pending tr={tr} compact={preview}/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
+        {view.kind === "loading" ? preview && <Pending tr={tr} compact/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
           <output>{access ? identity : gap || identity}</output>
           {view.kind === "member" && access && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
           {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{retryName(tr)}</button>}
@@ -352,5 +352,6 @@ export default function Member() {
           <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
       </div>
     </div>}
+    {view.kind === "loading" && !access && !preview && <Pending tr={tr}/>}
   </div>;
 }

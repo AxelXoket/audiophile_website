@@ -135,7 +135,9 @@ export default function Browse({ params }: Route.ComponentProps) {
   const [list, setList] = useState(false);
   const [filters, setFilters] = useState(false);
   const [current, view] = useState("");
-  const [opened, open] = useState("");
+  const [opened, open] = useState<string[]>([]);
+  // How far each open card was read. A page that hides takes its cards away and brings them back.
+  const depths = useRef(new Map<string, number>());
   const drafts = useDrafts();
   const grid = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -161,31 +163,37 @@ export default function Browse({ params }: Route.ComponentProps) {
     window.addEventListener("keydown", focusSearch);
     return () => { channel?.close(); window.removeEventListener("keydown",focusSearch); };
   }, []);
-  // The list stays hidden until its first live read, so the browser cannot scroll to a linked card itself.
+  // A list that waited for a read was hidden, so the browser could not go to a linked card itself.
   const landed = useRef(false);
   useEffect(() => {
     if (hidden || !page || landed.current) return;
     landed.current = true;
     const card = location.hash.startsWith("#card-") && document.getElementById(location.hash.slice(1));
     if (!card) return;
-    card.scrollIntoView({ block:"center" });
-    card.querySelector("a")?.focus({ preventScroll:true });
+    if (document.documentElement.dataset.opened === undefined) card.scrollIntoView({ block:"start" });
+    // The place of the link itself takes the keyboard. The browser goes there once more when the page has loaded, and a part of the card
+    // would lose the keyboard then. Its first link would also wear the frame of a keyboard that nobody has used.
+    card.tabIndex = -1;
+    // A reader who already writes in the search stays there.
+    if (document.activeElement === document.body) card.focus({ preventScroll:true });
   }, [hidden,page]);
   // A page that glides past under a resting pointer must not get stuck in a card. Only a moved pointer lets the wheel in.
   useEffect(() => {
     const place = grid.current;
-    if (!place) return open("");
+    if (!place) return;
     const moved = () => { place.dataset.pointer = "moved"; }, glide = () => { delete place.dataset.pointer; };
     place.addEventListener("pointermove",moved);
     window.addEventListener("scroll",glide,{passive:true});
     return () => { place.removeEventListener("pointermove",moved); window.removeEventListener("scroll",glide); };
   }, [!page]);
-  function inspect(id: string) { open(""); view(id); }
+  const unfold = (id: string) => open(now => now.includes(id) ? now : [...now,id]);
   // A reader inside the card returns to its button. A pointer that only scrolled back leaves the focus alone.
   function fold(id: string) {
-    const card = document.getElementById(cardAnchor(id)), held = card?.contains(document.activeElement);
-    flushSync(() => open(now => now === id ? "" : now));
-    if (held) card!.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll:true });
+    const card = document.getElementById(cardAnchor(id))!, box = document.getElementById("story-" + id)!, now = document.activeElement;
+    if (card.contains(now) && now !== card) card.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll:true });
+    // The story leaves once the front is back, so the way there can be seen.
+    if (box.scrollTop && !matchMedia("(prefers-reduced-motion: reduce)").matches) box.scrollTo({ top:0, behavior:"smooth" });
+    else flushSync(() => open(now => now.filter(one => one !== id)));
   }
   function choose(ids: string[]) {
     keep(ids);
@@ -194,7 +202,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   // A sixth model finds no room. The tray then asks which model it replaces.
   function toggle(id: string) {
     if (flip(id)) setReplacement("");
-    else { inspect(""); setReplacement(id); }
+    else { view(""); setReplacement(id); }
   }
   const member = library.signedIn;
   if (!page) {
@@ -225,7 +233,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   const names = new Map(items.map(row => [row.variant.id, row.variant.brand + " " + row.variant.model]));
   const clean = browseUrl(base,{});
   const index = items.findIndex(row => row.variant.id === current);
-  const change = (step: number) => inspect(items[(index + step + items.length) % items.length].variant.id);
+  const change = (step: number) => view(items[(index + step + items.length) % items.length].variant.id);
   const selected = ["brand","driver","enclosure","form","maxWeight","maxTotal","inStock","q"] as const;
   const active = selected.filter(key => query[key] !== undefined);
   const first = browseUrl(query,{});
@@ -258,6 +266,7 @@ export default function Browse({ params }: Route.ComponentProps) {
             aria-label={tr ? "Model veya marka ara" : "Search model or brand"}
             placeholder={tr ? "Model veya marka ara" : "Search model or brand"}/>
           <kbd aria-hidden="true">/</kbd>
+          {[...new URLSearchParams(publicQuery({ ...query, q:undefined }))].map(([name,value]) => <input key={name + value} type="hidden" name={name} value={value}/>)}
         </form>
       </div>
     </div></div>
@@ -283,7 +292,9 @@ export default function Browse({ params }: Route.ComponentProps) {
         <div className={s.view}>{[false,true].map(value =>
           <button key={String(value)} aria-label={value ? tr ? "Liste" : "List" : tr ? "Izgara" : "Grid"}
             aria-pressed={list === value} onClick={() => {
-              open("");
+              if (value === list) return;
+              // Each card goes back to its front while it can still scroll. In a list it cannot, and the browser would bring its old place back.
+              flushSync(() => open([]));
               setList(value);
               try { sessionStorage.setItem("catalog.layout",value ? "list" : "grid"); } catch { /* Memory only. */ }
             }}><Icon name={value ? "list" : "grid"} size={17} fill={!value}/></button>)}</div>
@@ -313,23 +324,19 @@ export default function Browse({ params }: Route.ComponentProps) {
       </div>}
       <ul ref={grid} className={s.grid} data-list={list}>{items.map(item => {
         const {id,brand,model,form} = item.variant;
-        const picked = chosen.includes(id), inside = !list && opened === id;
+        const picked = chosen.includes(id), inside = !list && opened.includes(id);
         // Escape closes the open card from its story and from the buttons under it alike.
-        return <li key={id} id={cardAnchor(id)}><article className={s.tile}
-          onKeyDown={event => { if (inside && event.key === "Escape") { event.preventDefault(); fold(id); } }}>
-          <CardInside id={id} name={brand + " " + model} query={query} versions={page.versions} drafts={drafts} open={inside}
-            change={now => {
-              // Another open card closes first, so a reader inside it returns to its button.
-              if (now && opened && opened !== id) fold(opened);
-              if (now) open(id); else fold(id);
-            }} expand={() => { fold(id); view(id); }}>
+        return <li key={id} id={cardAnchor(id)} aria-label={brand + " " + model}
+          onKeyDown={event => { if (inside && event.key === "Escape") { event.preventDefault(); fold(id); } }}><article className={s.tile}>
+          <CardInside id={id} name={brand + " " + model} query={query} versions={page.versions} drafts={drafts} open={inside} depths={depths.current}
+            change={now => now ? unfold(id) : fold(id)} expand={() => { fold(id); view(id); }}>
           <a className={s.title} href={detailUrl(query,id)}>
             <span className={s.brand} lang="en">{brand}</span><h2 className={s.model}>{model}</h2>
             <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
           </a>
           <div className={s.photo}>
-            {item.photo && !hidden ? <Photograph photo={item.photo} model={model} tr={tr} compare/> : <NoPhoto tr={tr} id={id}/>}
-            <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => inspect(id)}/>
+            {item.photo ? <Photograph photo={item.photo} model={model} tr={tr} compare waits={hidden}/> : <NoPhoto tr={tr} id={id}/>}
+            <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => view(id)}/>
           </div>
           <div className={s.facts}>
             {priced && <Lowest item={item} tr={tr}/>}
@@ -344,10 +351,10 @@ export default function Browse({ params }: Route.ComponentProps) {
           {!list && save(id,model)}
           </CardInside>
           <div className={s.meta}>
-            {list ? <button type="button" onClick={() => inspect(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button> :
+            {list ? <button type="button" onClick={() => view(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button> :
               <button type="button" aria-expanded={inside} aria-controls={"story-" + id}
                 aria-label={(inside ? tr ? "Kapat " : "Close " : tr ? "Devamı " : "More ") + brand + " " + model}
-                onClick={() => inside ? fold(id) : open(id)}>
+                onClick={() => inside ? fold(id) : unfold(id)}>
                 {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
               aria-label={pickLabel(model,tr)}/>
@@ -385,7 +392,7 @@ export default function Browse({ params }: Route.ComponentProps) {
           {chosen.length < 2 ? oneMore(tr) : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
     {filters && page.facets && <Filters query={query} {...page.facets} offered={offered} close={() => setFilters(false)}/>}
-    {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => inspect("")} move={items.length > 1 ? change : undefined}>
+    {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => view("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>
           {save(current,items[index].variant.model)}

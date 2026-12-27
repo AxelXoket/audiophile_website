@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { markFiles } from "./screen-matrix.mjs";
+import { drumTurn, markFiles } from "./screen-matrix.mjs";
 
 const digest=b=>createHash("sha256").update(b).digest("hex");
 const art=JSON.parse(await readFile(new URL("../app/assets/collection/illustrations.json",import.meta.url),"utf8"));
@@ -370,10 +370,9 @@ async function ready(page,origin,requests,path,log) {
   await page.waitForFunction(n=>document.querySelectorAll('[data-cylinder] [data-state="ready"]').length===n,cars.length);
   await page.locator(panel+" [data-signal]").waitFor({state:"detached"});
   await page.locator('section[data-running="true"]').waitFor({state:"attached"});
-  await page.waitForFunction(()=>parseFloat(document.querySelector("[data-cylinder]").style.getPropertyValue("--turn"))>0);
-  const first=await orbit.evaluate(el=>parseFloat(el.style.getPropertyValue("--turn")));
-  await page.waitForFunction(a=>parseFloat(document.querySelector("[data-cylinder]").style.getPropertyValue("--turn"))>a,first);
-  log.rotation={from:first,to:await orbit.evaluate(el=>parseFloat(el.style.getPropertyValue("--turn")))};
+  const first=await page.evaluate(drumTurn);
+  await page.waitForTimeout(100);
+  log.rotation={from:first,to:await page.evaluate(drumTurn)};
   assert.ok(log.rotation.to>log.rotation.from);
   log.arrival=await page.evaluate(()=>window.guideEvidence());
   log.atRotation=requests.filter(r=>drawing(new URL(r.url()).pathname)).map(r=>r.url());

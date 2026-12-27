@@ -1,8 +1,8 @@
-.landing{--foil:color-mix(in srgb,var(--wave) 67%,var(--line));--rise:cubic-bezier(.18,.78,.25,1)}
+.landing{--haze:#c3d2d5;--foil:color-mix(in srgb,var(--wave) 67%,var(--line));--rise:cubic-bezier(.18,.78,.25,1)}
 .paper,.join{
   border-block:1px solid var(--line);
   background:
-    radial-gradient(ellipse 36% 65% at 50% 48%,color-mix(in srgb,var(--wave) 13%,transparent),transparent),
+    radial-gradient(ellipse 36% 65% at 50% 48%,color-mix(in srgb,var(--haze) 13%,transparent),transparent),
     repeating-linear-gradient(113deg,transparent 0 2px,color-mix(in srgb,var(--ink) 1.25%,transparent) 2px 3px),var(--base)
 }
 /* The header already draws the line above this surface. */
@@ -56,34 +56,72 @@
 }
 .drum:active{cursor:grabbing}
 .drum:before{content:"";position:absolute;inset:91% 10% -1%;background:radial-gradient(closest-side,color-mix(in srgb,var(--signal) 21%,transparent),transparent);filter:blur(.8cqw)}
-.coils{position:absolute;inset:0;width:100%;height:100%;color:var(--wave);pointer-events:none}
+/* The drawings hang by their headbands on three orbits of mist and stars. The picture follows the numbers of .row and .piece below. */
+.coils{--specks:url("./assets/orbit/day/stars.svg");position:absolute;inset:0;pointer-events:none;background:url("./assets/orbit/day/hero.webp") 0 0/100% 100%}
+:global(html[data-theme=dark]) .coils{--specks:url("./assets/orbit/night/stars.svg");background-image:url("./assets/orbit/night/hero.webp")}
+.coils::before,.coils::after{content:"";position:absolute;inset:0;background:var(--specks) 0 0/100% 200%}
+.coils::after{background-position:0 100%}
+/* Only opacity and place move, so nothing is painted again. */
+@media(prefers-reduced-motion:no-preference){
+  .coils::before,.coils::after{animation:twinkle 4.5s ease-in-out infinite alternate}
+  .coils::after{animation-delay:-4.5s}
+  /* A light runs along each orbit the way the drawings turn. Two waves a quarter apart make the ellipse. */
+  .row::before{
+    content:"";position:absolute;left:50%;top:calc(var(--latitude) - 5.4cqw);width:22cqw;height:3.8cqw;margin:-1.9cqw -11cqw;rotate:-6deg;pointer-events:none;
+    --glint:#8dbccd;--lap:17s;--start:0s;--pace:var(--lap) cubic-bezier(.364,0,.636,1) infinite alternate;
+    background:radial-gradient(closest-side,var(--glint),color-mix(in srgb,var(--glint) 40%,#0000) 24%,color-mix(in srgb,var(--glint) 12%,#0000) 60%,#0000);
+    animation:across var(--pace) var(--start),along var(--pace) calc(var(--start) - 1.5*var(--lap))
+  }
+  :global(html[data-theme=dark]) .row::before{--glint:#e4f3f8d9}
+  .row[data-tier="1"]::before{--lap:14s;--start:-19s}
+  .row[data-tier="2"]::before{--lap:19s;--start:-31s}
+  /* They hold with the drum, so its pause button stops them too. */
+  .instrument[data-running=false] :is(.coils,.row)::before,.instrument[data-running=false] .coils::after{animation-play-state:paused}
+}
+@keyframes twinkle{from{opacity:.25}to{opacity:1}}
+@keyframes across{from{translate:calc(-1*var(--radius)) var(--slant)}to{translate:var(--radius) calc(-1*var(--slant))}}
+@keyframes along{from{transform:translateY(calc(var(--depth)*.67))}to{transform:translateY(calc(var(--depth)*-.67)) scale(.55);opacity:.2}}
 .row{display:contents;--radius:36.5cqw;--depth:7.6cqw;--slant:4.7cqw}
-.row[data-tier="0"]{--base-angle:0deg;--latitude:16.5cqw}
-.row[data-tier="1"]{--base-angle:-15deg;--latitude:42cqw;--radius:29cqw;--depth:6.6cqw;--slant:2.6cqw}
-.row[data-tier="2"]{--base-angle:-30deg;--latitude:67cqw}
+.row[data-tier="0"]{--tier:0;--latitude:16.5cqw}
+.row[data-tier="1"]{--tier:1;--latitude:42cqw;--radius:29cqw;--depth:6.6cqw;--slant:2.6cqw}
+.row[data-tier="2"]{--tier:2;--latitude:67cqw}
 .piece:nth-child(1){--index:0}.piece:nth-child(2){--index:1}.piece:nth-child(3){--index:2}
 .piece:nth-child(4){--index:3}.piece:nth-child(5){--index:4}.piece:nth-child(6){--index:5}
 .piece:nth-child(7){--index:6}.piece:nth-child(8){--index:7}
 .drum .piece{
-  --angle:calc(var(--turn) + var(--base-angle) - 45deg*var(--index));
+  --place:calc(var(--tier) + 3*var(--index));--angle:calc(var(--turn) - 15deg*var(--place));
   --z:cos(var(--angle));--orbit:sin(var(--angle));
   --size:calc(.56 + .44*max(0,var(--z)) + .17*min(0,var(--z)));
-  position:absolute;pointer-events:none;top:var(--latitude);left:50%;width:22.8cqw;aspect-ratio:1;
-  opacity:clamp(.11,calc(.42 + 1.24*var(--z)),1);z-index:calc(100 + 90*var(--z));
-  transform:translate3d(calc(var(--orbit)*var(--radius) - 50%),calc(var(--z)*var(--depth) - var(--orbit)*var(--slant) - 50%),0) scale(var(--size))
+  --wide:22.8cqw;--mid:.42;--gain:1.24;--faint:.11;
+  position:absolute;pointer-events:none;top:var(--latitude);left:50%;width:var(--wide);aspect-ratio:1;margin:calc(var(--wide)/-2);
+  opacity:clamp(var(--faint),calc(var(--mid) + var(--gain)*var(--z)),1);z-index:calc(100 + 90*var(--z));
+  transform:translate3d(calc(var(--orbit)*var(--radius)),calc(var(--z)*var(--depth) - var(--orbit)*var(--slant)),0) scale(var(--size))
 }
-.drum .piece[data-pair]{width:16cqw}
+.drum .piece[data-pair]{--wide:16cqw}
+/* While the drum turns by itself, three movements carry each drawing along the same way: across, to and fro, and fading. Nothing in them
+   is painted again, so a busy page does not hold them up. Cylinder.tsx sets their time. The two curves are a sine within .0005. */
+.drum[data-turning] .piece{
+  --lap:186s;--start:calc(var(--lap)*(var(--place)/24 - 1));
+  animation:orbit-across calc(var(--lap)/2) cubic-bezier(.364,0,.636,1) calc(var(--start) - var(--lap)/4) infinite alternate,orbit-depth calc(var(--lap)/2) var(--start) infinite alternate,orbit-fade calc(var(--lap)/2) linear var(--start) infinite alternate
+}
+@keyframes orbit-across{from{translate:calc(-1*var(--radius)) var(--slant)}to{translate:var(--radius) calc(-1*var(--slant))}}
+@keyframes orbit-depth{
+  from{transform:translateY(var(--depth)) scale(1);animation-timing-function:cubic-bezier(.364,0,.682,.5)}
+  50%{transform:translateY(0) scale(.56);animation-timing-function:cubic-bezier(.318,.5,.636,1)}
+  to{transform:translateY(calc(-1*var(--depth))) scale(.39)}
+}
+@keyframes orbit-fade{0%,33.333%{opacity:1}37.5%{opacity:calc(var(--mid) + .3827*var(--gain))}41.667%{opacity:calc(var(--mid) + .2588*var(--gain))}50%{opacity:var(--mid)}58.333%,100%{opacity:var(--faint)}}
 .drum .piece[data-pair]:before{inset:8%}
 .piece img{transition:scale .48s var(--rise)}
 .piece:not([data-state="pending"]):before{content:"";position:absolute;inset:9% 16%;border-radius:50%;pointer-events:auto;z-index:1;cursor:pointer}
 .drum:active .piece:before{cursor:inherit}
 .drum .piece{transition:filter .34s var(--rise)}
-:global(html[data-theme=dark]) .drum .piece{opacity:clamp(.19,calc(.52 + 1.22*var(--z)),1)}
+:global(html[data-theme=dark]) .drum .piece{--mid:.52;--gain:1.22;--faint:.19}
 .drum .piece[data-active]{z-index:210;filter:brightness(1.045);opacity:1!important}
 .piece[data-active] img{scale:1.085}
 /* A small mark under the drawing that the name below belongs to. It moves with the name, pointer or not, and keeps its size on a smaller drawing. */
 @keyframes mark{from{opacity:0}}
-.drum .piece[data-named]{z-index:205;opacity:1!important}
+.drum .piece[data-named]{z-index:205}
 .drum .piece[data-named]:not([data-state="pending"]):after{content:"";position:absolute;left:50%;bottom:2%;--dot:calc(7px/var(--size));width:var(--dot);height:var(--dot);margin-left:calc(var(--dot)/-2);border-radius:50%;background:var(--signal);box-shadow:0 0 0 calc(2px/var(--size)) var(--ground);animation:mark .34s var(--rise)}
 .progress{grid-area:1/2;position:relative;z-index:4;justify-self:center;background:var(--ground);box-shadow:0 6px 40px var(--shade);border-radius:36px;padding:0 18px;pointer-events:none;text-align:center}
 .piece img,.print img{display:block;width:100%;height:auto;filter:drop-shadow(0 10px 9px #24170e20)}
@@ -151,6 +189,8 @@
 @keyframes emerge{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
  .drum{animation:settle 1.35s var(--rise)}
+ /* It comes in once the page has changed. Fading beside the change, its 24 drawings would hold up every frame of the mark in the menu. */
+ :global(:root:active-view-transition) .drum{animation-play-state:paused}
  .panel,.modelName{animation:emerge .65s var(--rise)}
  .lead{animation:settle .82s var(--rise)}
  :is(.piece,.print)[data-state="ready"] img{animation:emerge .56s ease both}
@@ -192,7 +232,7 @@
  .lead .search{margin:18px auto 0;text-align:left}
  .lead .search summary{margin-inline:auto}
  .lead .browse{margin-top:0}
- .paper{background:radial-gradient(ellipse 54% 42% at 50% 32%,color-mix(in srgb,var(--wave) 13%,transparent),transparent),var(--base)}
+ .paper{background:radial-gradient(ellipse 54% 42% at 50% 32%,color-mix(in srgb,var(--haze) 13%,transparent),transparent),var(--base)}
  .story{padding:56px 0;gap:6%}
 }
 @media(max-width:740px){
