@@ -4,7 +4,7 @@ import { createAccount } from "../app/account.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
-import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts, placeName } from "../app/catalogDesign.ts";
+import { describe, facts, radio, wired, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts, placeName } from "../app/catalogDesign.ts";
 
 // The build finds the pictures by their folders. Here the same pattern reads the disk, and a picture stands for its own address.
 const globbed = `import { globSync } from "node:fs"; import { sep } from "node:path";
@@ -106,6 +106,29 @@ test("Describe reviewed driver types and sensitivity with the measured unit", ()
   assert.equal(field("impedance","ohm",80).value,"80 Ω");
   assert.equal(field("impedance","ohm",0),null);
   assert.equal(label("condition","used",true),"İkinci el");
+});
+
+test("A plug on either end makes a wired model, and only a single earbud weighs itself", () => {
+  const value = (kind, unit, number, name) => ({ value:{ kind,unit,number,label:name } }), weight = value("weight","g",5.55,null);
+  for (const [kind, name] of [["device-plug","3.5mm"],["headphone-plug","mmcx"]])
+    assert.deepEqual([true,false].map(tr => facts([value(kind,"category",null,name)],tr)),[["Kablolu"],["Wired"]],kind);
+  assert.deepEqual(facts([value("driver","category",null,"dynamic")],true),["Dinamik"]);
+  // A word about a radio leaves the plug without its meaning, and a battery does not.
+  assert.deepEqual([["device-plug"],["headphone-plug","cable"],["device-plug","battery"],["cable"],["battery"],[],...radio.map(kind => ["device-plug","headphone-plug",kind])].map(wired),
+    [true,true,true,false,false,false,false,false,false]);
+  assert.deepEqual(facts([value("headphone-plug","category",null,"mmcx"),value("battery","h",30,null),weight],true),["Kablolu · 5,55 g"]);
+  // Every listed model is either wired or names its radio.
+  const kinds = listed.map(({ specs }) => specs.map(spec => spec.kind)), cabled = kinds.filter(wired);
+  assert.ok(cabled.length >= 200 && kinds.length-cabled.length >= 90,[cabled.length,kinds.length].join());
+  assert.deepEqual(listed.filter((_, i) => wired(kinds[i]) === kinds[i].includes("wireless")).map(model => model.id),[]);
+  assert.deepEqual([true,false].map(tr => describe(weight,tr,"wireless-in-ear").value),["2\u00a0×\u00a05,55\u00a0g","2\u00a0×\u00a05.55\u00a0g"]);
+  assert.deepEqual(["in-ear","over-ear",undefined].map(form => describe(weight,true,form).value),Array(3).fill("5,55 g"));
+  assert.deepEqual(facts([value("wireless","category",null,"bluetooth"),weight],false,"wireless-in-ear"),["Bluetooth · 2\u00a0×\u00a05.55\u00a0g"]);
+  // The name of a model says which of them are pairs of earbuds. The others hang on a neckband.
+  const weighed = listed.filter(({ form, specs }) => form === "wireless-in-ear" && specs.some(spec => spec.kind === "weight"));
+  const pairs = weighed.filter(({ model }) => /^(WF-|INZONE|LinkBuds|AirPods)|TW/.test(model));
+  assert.ok(pairs.length >= 30 && weighed.length-pairs.length >= 10,[pairs.length,weighed.length].join());
+  assert.deepEqual(weighed.filter(({ form, specs }) => describe({ value:specs.find(spec => spec.kind === "weight") },false,form).value.startsWith("2\u00a0×")),pairs);
 });
 
 test("Describe the values of a maker in both languages", () => {

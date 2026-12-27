@@ -189,7 +189,7 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
             Opinions = opinions.Length == 0 ? null : opinions.Select(g => new OpinionSummary(g.VariantId, g.Revision,
                 g.Category, g.Topic, g.Setting, g.Positive, g.Mixed, g.Negative, g.References.Select(r =>
                     new OpinionLink(r.Source, r.Url, r.License, r.ObservedAt, r.ExpiresAt,
-                        context.Lang == "tr" ? r.SummaryTr : r.SummaryEn)).ToArray())).ToArray(),
+                        context.Lang == "tr" ? r.SummaryTr : r.SummaryEn, r.Posted)).ToArray())).ToArray(),
             LowestOffer = lowest == null ? null : new(lowest.Source, lowest.Quote.ObservedAt,
                 lowest.Quote.Destination.Currency, lowest.Quote.Condition ?? "unknown", lowest.Quote.Url)
         };
@@ -199,7 +199,8 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
 public sealed record OfferOrigin(string Source, DateTimeOffset ObservedAt, string Currency, string Condition, string? Url);
 
 public sealed record OpinionLink(string Source, string Url, string License, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Summary);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Summary,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? Posted);
 
 public sealed record OpinionSummary(string VariantId, string Revision, string Category, string Topic, string Setting,
     int Positive, int Mixed, int Negative, OpinionLink[] References);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { address, openSite, parallel, settled } from "./local-site.mjs";
+import { drawnModel, address, openSite, parallel, settled } from "./local-site.mjs";
 import { money } from "../app/catalogDesign.ts";
 
 // The opened catalog card scrolls inside its own size. Replies stay under the comment they answer.
@@ -13,7 +13,7 @@ const describe = "A closed studio headphone with a firm low range and a light he
 
 const proof = path => ({ variantId:"one", revision:"r1", source:"Fixture", license:"Test", url:"https://example.org/"+path,
   observedAt:seen, expiresAt:later });
-const voice = path => ({ ...proof(path), variantId:undefined, revision:undefined, summary:path === "threads/12" ? "Light clamp, dull low end." : undefined });
+const voice = path => ({ ...proof(path), variantId:undefined, revision:undefined, ...path === "threads/12" && { summary:"Light clamp, dull low end.", posted:"2019-12-18" } });
 const story = ({ lang, market },body = describe) => ({
   editorial:[{ ...proof("text"), observedAt:undefined, lang, kind:"description", body, digest:"a".repeat(64), reviewedAt:seen }],
   reviews:[{ ...proof("threads/12"), category:"community" }, { ...proof("reviews/34"), category:"expert" }],
@@ -42,7 +42,7 @@ function conversation(rows = []) {
     } };
   state.answer = async (request,url) => {
     const match = url.pathname.match(/^\/api\/v1\/(member-)?comments\/one(?:\/([\w-]+)(\/like|\/report)?)?$/);
-    if (!match) return url.pathname.endsWith("comments/two") ? { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } } : undefined;
+    if (!match) return ["two",drawnModel.variant.id].some(id => url.pathname.endsWith("comments/"+id)) ? { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } } : undefined;
     const [, member, id, action] = match, method = request.method();
     const parent = url.searchParams.get("parent"), after = url.searchParams.get("after");
     calls.push({ method, member:!!member, id, action, parent, after, body:method === "POST" ? request.postDataJSON() : undefined });
@@ -80,6 +80,10 @@ function conversation(rows = []) {
   };
   return state;
 }
+
+/** One value of a model with the page that states it. */
+const stated = (kind,unit,number,label,page = "spec") => ({ incompatibleWith:[], value:{ kind, unit, number, label, revision:"r1", curve:null },
+  proofs:[{ ...proof(page), license:"example.org", digest:"b".repeat(64), sourceVersion:1, fieldVersion:1 }] });
 
 const site = await openSite();
 const item = (id,model,more) => ({ variant:{ id, brand:"Studio", model, form:"over-ear" }, formLabel:"Over-ear", lowestTotal:null, ...more });
@@ -367,9 +371,10 @@ const scenarios = {
       assert.deepEqual((await part.locator("li").allTextContents()).map(line => line.replace(/\s+/g," ").trim()),lines);
       assert.deepEqual(await part.locator("a").evaluateAll(links => links.map(link => link.href)),["threads/12","reviews/34","threads/56"].map(name => "https://example.org/"+name));
       assert.equal(await part.getByText("Light clamp, dull low end.").count(),1);
-      // Every opinion ends with its source and the day of the last check. Only the word of a professional is announced.
-      const day = path.startsWith("/tr") ? "Son kontrol: 20 Ara 2026" : "Last checked: 20 Dec 2026", expert = path.startsWith("/tr") ? "Uzman incelemesi · " : "Expert review · ";
-      assert.deepEqual(await part.locator("p").allInnerTexts(),["Light clamp, dull low end.\nFixture Test · "+day,expert+"Fixture Test · "+day,"Fixture Test · "+day],"the line of an opinion");
+      // Every opinion ends with its source, the day it was written if the record knows it, and the day of the last check. Only the word of a professional is announced.
+      const day = path.startsWith("/tr") ? "Son kontrol: 20 Ara 2026" : "Last checked: 20 Dec 2026", expert = path.startsWith("/tr") ? "Uzman incelemesi · " : "Expert review · ",
+        written = path.startsWith("/tr") ? "Yazıldı: 18 Ara 2019 · " : "Written: 18 Dec 2019 · ";
+      assert.deepEqual(await part.locator("p").allInnerTexts(),["Light clamp, dull low end.\nFixture Test · "+written+day,expert+"Fixture Test · "+day,"Fixture Test · "+day],"the line of an opinion");
       assert.equal(await page.getByText(/^(Catalog ID|Katalog kodu)/).count(),0,"no internal number");
       if (capture) await part.screenshot({path:join(capture,"opinions-"+path.slice(1,3)+".png")});
       await page.context().close();
@@ -387,14 +392,17 @@ const scenarios = {
     for (const [timezoneId,hour] of [["Europe/Istanbul","20 Dec 2026, 04:01 GMT+3"],["America/New_York","19 Dec 2026, 20:01 GMT-5"]]) {
       const talk = Object.assign(conversation(["Ada"].map(name => [name])),{ price:context => {
         const { lowestOffer, ...rest } = priced(context);
-        return { ...rest, lowestOffer:{ ...lowestOffer, observedAt:day }, opinions:undefined, reviews:[{ ...proof("threads/12"), category:"community", observedAt:day }] };
+        const group = { variantId:"one", revision:"r1", category:"community", topic:"bass", setting:"unspecified", positive:1, mixed:0, negative:0 };
+        return { ...rest, lowestOffer:{ ...lowestOffer, observedAt:day }, reviews:[], opinions:[{ ...group, references:[{ ...voice("threads/12"), observedAt:day }] }] };
       } });
       const { page } = await visit("/en/products/one",{ timezoneId, talk });
       const comment = page.locator("section[aria-label='Product comments'] article time").first(), offer = page.getByText("Lowest delivered total").locator("time");
       await comment.waitFor();
       const told = place => place.evaluate(node => [node.textContent,node.title]);
-      assert.deepEqual([await told(offer),await told(page.locator("section[aria-label='Listener opinions'] time")),(await told(comment))[0]],
-        [["20 Dec 2026",day],["20 Dec 2026",day],hour],timezoneId);
+      const opinion = page.locator("section[aria-label='Listener opinions'] time");
+      assert.equal(await opinion.count(),2);
+      assert.deepEqual([await told(offer),await told(opinion.first()),await told(opinion.last()),(await told(comment))[0]],
+        [["20 Dec 2026",day],["18 Dec 2019","2019-12-18"],["20 Dec 2026",day],hour],timezoneId);
       await page.context().close();
     }
   },
@@ -2726,11 +2734,11 @@ const scenarios = {
         // A second source for one end of the cable alone opens no row, which would tell half of the connections.
         ...(kind === "headphone-plug" ? [{ ...proof("spec/other"), source:"Other", url:"https://other.example/spec", license:"other.example", digest:"c".repeat(64), sourceVersion:1, fieldVersion:1 }] : [])] });
     const all = [["driver","category",null,"planar"],["enclosure","category",null,"open"],["weight","g",250.5,null],["device-plug","category",null,"6.35mm+xlr-4"],["headphone-plug","category",null,"dual-a2dc"],["impedance","ohm",32,null]];
-    const shelf = [["one","Reference 01",all],["two","Monitor 02",[...all,["wireless","category",null,"bluetooth"]]],["three","İz 03",[["wireless","category",null,"bluetooth"]]],["four","Model 04",[["impedance","ohm",32,null]]],["five","Studio 05",all]];
+    const shelf = [["one","Reference 01",all],["two","Monitor 02",[...all,["wireless","category",null,"bluetooth"]]],["three","İz 03",[["wireless","category",null,"bluetooth"],["weight","g",5.5,null]]],["four","Model 04",[["impedance","ohm",32,null]]],["five","Studio 05",all]];
     for (const tr of [true,false]) for (const width of [1440,1024,390,360,320]) {
       const fail = part => [tr ? "tr" : "en",width,part].join(" | "), state = {};
       const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ price:() => ({ editorial:undefined, listPrice:null, fields:all.map(value) }),
-        shelf:() => shelf.map(([id,model,rows],i) => item(id,model,{ listPrice:i === 4 ? lists[0] : null, ...(state.told && { fields:rows.map(value) }) })) }) });
+        shelf:() => shelf.map(([id,model,rows],i) => item(id,model,{ listPrice:i === 4 ? lists[0] : null, ...(state.told && { fields:rows.map(value) }), ...(i === 2 && { variant:{ id, brand:"Studio", model, form:"wireless-in-ear" } }) })) }) });
       const read = async () => { await settled(page); return page.locator("li[id^=card-]").evaluateAll(cards => cards.map(card => [...card.querySelectorAll("article > div:first-child > div small")].map(node => node.innerText))); };
       assert.deepEqual((await read()).slice(0,4),Array(4).fill([unknown(tr)]),fail("nothing is known"));
       const height = async () => (await sizes(page)).cards.map(card => card[3]), before = await height();
@@ -2738,7 +2746,7 @@ const scenarios = {
       await page.reload();
       const kind = tr ? "Düzlemsel manyetik · Açık arka" : "Planar magnetic · Open back", weight = tr ? "250,5 g" : "250.5 g", plug = tr ? "Kablolu" : "Wired";
       const cards = await read();
-      assert.deepEqual(cards.slice(0,4),[[kind+"\n"+plug+" · "+weight],[kind+"\nBluetooth · "+weight],["Bluetooth"],[unknown(tr)]],fail("the two lines"));
+      assert.deepEqual(cards.slice(0,4),[[kind+"\n"+plug+" · "+weight],[kind+"\nBluetooth · "+weight],[tr ? "Bluetooth · 2\u00a0×\u00a05,5\u00a0g" : "Bluetooth · 2\u00a0×\u00a05.5\u00a0g"],[unknown(tr)]],fail("the two lines"));
       // A price stands alone, and the word of the maker alone opens no list of sources on the front.
       assert.deepEqual([cards[4].length,cards[4][0].includes("499"),await page.locator("li[id^=card-] summary").count()],[1,true,0],fail("a price"));
       assert.deepEqual(await height(),before,fail("one height"));
@@ -2752,26 +2760,25 @@ const scenarios = {
     }
   },
   async "compared models keep one row for each value, and a missing one says so"() {
-    const field = (kind,unit,number,label,page = "spec") => ({ incompatibleWith:[], value:{ kind, unit, number, label, revision:"r1", curve:null },
-      proofs:[{ ...proof(page), license:"example.org", digest:"b".repeat(64), sourceVersion:1, fieldVersion:1 }] });
+    const field = stated;
     // Wireless earbuds on a neckband may bring a cable. Then a missing end of it is unknown, and not absent.
     let neckband = false;
-    const rows = () => [item("one","Reference 01",{ fields:[field("weight","g",300,null),field("driver","category",null,"dynamic"),field("device-plug","category",null,"3.5mm")] }),
-      { ...item("two","Monitor 02",{ fields:[field("battery","h",30,null),field("weight","g",250,null),field("wireless","category",null,"bluetooth"),...(neckband ? [field("cable","m",1,null)] : [])] }), variant:{ id:"two", brand:"Studio", model:"Monitor 02", form:"wireless-in-ear" } }];
+    const rows = () => [item("one","Reference 01",{ fields:[field("weight","g",300,null),field("driver","category",null,"dynamic"),neckband ? field("headphone-plug","category",null,"mmcx") : field("device-plug","category",null,"3.5mm")] }),
+      { ...item("two","Monitor 02",{ fields:[field("battery","h",30,null),field("weight","g",neckband ? 25 : 5.5,null),field("wireless","category",null,"bluetooth"),...(neckband ? [field("cable","m",1,null)] : [])] }), variant:{ id:"two", brand:"Studio", model:"Monitor 02", form:"wireless-in-ear" } }];
     const look = async (page,fail,tr) => {
       const columns = page.getByRole("region",{ name:tr ? "Ürün karşılaştırması" : "Product comparison" }).locator(":scope > article"), none = tr ? "Belirtilmedi" : "Not stated";
       if (neckband) {
         await columns.nth(1).waitFor();
-        assert.deepEqual(await columns.locator("dl > div").filter({ hasText:tr ? /^(Cihaz fişi|Kablo uzunluğu)/ : /^(Device plug|Cable length)/ }).locator("dd").allInnerTexts(),
-          [tr ? "3,5 mm" : "3.5 mm",none,none,"1 m"],fail("a neckband with a cable"));
+        assert.deepEqual(await columns.locator("dl > div").filter({ hasText:tr ? /^(Kulaklık ucu|Kablo uzunluğu|Kablosuz)/ : /^(Headphone end|Cable length|Wireless)/ }).locator("dd").allInnerTexts(),
+          ["MMCX",none,tr ? "Yok" : "None",none,"1 m","Bluetooth"],fail("a neckband with a cable"));
         return;
       }
       await columns.nth(1).waitFor();
       const read = await columns.evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].map(row => [...row.children].map(part => part.innerText))));
       const names = tr ? ["Yerleşim","Sürücü teknolojisi","Ağırlık","Cihaz fişi","Kablosuz","Pil süresi (en çok)"] : ["Fit","Driver technology","Weight","Device plug","Wireless","Battery life (up to)"], no = tr ? "Yok" : "None";
       assert.deepEqual(read.map(rows => rows.map(([name]) => name)),[names,names],fail("the same rows"));
-      assert.deepEqual(read.map(rows => rows.map(([,value]) => value)),[[tr ? "Kulak çevreleyen" : "Over-ear",tr ? "Dinamik" : "Dynamic","300 g",tr ? "3,5 mm" : "3.5 mm",no,none],
-        [tr ? "Kablosuz kulak içi" : "Wireless in-ear",none,"250 g",no,"Bluetooth",tr ? "30 saat" : "30 h"]],fail("the values"));
+      assert.deepEqual(read.map(rows => rows.map(([,value]) => value)),[[tr ? "Kulak çevreleyen" : "Over-ear",tr ? "Dinamik" : "Dynamic","300 g",tr ? "3,5 mm" : "3.5 mm",no,no],
+        [tr ? "Kablosuz kulak içi" : "Wireless in-ear",none,tr ? "2\u00a0×\u00a05,5\u00a0g" : "2\u00a0×\u00a05.5\u00a0g",no,"Bluetooth",tr ? "30 saat" : "30 h"]],fail("the values"));
       const tops = await columns.evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].map(row => Math.round(row.getBoundingClientRect().top))));
       assert.deepEqual(tops[0],tops[1],fail("level rows"));
       // Nobody described either model, so no heading stands over an empty part.
@@ -2802,6 +2809,119 @@ const scenarios = {
       const [open,number,close] = signs, before = number.left-open.right, after = close.left-number.right, middle = sign => (sign.top+sign.bottom)/2;
       assert.ok(before >= 1 && after >= 1 && Math.abs(before-after) <= 1,fail("the same room on both sides "+[before,after]));
       assert.ok(Math.abs(middle(number)-middle(open)) <= 0.5 && number.top >= open.top && number.bottom <= open.bottom,fail("in the middle "+JSON.stringify([open,number])));
+      await page.context().close();
+    }
+  },
+  async "a wired model has no radio, and no battery unless its maker names one"() {
+    const plug = stated("device-plug","category",null,"3.5mm"), air = stated("wireless","category",null,"bluetooth"), battery = stated("battery","h",40,null);
+    const kinds = { one:[plug], two:[plug,battery], three:[air,stated("bluetooth","version",null,"5.3"),stated("codecs","category",null,"aac+sbc"),battery], four:[plug,air] };
+    const list = () => Object.entries(kinds).map(([id,fields]) => item(id,"Reference "+id,{ fields:fields.map(field => ({ ...field, proofs:field.proofs.map(source => ({ ...source, variantId:id })) })) }));
+    for (const tr of [true,false]) {
+      const talk = Object.assign(conversation(),{ rows:list, shelf:list }), no = tr ? "Yok" : "None", none = tr ? "Belirtilmedi" : "Not stated", jack = tr ? "3,5 mm" : "3.5 mm", hours = tr ? "40 saat" : "40 h";
+      const { page } = await visit((tr ? "/tr" : "/en")+"/compare",{ viewport:{width:1440,height:800}, talk });
+      await page.goto(address((tr ? "/tr" : "/en")+"/compare")+"&id=three&id=four");
+      await page.locator("[role=region] > article").nth(3).waitFor();
+      const columns = await page.locator("[role=region] > article").evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].slice(1).map(row => row.lastElementChild.innerText)));
+      // The plug, the radio with its version and its codecs, and the battery.
+      assert.deepEqual(columns,[[jack,no,no,no,no],[jack,no,no,no,hours],[none,"Bluetooth","5.3","AAC / SBC",hours],[jack,"Bluetooth",none,none,none]],String(tr));
+      await page.goto(address((tr ? "/tr" : "/en")+"/catalog"));
+      await settled(page);
+      const cards = await page.locator("li[id^=card-]").evaluateAll(nodes => nodes.map(node => node.querySelector("article > div:first-child > div small").innerText));
+      assert.deepEqual(cards,tr ? ["Kablolu","Kablolu","Bluetooth","Bluetooth"] : ["Wired","Wired","Bluetooth","Bluetooth"],String(tr));
+      await page.context().close();
+    }
+  },
+  async "the line under the picture of the quick view stands on the ground of its window"() {
+    for (const theme of ["light","dark"]) for (const width of [1440,390]) {
+      const { page } = await visit("/tr/catalog",{ theme, viewport:{width,height:844}, talk:Object.assign(conversation(),{ shelf:() => [drawnModel] }) });
+      await settled(page);
+      await page.getByRole("button",{ name:"Liste", exact:true }).click();
+      await page.getByRole("button",{ name:/^Hızlı bak/ }).click();
+      const stage = page.locator("dialog [class*=_stage_]"), line = stage.locator("[class*=_caption_]"), fail = part => [theme,width,part].join(" | ");
+      await line.waitFor();
+      await settle(page);
+      assert.equal(await stage.locator("[data-artwork=drawing]").count(),1,fail("a drawing"));
+      const [window,words] = await Promise.all([stage,line].map(place => place.boundingBox()));
+      const [[above]] = await pixels(page,Math.round(window.x+window.width/2),Math.round(window.y+6),1,1), [[under]] = await pixels(page,Math.round(words.x+6),Math.round(words.y+words.height-4),1,1);
+      assert.deepEqual(under,above,fail("one ground"));
+      assert.ok(await legible(line) >= 4.5,fail("legible"));
+      await page.context().close();
+    }
+  },
+  async "a chosen row of the list keeps its columns"() {
+    const shelf = () => ["one","two","three"].map((id,i) => item(id,"Reference 0"+(i+1)));
+    for (const tr of [true,false]) for (const width of [1440,1100,900]) {
+      const { page } = await visit((tr ? "/tr" : "/en")+"/catalog",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ shelf }) });
+      await settled(page);
+      await page.getByRole("button",{ name:tr ? "Liste" : "List", exact:true }).click();
+      await page.locator("article input[type=checkbox]").nth(1).check();
+      await settle(page);
+      const rows = await page.locator("li[id^=card-] article").evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("[class*=_facts_],[class*=_meta_]>*,[class*=_save_]")].map(part => Math.round(part.getBoundingClientRect().left*10)/10)));
+      const words = await page.locator("li[id^=card-] [class*=_pick_] span").evaluateAll(nodes => nodes.map(node => node.innerText));
+      assert.deepEqual(words,tr ? ["Karşılaştır","Seçildi","Karşılaştır"] : ["Compare","Selected","Compare"],[tr,width].join());
+      assert.ok(rows[0].length === 4,String(rows[0]));
+      assert.deepEqual(rows,Array(3).fill(rows[0]),[tr,width].join());
+      await page.context().close();
+    }
+    // A phone has no room for the word, so the button keeps its picture and stays round.
+    for (const width of [600,390,320]) {
+      const { page } = await visit("/tr/catalog",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ shelf }) });
+      await settled(page);
+      await page.getByRole("button",{ name:"Liste", exact:true }).click();
+      await page.locator("article input[type=checkbox]").nth(1).check();
+      await settle(page);
+      const buttons = await page.locator("li[id^=card-] [class*=_pick_]").evaluateAll(nodes => nodes.map(node => [node.offsetWidth,node.offsetHeight,node.querySelector("span").getClientRects().length,node.querySelector("svg").getClientRects().length]));
+      assert.deepEqual(buttons,Array(3).fill([36,36,0,1]),String(width));
+      await page.context().close();
+    }
+  },
+  async "the name of a value takes one line, and a long value stays in its row"() {
+    const fields = [stated("driver","category",null,"dynamic"),stated("frequency-range","Hz",null,"4-40000"),stated("headphone-plug","category",null,"dual-3.5mm-trs"),
+      stated("bluetooth","version",null,"5.2"),stated("codecs","category",null,"aac+aptx+aptx-adaptive+aptx-hd+ldac+sbc"),stated("battery","h",38,null)];
+    const measure = (page,scale = 1) => page.locator("[class*=_specs_] > div").evaluateAll((rows,scale) => rows.map(row => { for (const part of row.children) part.style.fontSize = parseFloat(getComputedStyle(part).fontSize)*scale+"px"; const [name,value] = [...row.children].map(part => { const words = document.createRange(); words.selectNodeContents(part); return words; }), box = row.getBoundingClientRect();
+      const lines = words => new Set([...words.getClientRects()].map(line => Math.round(line.top))).size;
+      return { lines:lines(name), whole:lines(value) <= String(value).split(/\s+/).length, inside:[name,value].every(words => [...words.getClientRects()].every(line => line.left >= box.left-1 && line.right <= box.right+1)),
+        apart:value.getBoundingClientRect().left >= name.getBoundingClientRect().right || value.getBoundingClientRect().top >= name.getBoundingClientRect().bottom }; }),scale);
+    for (const tr of [true,false]) for (const width of [280,320,390,1440]) {
+      const { page } = await visit((tr ? "/tr" : "/en")+"/products/one",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ price:() => ({ fields }) }) });
+      await settled(page);
+      assert.deepEqual(await measure(page),Array(fields.length+1).fill({ lines:1, whole:true, inside:true, apart:true }),[tr,width].join());
+      // A reader who doubles the text keeps every word in one piece.
+      const large = await measure(page,2);
+      assert.ok(large.every(row => row.whole && row.inside && row.apart),[tr,width].join()+JSON.stringify(large));
+      await page.context().close();
+    }
+    // Five models leave each column little room. A name may break there, in every column alike.
+    const ids = ["one","two","three","four","five"], rows = () => ids.map(id => item(id,"Reference "+id,{ fields:fields.map(field => field.value.kind === "driver" && id === "five" ? stated("driver","category",null,"planar") : field).map(field => ({ ...field, proofs:field.proofs.map(source => ({ ...source, variantId:id })) })) }));
+    for (const width of [390,768,1440]) {
+      const { page } = await visit("/tr/compare",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ rows }) });
+      await page.goto(address("/tr/compare")+ids.slice(2).map(id => "&id="+id).join(""));
+      await settled(page);
+      const seen = await measure(page);
+      assert.ok(seen.length === ids.length*(fields.length+1) && seen.every(row => row.whole && row.inside && row.apart),width+" "+JSON.stringify(seen));
+      // One long value moves no row of its column away from the same row of the others. A phone stacks each name over its value.
+      const tops = await page.locator("[role=region] > article").evaluateAll(nodes => nodes.map(node => [...node.querySelectorAll("dl > div")].map(row => Math.round(row.getBoundingClientRect().top))));
+      assert.ok(tops.length === ids.length && tops.every(column => String(column) === String(tops[0])),width+" "+JSON.stringify(tops));
+      await page.context().close();
+    }
+  },
+  async "the bookmark of a narrow card covers no part of its drawing"() {
+    const { models } = JSON.parse(await readFile(new URL("../../ingestion/approved-models.json",import.meta.url),"utf8")), shelf = () => models.map(({ id, model }) => item(id,model));
+    for (const width of [320,390,404,410]) {
+      const { page } = await visit("/tr/catalog",{ viewport:{width,height:800}, talk:Object.assign(conversation(),{ shelf }) });
+      await settled(page);
+      const cards = await page.locator("li[id^=card-] article").evaluateAll(async nodes => Promise.all(nodes.map(async node => {
+        const picture = node.querySelector("[data-artwork=drawing] img"), mark = node.querySelector("[class*=_save_]").getBoundingClientRect(), frame = picture.getBoundingClientRect(), style = getComputedStyle(picture);
+        picture.loading = "eager"; await picture.decode();
+        const [top,right,bottom,left] = ["Top","Right","Bottom","Left"].map(side => parseFloat(style["padding"+side])), [across,down] = style.objectPosition.split(" ").map(part => parseFloat(part)/100);
+        const size = Math.min(frame.width-left-right,frame.height-top-bottom), x = frame.left+left+(frame.width-left-right-size)*across, y = frame.top+top+(frame.height-top-bottom-size)*down;
+        const dot = new OffscreenCanvas(picture.naturalWidth,picture.naturalHeight).getContext("2d"); dot.drawImage(picture,0,0);
+        const { data, width, height } = dot.getImageData(0,0,picture.naturalWidth,picture.naturalHeight), radius = mark.width/2; let covered = 0, ink = 0;
+        for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) if (data[(row*width+column)*4+3] > 60) {
+          ink++; if (Math.hypot(x+(column+.5)*size/width-mark.left-radius,y+(row+.5)*size/height-mark.top-radius) < radius) covered++; }
+        return { id:node.parentElement.id, fault:covered > 0 ? "covered" : ink < 1000 ? "empty" : size < frame.height*.8 ? "small" : "" };
+      })));
+      assert.deepEqual([cards.length,cards.filter(card => card.fault)],[models.length,[]],String(width));
       await page.context().close();
     }
   },

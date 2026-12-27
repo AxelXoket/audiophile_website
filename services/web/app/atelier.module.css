@@ -294,6 +294,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .photo,.pictures{grid-template-columns:minmax(0,1fr)}
 .photo :is(img,canvas){transition:scale .45s var(--motion)}
 @media(hover:hover){.photo:hover :is(img,canvas){scale:1.025}}
+/* A narrow card moves its drawing out from under the bookmark. */
+@container (width < 174px){.grid[data-list=false] .photo [data-artwork=drawing] img{padding:12% 12% 1% 1%;object-position:0 100%}}
 .photo figcaption{position:relative;z-index:1;height:auto;min-height:var(--caption-size)}
 .save{position:absolute;top:8px;right:8px;width:44px;height:44px;z-index:2}
 :global(html[data-theme=dark]) .save:focus-visible{box-shadow:0 0 0 3px #1c1c1e,0 0 0 7px #1c1c1e}
@@ -375,6 +377,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .grid[data-list=true] .photo{border-radius:7px 0 0 7px}
 .grid[data-list=true] .facts{padding:12px}
 .grid[data-list=true] .meta{gap:16px;justify-content:flex-end;border:none}
+/* Both words of the choice give the button its width, so a chosen row keeps its columns. A phone shows its picture alone. */
+@media(min-width:601px){.grid[data-list=true] .pick span{display:inline-grid;&::after{content:attr(data-other);height:0;overflow:hidden;visibility:hidden}}}
 .grid[data-list=true] .save{order:1;position:relative;inset:auto;justify-self:center}
 .next{margin:28px auto;display:flex}
 .empty h1{font:480 clamp(28px,3vw,44px)/1.1 var(--display);letter-spacing:-.04em;margin:0}
@@ -421,7 +425,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .viewer{position:relative;min-height:min(700px,94dvh)}
 .viewer>:first-child{min-height:inherit}
 .details{display:grid;grid-template-columns:50% 50%;min-height:inherit;animation:enter .32s var(--motion)}
-.stage{min-width:0;padding-bottom:68px}
+.stage{min-width:0;padding-bottom:68px;--caption:transparent}
 .pictures{width:100%;min-width:0;touch-action:pan-y}
 .pictures [data-artwork=ready] :is(img,canvas){animation:enter .34s var(--motion)}
 .angles,.controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:12px}
@@ -437,8 +441,11 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 /* The gap of the column is the only space between the parts of the description. */
 .viewer .copy>p{margin-block:0}
 .specs{font-size:14px;margin:6px 0}
-.specs>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;border-bottom:1px solid var(--line);padding:12px 0}
-.specs dd{text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+/* A value stands beside its name, and on a line of its own where the two do not fit. */
+.specs>div{display:flex;flex-wrap:wrap;gap:0 10px;border-bottom:1px solid var(--line);padding:12px 0}
+/* Compared models keep two fixed columns, so a name breaks in all of them alike and the rows stay level. */
+.compare .specs>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px}
+.specs dd{margin-inline-start:auto;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
 .specs dt{color:var(--sub)}
 .proofs a{display:block;font-weight:400}
 .controls .save{position:relative;inset:auto}

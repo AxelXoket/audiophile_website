@@ -2,7 +2,7 @@
 
 [Design and regeneration](../../ddd.md)
 
-100 relations · 776 columns · Table count 69 · View count 31
+100 relations · 779 columns · Table count 69 · View count 31
 
 Required means the catalog marks a column NOT NULL. A view can return non-null values without this flag.
 
@@ -1489,6 +1489,7 @@ View · Row security off
 | `revision` | `text` | no |  |
 | `summary_en` | `text` | no |  |
 | `summary_tr` | `text` | no |  |
+| `posted` | `date` | no |  |
 
 ### projection.current_text
 
@@ -1862,6 +1863,7 @@ Table · Row security off
 | `reviewed_at` | `timestamp with time zone` | no |  |
 | `summary_en` | `text` | no |  |
 | `summary_tr` | `text` | no |  |
+| `posted` | `date` | no |  |
 
 * `opinion_check` `CHECK ((((contributor IS NULL) = (original IS NULL)) AND ((original IS NULL) = (reviewed_at IS NULL))))`
 * `opinion_digest_check` `CHECK ((digest ~ '^[a-f0-9]{64}$'::text))`
@@ -1877,6 +1879,7 @@ Table · Row security off
 * `opinion_pkey` `PRIMARY KEY (key)`
 * `opinion_position_check` `CHECK (("position" = ANY (ARRAY['positive'::text, 'negative'::text, 'mixed'::text])))`
 * `opinion_position_not_null` `NOT NULL "position"`
+* `opinion_posted` `CHECK ((posted <= ((observed_at AT TIME ZONE 'UTC'::text))::date))`
 * `opinion_setting_check` `CHECK ((setting = ANY (ARRAY['unspecified'::text, 'commute'::text, 'studio'::text, 'office'::text, 'home'::text, 'exercise'::text, 'glasses'::text, 'foam-tips'::text, 'silicone-tips'::text, 'stock-pads'::text, 'replacement-pads'::text, 'long-term'::text])))`
 * `opinion_setting_not_null` `NOT NULL setting`
 * `opinion_source_field_fkey` `FOREIGN KEY (source, field) REFERENCES rights.field_grant(source, field)`
@@ -2375,6 +2378,7 @@ View · Row security off
 | `setting` | `text` | no |  |
 | `position` | `text` | no |  |
 | `observed_at` | `timestamp with time zone` | no |  |
+| `posted` | `date` | no |  |
 
 ### rights.rate_pair
 

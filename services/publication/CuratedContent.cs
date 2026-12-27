@@ -11,7 +11,7 @@ using Npgsql;
 namespace Catalog.Publication;
 
 public sealed record CuratedPost(string Source, string Host, string Url, string Topic, string Setting, string Position,
-    DateTimeOffset Seen, string En, string Tr);
+    DateOnly Posted, DateTimeOffset Seen, string En, string Tr);
 public sealed record CuratedVideo(string Id, string Channel, string Lang, DateTimeOffset Published, string Method,
     string Disclosure, string[] Markets);
 /// <summary>One value of the specifications with the page that names it. The revision of the value stays empty until it is written.</summary>
@@ -39,7 +39,7 @@ public sealed partial class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSo
     private sealed record Entry(string Brand, string Model, string? Option, JsonElement Description, JsonElement[] Opinions, JsonElement[] Videos,
         JsonElement[]? Prices = null);
     private sealed record Words(string En, string Tr);
-    private sealed record Opinion(string Url, DateOnly Seen, string Topic, string Setting, string Position, Words Summary);
+    private sealed record Opinion(string Url, DateOnly Posted, DateOnly Seen, string Topic, string Setting, string Position, Words Summary);
     private sealed record Video(string Id, string Channel, DateOnly Published, string Lang, string Method, string Disclosure, Checks Checks);
     private sealed record Checks(string[] Regions);
 
@@ -100,12 +100,13 @@ public sealed partial class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSo
             if (prices.Length > 3) throw new InvalidDataException(name + ": more than three list prices");
             if (prices.FirstOrDefault(price => !Sound(price, approval.Makers?.GetValueOrDefault(record.Brand) ?? [])) is { } wrong)
                 throw new InvalidDataException(name + ": no list price of the maker: " + wrong.Country);
+            if (posts.FirstOrDefault(post => post.Posted > post.Seen) is { } early) throw new InvalidDataException(name + ": seen before it was written: " + early.Url);
             // A post keeps one summary, however many topics it covers. Several approved sentences follow each other.
             var said = posts.ToLookup(post => post.Url, post => post.Summary);
             string Joined(string url, Func<Words, string> lang) => string.Join(" ", said[url].Distinct().Select(lang));
             var voices = posts.Select(post => new CuratedPost(
                     Forums.GetValueOrDefault(Host(post.Url)) ?? throw new InvalidDataException(name + ": no name for the forum of " + post.Url),
-                    Host(post.Url), post.Url, post.Topic, post.Setting, post.Position, Day(post.Seen),
+                    Host(post.Url), post.Url, post.Topic, post.Setting, post.Position, post.Posted, Day(post.Seen),
                     Joined(post.Url, words => words.En), Joined(post.Url, words => words.Tr))).ToArray();
             if (voices.FirstOrDefault(post => Math.Max(post.En.Length, post.Tr.Length) > 256) is { } wordy)
                 throw new InvalidDataException(name + ": the summaries of one post are longer than 256 characters: " + wordy.Url);
@@ -365,8 +366,8 @@ public sealed partial class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSo
             // Posts that came another way, from a forum outside the list, are left alone.
             var groups = page.Opinions.Where(group => group.Category == "community").ToArray();
             var posts = groups.SelectMany(group => group.References.Where(post => Forums.ContainsValue(post.Source)).Select(post => (post.Source, Host: post.License, post.Url, group.Topic, group.Setting,
-                Seen: post.ObservedAt, En: post.SummaryEn, Tr: post.SummaryTr))).ToHashSet();
-            posts.SymmetricExceptWith(model.Posts.Select(post => (post.Source, post.Host, post.Url, post.Topic, post.Setting, post.Seen, (string?)post.En, (string?)post.Tr)));
+                post.Posted, Seen: post.ObservedAt, En: post.SummaryEn, Tr: post.SummaryTr))).ToHashSet();
+            posts.SymmetricExceptWith(model.Posts.Select(post => (post.Source, post.Host, post.Url, post.Topic, post.Setting, (DateOnly?)post.Posted, post.Seen, (string?)post.En, (string?)post.Tr)));
             wrong.UnionWith(posts.Select(post => post.Source));
             // A post does not carry its position. The count of a group that holds exactly its posts of the set gives a wrong one away.
             foreach (var group in groups.Where(group => group.References.All(post => Forums.ContainsValue(post.Source)) && !posts.Any(post => (post.Topic, post.Setting) == (group.Topic, group.Setting))))
@@ -418,7 +419,7 @@ public sealed partial class CuratedContent(NpgsqlDataSource reader, NpgsqlDataSo
                 var digest = Hash(post.Url);
                 var writerOfPost = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(post.Url)).AsSpan(0, 16));
                 if (await PostgresPublisher.RecordOpinionAsync(writer, new(model.Variant, hardware[model.Variant.Id], post.Source, "community", version, version,
-                        digest, post.Url, post.Topic, post.Setting, post.Position, post.Seen), cancel) is { } key)
+                        digest, post.Url, post.Topic, post.Setting, post.Position, post.Seen, post.Posted), cancel) is { } key)
                     await Ask(desk, "rights.review_opinion($1,$2,$3,$3,$4,$5)", cancel, key, digest, writerOfPost, post.En, post.Tr);
             }
 

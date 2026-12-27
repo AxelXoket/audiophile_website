@@ -95,7 +95,7 @@ public sealed record FieldEvent(Variant Variant, long HardwareVersion, FieldValu
     long SourceVersion, long FieldVersion, long Sequence, string Url, string Digest, DateTimeOffset ObservedAt);
 public sealed record OpinionEvent(Variant Variant, long HardwareVersion, string Source, string Category,
     long SourceVersion, long FieldVersion, string Digest, string Url, string Topic, string Setting,
-    string Position, DateTimeOffset ObservedAt);
+    string Position, DateTimeOffset ObservedAt, DateOnly? Posted = null);
 public sealed record DeviceSetup(string Platform, string OsVersion, string Device, string Firmware,
     string Region, string App, string AppVersion, string Transport, string Setting);
 public sealed record CompatibilityEvent(Variant Variant, long HardwareVersion, string Source,

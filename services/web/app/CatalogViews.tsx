@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { browseUrl, cardAnchor, describe, detailUrl, factName, kinds, label, lands, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { browseUrl, cardAnchor, describe, detailUrl, factName, kinds, label, lands, money, photos, radio, wired, type Product, type Field, type Listing } from "./catalogDesign";
 import { entryUrl, homeMarket, sections, workspaceUrl } from "./journey";
 import { useAccount, useDeparture } from "./Studio";
 import type { Panel } from "./account";
@@ -139,9 +139,9 @@ export function References({ field }: { field: Field }) {
     <a data-field-proof="" key={p.source} href={p.url} rel="noreferrer">{p.source === p.license ? p.source : p.source + " · " + p.license}</a>)}</small>;
 }
 
-function specifications(product: Pick<Product,"fields">, tr: boolean) {
+function specifications(product: Pick<Product,"fields" | "variant">, tr: boolean) {
   const specs = product.fields?.flatMap(field => {
-    const row = describe(field, tr);
+    const row = describe(field, tr, product.variant.form);
     return row ? [{field, ...row}] : [];
   }) ?? [];
   return specs.sort((a,b) => kinds.indexOf(a.field.value.kind) - kinds.indexOf(b.field.value.kind));
@@ -150,9 +150,9 @@ function specifications(product: Pick<Product,"fields">, tr: boolean) {
 export function Connections({ item, tr }: { item: Listing; tr: boolean }) {
   const rows = specifications(item,tr);
   if (!rows.length) return null;
-  const wired = rows.some(row => row.field.value.kind !== "wireless");
+  const cabled = rows.some(row => row.field.value.kind !== "wireless");
   const wireless = rows.find(row => row.field.value.kind === "wireless");
-  const summary = [wired && (tr ? "Kablolu" : "Wired"), wireless?.value].filter(Boolean).join(" · ");
+  const summary = [cabled && (tr ? "Kablolu" : "Wired"), wireless?.value].filter(Boolean).join(" · ");
   return <details className={s.connections}>
     <summary>{summary}</summary>
     {rows.map(({field,title,value}) =>
@@ -167,9 +167,9 @@ export function Specs({ product, tr, beside }: { product: Product; tr: boolean; 
   const specs = specifications(product,tr), told = beside?.flatMap(row => specifications(row,tr)) ?? specs;
   const rows = kinds.filter(kind => told.some(({ field }) => field.value.kind === kind));
   const has = (...any: string[]) => specs.some(({ field }) => any.includes(field.value.kind));
-  // A pair of earbuds without any word about a cable has none, and a maker who names a plug and nothing of a radio sells a wired model.
-  const cabled = ["device-plug","headphone-plug","cable"], radio = ["wireless","bluetooth","codecs"];
-  const without = product.variant.form === "wireless-in-ear" ? has(...cabled) ? [] : cabled : has("device-plug") && !has("battery",...radio) ? radio : [];
+  // A pair of earbuds without any word about a cable has none. A wired model has no radio, and no battery unless its maker names one.
+  const cabled = ["device-plug","headphone-plug","cable"];
+  const without = product.variant.form === "wireless-in-ear" ? has(...cabled) ? [] : cabled : wired(specs.map(({ field }) => field.value.kind)) ? [...radio,"battery"] : [];
   // A value with one source is mostly one of many from the same page, so each page stands once under the list, with its earliest day. The page with
   // the most values comes first, and any other page names its own. A value with more sources names them itself.
   const pages = new Map<string, typeof specs>();

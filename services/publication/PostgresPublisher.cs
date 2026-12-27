@@ -19,12 +19,12 @@ public static class PostgresPublisher
         CancellationToken cancel)
     {
         await using var cmd = new NpgsqlCommand("""
-            SELECT projection.submit_opinion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+            SELECT projection.submit_opinion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
             """, connection);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Jsonb, JsonSerializer.Serialize(entry.Variant));
         foreach (var value in new object[] { entry.HardwareVersion, entry.Source, entry.Category,
             entry.SourceVersion, entry.FieldVersion, entry.Digest, entry.Url, entry.Topic, entry.Setting,
-            entry.Position, entry.ObservedAt.ToUniversalTime() })
+            entry.Position, entry.ObservedAt.ToUniversalTime(), entry.Posted ?? (object)DBNull.Value })
             cmd.Parameters.AddWithValue(value);
         return await cmd.ExecuteScalarAsync(cancel) as Guid?;
     }

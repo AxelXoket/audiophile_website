@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2340_passed-success?style=flat-square" alt="2340 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-312_passed-success?style=flat-square" alt="312 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2347_passed-success?style=flat-square" alt="2347 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-313_passed-success?style=flat-square" alt="313 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -36,8 +36,8 @@ The site runs on one Windows computer today, with a database that stays. Prices 
 
 27 December 2026:
 
-- **A larger catalog.** 337 models with an illustration and 3,327 specifications, each with its source and the day it was read.
-- **Reviewed content.** 96 texts, 290 opinions from five communities, 28 videos and the list prices of the makers, loaded from [approved files](services/ingestion/README.md#descriptions-opinions-and-videos).
+- **A larger catalog.** 337 models with an illustration and 3,334 specifications, each with its source and the day it was read.
+- **Reviewed content.** 96 texts, 290 opinions from five communities, each with the day it was written, 28 videos and the list prices of the makers, loaded from [approved files](services/ingestion/README.md#descriptions-opinions-and-videos).
 - **One computer.** A [launcher](docs/deployment.md#on-one-computer) builds the site, opens an account, starts it and backs it up.
 - **Save anywhere.** Save a model from its card or its product page. A guest signs in and returns to the same model.
 - **Password reset.** A mailed code sets a new password, and a new registration code can be requested after a minute.
@@ -134,7 +134,7 @@ dotnet run --project local -- start
 The first update ends with these lines:
 
 ```text
-337 models, 96 texts, 290 opinions, 28 videos, 84 list prices, 3327 specifications, 507 changes
+337 models, 96 texts, 290 opinions, 28 videos, 84 list prices, 3334 specifications, 506 changes
 Ready. Run start.
 ```
 
@@ -214,9 +214,9 @@ The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,340 passed |
+| Database and service tests | 2,347 passed |
 | Catalog checks | No failures |
-| Web unit tests | 312 passed |
+| Web unit tests | 313 passed |
 | Content tests | 45 passed |
 | Browser checks | 17 separate checks passed |
 | Complete site over HTTPS | 2 passed |

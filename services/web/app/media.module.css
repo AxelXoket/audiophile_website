@@ -77,7 +77,7 @@
   height: var(--caption-size);
   font-size: 11px;
   color: var(--sub);
-  background: var(--ground);
+  background: var(--caption, var(--ground));
 }
 
 @media(max-width:600px){.caption{font-size:12px}}

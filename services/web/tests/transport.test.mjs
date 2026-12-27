@@ -287,14 +287,18 @@ test("opinion counts match their live documents", async () => {
   const link = (path, fields) => ({ source:"forum", url:"https://forum.invalid/threads/"+path, license:"terms",
     observedAt:"2026-12-19T09:00:00Z", expiresAt:"2026-12-19T10:02:00Z", ...fields });
   const group = { variantId:variant.id, revision:"r.1", category:"community", topic:"comfort", setting:"glasses",
-    positive:1, mixed:1, negative:0, references:[link(1,{summary:"é".repeat(256)}),link(2)] };
+    positive:1, mixed:1, negative:0, references:[link(1,{summary:"é".repeat(256),posted:"2019-12-18"}),link(2)] };
   const read = change => fixture({ data:{ ...product, opinions:[{ ...group, ...change }] } }).product(context, variant.id, signal);
   assert.deepEqual((await read({})).data.opinions,[group]);
+  // A document can be read on the day it was written. The record of that look may hold a day alone.
+  for (const fields of [{posted:"2026-12-19"},{posted:"2026-12-19",observedAt:"2026-12-19T00:00:00Z"}])
+    assert.equal((await read({references:[link(1,fields),link(2)]})).data.opinions[0].references[0].posted,"2026-12-19");
   assert.equal((await fixture({ data:product }).product(context, variant.id, signal)).data.opinions,undefined);
   for (const change of [{variantId:"other"},{topic:null},{setting:undefined},{positive:2},{positive:2,mixed:0,negative:-1,references:[link(1)]},
     {positive:0.5,mixed:1.5},{references:undefined},{positive:0,mixed:0,references:[]},
     ...[{url:"http://forum.invalid/threads/1"},{expiresAt:"2026-12-19T10:01:59Z"},{observedAt:"2026-12-19T10:00:01Z"},
-      {summary:" "},{summary:"x".repeat(257)},{summary:null},{license:""}].map(fields => ({references:[link(1,fields),link(2)]}))])
+      {summary:" "},{summary:"x".repeat(257)},{summary:null},{license:""},
+      {posted:"2026-12-20"},{posted:"2026-02-30"},{posted:""},{posted:null},{posted:["2019-12-18"]},{posted:"2019-12-18T00:00:00Z"}].map(fields => ({references:[link(1,fields),link(2)]}))])
     await assert.rejects(read(change),{status:502},JSON.stringify(change).slice(0,120));
   await assert.rejects(fixture({ data:{ ...product, opinions:{} } }).product(context, variant.id, signal),{status:502});
   await assert.rejects(readLinks(connection()).then(() => fixture({ data:[{ ...product, fields:[connection()], opinions:[{ ...group, revision:"r.2" }] }] })

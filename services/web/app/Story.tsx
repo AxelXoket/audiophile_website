@@ -69,7 +69,7 @@ export const summary = ({ editorial }: Product, tr: boolean) => editorial?.map(i
     With `apart` a description in parts stands elsewhere on the page. */
 export function Story({ product: { editorial, reviews, opinions }, tr, apart = false }: { product: Product; tr: boolean; apart?: boolean }) {
   // A copy is not counted, but it keeps its link.
-  const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string }[] =
+  const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string; posted?: string }[] =
     [...reviews ?? [],...opinions?.flatMap(({ category, references }) => references.map(item => ({ ...item, category }))) ?? []];
   const documents = [...new Map(listed.map(item => [item.url,item])).values()], title = tr ? "Dinleyici görüşleri" : "Listener opinions";
   return <>
@@ -86,9 +86,10 @@ export function Story({ product: { editorial, reviews, opinions }, tr, apart = f
       {opinions && <Tally groups={opinions} tr={tr}/>}
       {documents.map(review => <p className={c.opinion} key={review.url}>
         {review.summary && <>{review.summary}<br /></>}
-        {/* The heading says that listeners speak here, so only a review by a professional is named. The day is the one of the last check, not of the post. */}
+        {/* The heading says that listeners speak here, so only a review by a professional is named. The first day is the one of the post, the last one of the last check. */}
         {review.category === "expert" && (tr ? "Uzman incelemesi · " : "Expert review · ")}
-        <a href={review.url} rel="noreferrer">{review.source} <Site name={review.license}/></a> · {tr ? "Son kontrol: " : "Last checked: "}<LocalTime day value={review.observedAt} tr={tr}/>
+        <a href={review.url} rel="noreferrer">{review.source} <Site name={review.license}/></a> · {review.posted && <>{tr ? "Yazıldı: " : "Written: "}<LocalTime day value={review.posted} tr={tr}/> · </>}
+        {tr ? "Son kontrol: " : "Last checked: "}<LocalTime day value={review.observedAt} tr={tr}/>
       </p>)}
     </section>}
   </>;

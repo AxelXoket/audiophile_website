@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.25.0
+  version: 1.26.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -517,6 +517,7 @@ components:
               observedAt: { type: string, format: date-time }
               expiresAt: { type: string, format: date-time }
               summary: { type: string, minLength: 1, maxLength: 256, description: Approved original wording in the requested language. Never a quotation. }
+              posted: { type: string, format: date, description: "The day the document was written. Absent when the record does not name it. observedAt is the last look at the document." }
     OfferCondition:
       enum: [new, used, refurbished, open-box, demo, damaged, unknown]
     ListPrice:

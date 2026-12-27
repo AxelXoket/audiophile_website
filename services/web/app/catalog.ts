@@ -35,6 +35,9 @@ function millisecondsLeft(end: string, start: string) {
   return remainder(end) < remainder(start) ? duration - 1 : duration;
 }
 
+/** The first moment of a day in UTC, or nothing when the value names no day. */
+const dawn = (day: unknown) => typeof day === "string" && validDate(day + "T00:00:00Z") && day + "T00:00:00Z";
+
 export function displayTime(primary: Envelope, ...parts: (Envelope | null)[]) {
   let time = millisecondsLeft(primary.displayUntil, primary.asOf);
   for (const part of parts) {
@@ -210,7 +213,7 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
           Number.isFinite(price.amount) && price.amount > 0 && typeof price.currency === "string" && /^[A-Z]{3}$/.test(price.currency) &&
           (price.taxIncluded === null || typeof price.taxIncluded === "boolean") &&
           [null,"available","out-of-stock","discontinued"].includes(price.status)) && typeof price.seller === "string" && price.seller.trim() &&
-        secureLink(price.url) && typeof price.seen === "string" && /^\d{4}-\d{2}-\d{2}$/.test(price.seen) && validDate(price.seen + "T00:00:00Z"));
+        secureLink(price.url) && dawn(price.seen));
     if (product.photo != null) photoEntry(product.photo, variant.id);
     if (product.gallery !== undefined) {
       check(product.photo && Array.isArray(product.gallery) && product.gallery.length <= 8);
@@ -240,7 +243,9 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
         group.references.length > 0 && votes.reduce((sum,count) => sum + count) === group.references.length);
       for (const document of group.references) {
         liveLink(document, envelope.displayUntil);
+        const written = dawn(document.posted);
         check(validDate(document.observedAt) && millisecondsLeft(envelope.asOf, document.observedAt) >= 0 &&
+          (document.posted === undefined || (written && millisecondsLeft(document.observedAt, written) >= 0)) &&
           (document.summary === undefined || (typeof document.summary === "string" && document.summary.trim() &&
             [...document.summary].length <= 256)));
       }

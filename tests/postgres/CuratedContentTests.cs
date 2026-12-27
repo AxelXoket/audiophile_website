@@ -36,7 +36,7 @@ internal sealed class ContentFolder : IDisposable
     internal static JsonObject Opinion(int post, string topic = "bass", string position = "positive", string text = "Deep bass.",
         string forum = "https://forum.headphones.com/p/{0}", int days = 6) => new()
     {
-        ["url"] = string.Format(forum, post), ["posted"] = "2026-01-02", ["seen"] = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd"), ["topic"] = topic, ["setting"] = "home", ["position"] = position,
+        ["url"] = string.Format(forum, post), ["posted"] = "2024-01-02", ["seen"] = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd"), ["topic"] = topic, ["setting"] = "home", ["position"] = position,
         ["summary"] = new JsonObject { ["en"] = text, ["tr"] = "Derin bas: " + text }
     };
 
@@ -292,6 +292,8 @@ public sealed class CuratedFileTests
         { "unknown forum", "Maker One: no name for the forum of https://forum.example/posts/7" },
         { "long", "Maker One: the summaries of one post are longer than 256 characters: https://forum.headphones.com/p/1" },
         { "empty text", "Maker One: description: incomplete" },
+        { "no day", "Maker One: https://forum.headphones.com/p/1 bass: incomplete" },
+        { "day to come", "Maker One: seen before it was written: https://forum.headphones.com/p/1" },
         { "no model", "No approved model." }
     };
 
@@ -323,6 +325,8 @@ public sealed class CuratedFileTests
             case "unknown forum": opinion["url"] = "https://forum.example/posts/7"; folder.Approve(); break;
             case "long": opinion["summary"]!["tr"] = new string('b', 257); folder.Approve(); break;
             case "empty text": one["description"]!["en"] = null; folder.Approve(); break;
+            case "no day": opinion["posted"] = null; folder.Approve(); break;
+            case "day to come": opinion["posted"] = DateOnly.Parse((string)opinion["seen"]!).AddDays(1).ToString("yyyy-MM-dd"); folder.Approve(); break;
         }
         Assert.Equal(said, Assert.Throws<InvalidDataException>(() => folder.Save().Read()).Message);
     }
@@ -539,9 +543,10 @@ public sealed partial class CatalogTests
         await using var desk = new ContentDesk(fixture, db);
         var folder = Path.Combine(new DirectoryInfo(AppContext.BaseDirectory).Parent!.Parent!.Parent!.Parent!.Parent!.FullName, "services", "ingestion");
         // The record keeps its dates. The test looks at it as if it was made this week, so it does not end with the year of the posts.
-        var recent = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-6), TimeSpan.Zero);
-        CuratedModel[] models = [.. CuratedContent.Read(folder).Select(model => model with { Posts = [.. model.Posts.Select(post => post with { Seen = recent })],
-            Prices = [.. model.Prices.Select(price => price with { Seen = DateOnly.FromDateTime(recent.UtcDateTime) })] })];
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-6);
+        var recent = new DateTimeOffset(day, default, TimeSpan.Zero);
+        CuratedModel[] models = [.. CuratedContent.Read(folder).Select(model => model with { Posts = [.. model.Posts.Select(post => post with { Seen = recent, Posted = post.Posted < day ? post.Posted : day })],
+            Prices = [.. model.Prices.Select(price => price with { Seen = day })] })];
         var channels = models.Select(model => model.Video).OfType<CuratedVideo>().ToDictionary(clip => clip.Id, clip => clip.Channel);
         var described = models.Count(model => model.En != null);
         desk.Answer = id => ContentDesk.Belongs(channels[id]);
@@ -576,7 +581,8 @@ public sealed partial class CatalogTests
             Assert.Equal(model.Tr == null ? [] : [(model.Tr, model.Page)], (page["editorial"]?.AsArray() ?? []).Select(text => ((string)text!["body"]!, (string)text["url"]!)));
             Assert.Equal(model.Video?.Id, (string?)page["reviewVideo"]?["videoId"]);
             Assert.Equal(model.Prices.Length > 0, page["listPrice"] != null);
-            Assert.Equal(model.Posts.Select(post => post.Url).ToHashSet(), (page["opinions"]?.AsArray() ?? []).SelectMany(group => group!["references"]!.AsArray()).Select(post => (string)post!["url"]!).ToHashSet());
+            Assert.Equal(model.Posts.Select(post => (post.Url, post.Posted.ToString("yyyy-MM-dd"))).ToHashSet(),
+                (page["opinions"]?.AsArray() ?? []).SelectMany(group => group!["references"]!.AsArray()).Select(post => ((string)post!["url"]!, (string)post["posted"]!)).ToHashSet());
         }
 
         // A model without a barcode has a name of its own as its identity. It works wherever a barcode does.
@@ -1010,6 +1016,55 @@ public sealed partial class CatalogTests
         folder.Entries[0]!["opinions"]!.AsArray().Clear();
         await desk.Settle(folder.Approve().Read());
         Assert.Equal(["board"], await Sources());
+    }
+
+    // A catalog that was filled before 075 holds its posts without their day.
+    [Fact]
+    public async Task ThePageNamesTheDayAPostWasWrittenAndAnEarlierCatalogCatchesUp()
+    {
+        var db = await fixture.CreateDatabase();
+        await using var desk = new ContentDesk(fixture, db);
+        await using var admin = await fixture.Connect(db);
+        using var folder = new ContentFolder();
+        folder.Entries.Add(ContentFolder.Entry("One", ContentFolder.Opinion(1), ContentFolder.Opinion(2, "treble")));
+        JsonNode first = folder.Entries[0]!["opinions"]![0]!, second = folder.Entries[0]!["opinions"]![1]!;
+        // A post can be read on the day it was written.
+        second["posted"] = (string)second["seen"]!;
+        async Task<(string, string?, DateTimeOffset)[]> Days() => [.. (await desk.Page("maker-one")).Opinions.SelectMany(group => group.References)
+            .OrderBy(post => post.Url, StringComparer.Ordinal).Select(post => (post.Url[^1..], post.Posted?.ToString("yyyy-MM-dd"), post.ObservedAt))];
+        var seen = new DateTimeOffset(DateOnly.Parse((string)second["seen"]!), default, TimeSpan.Zero);
+        await desk.Settle(folder.Approve().Read());
+        Assert.Equal([("1", "2024-01-02", seen), ("2", (string)second["seen"]!, seen)], await Days());
+
+        await Execute(admin, "UPDATE projection.opinion SET posted=NULL");
+        Assert.Equal([("1", null, seen), ("2", null, seen)], await Days());
+        await desk.Settle(folder.Read());
+        Assert.Equal([("1", "2024-01-02", seen), ("2", (string)second["seen"]!, seen)], await Days());
+
+        first["posted"] = "2024-01-03";
+        await desk.Settle(folder.Approve().Read());
+        Assert.Equal("2024-01-03", (await Days())[0].Item2);
+    }
+
+    // The other days of a record are its own business. This one cannot lie after the look at the document.
+    [Theory]
+    [InlineData(-4000, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(null, true)]
+    public async Task ADocumentIsNotSeenBeforeItWasWritten(int? days, bool taken)
+    {
+        var db = await WithOpinions();
+        await using var writer = await fixture.Connect(db, "test_projection");
+        await using var rights = await fixture.Connect(db, "test_rights");
+        // The last moment of a day in UTC, so another time zone of the session would move the day.
+        var seen = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero).AddSeconds(-1);
+        DateOnly? written = days is { } offset ? DateOnly.FromDateTime(seen.UtcDateTime).AddDays(offset) : null;
+        await Execute(writer, "SET timezone='Asia/Tokyo'");
+        var key = await RecordOpinionAsync(writer, new(Unit, 1, "board", "community", 1, 1, Document('b'), "https://board.invalid/reviews/98", "comfort", "office", "positive", seen, written), Cancel);
+        Assert.Equal(taken, key != null);
+        // Whoever approves a record sees the day that the page will show.
+        if (taken) Assert.Equal(written?.ToString("yyyy-MM-dd") ?? "none", await Scalar(rights, "SELECT coalesce(posted::text,'none') FROM rights.pending_opinion"));
     }
 
     // The database refuses a post that was seen a year ago, so the set lets it go before.

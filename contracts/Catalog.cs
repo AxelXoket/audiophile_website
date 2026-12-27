@@ -47,7 +47,7 @@ public sealed record ReviewReference(string VariantId, string Revision, string C
     string Url, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt, string License);
 
 public sealed record OpinionDocument(string Source, string Url, string License, DateTimeOffset ObservedAt,
-    DateTimeOffset ExpiresAt, string? SummaryEn, string? SummaryTr);
+    DateTimeOffset ExpiresAt, string? SummaryEn, string? SummaryTr, DateOnly? Posted = null);
 
 public sealed record OpinionGroup(string VariantId, string Revision, string Category, string Topic, string Setting,
     int Positive, int Mixed, int Negative, OpinionDocument[] References);

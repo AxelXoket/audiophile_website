@@ -370,7 +370,8 @@
       {"kind": "weight", "unit": "g", "number": 210, "label": null, "url": "https://www.audio-technica.com/en-us/ath-anc7b", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.audio-technica.co.jp/product/ATH-ANC7b", "seen": "2026-12-24"},
       {"kind": "headphone-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://docs.audio-technica.com/us/p52204_02_ath_anc7b_om.pdf", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.6, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC7b", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.6, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC7b", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 40, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC7b", "seen": "2026-12-27"}
     ]},
     {"id": "audio-technica-ath-anc9", "brand": "Audio-Technica", "model": "ATH-ANC9", "option": null, "form": "over-ear", "page": "https://www.audio-technica.com/en-us/ath-anc9", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.audio-technica.co.jp/product/ATH-ANC9", "seen": "2026-12-27"},
@@ -382,7 +383,8 @@
       {"kind": "weight", "unit": "g", "number": 220, "label": null, "url": "https://www.audio-technica.com/en-us/ath-anc9", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.audio-technica.co.jp/product/ATH-ANC9", "seen": "2026-12-24"},
       {"kind": "headphone-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://docs.audio-technica.com/us/p52322_01_ath_anc9_om.pdf", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC9", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC9", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 30, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-ANC9", "seen": "2026-12-27"}
     ]},
     {"id": "audio-technica-ath-anc900bt", "brand": "Audio-Technica", "model": "ATH-ANC900BT", "option": null, "form": "over-ear", "page": "https://www.audio-technica.co.jp/product/ATH-ANC900BT", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.audio-technica.co.jp/product/ATH-ANC900BT", "seen": "2026-12-27"},
@@ -1301,7 +1303,8 @@
       {"kind": "weight", "unit": "g", "number": 220, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-OX7AMP", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.audio-technica.co.jp/product/ATH-OX7AMP", "seen": "2026-12-24"},
       {"kind": "headphone-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.audio-technica.co.jp/pdf/support/ATH-OX7AMP_UM.pdf", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-OX7AMP", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-OX7AMP", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 35, "label": null, "url": "https://www.audio-technica.co.jp/product/ATH-OX7AMP", "seen": "2026-12-27"}
     ]},
     {"id": "audio-technica-ath-pro500mk2", "brand": "Audio-Technica", "model": "ATH-PRO500MK2", "option": null, "form": "over-ear", "page": "https://www.audio-technica.co.jp/product/ATH-PRO500MK2", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.audio-technica.co.jp/product/ATH-PRO500MK2", "seen": "2026-12-27"},
@@ -2799,7 +2802,8 @@
       {"kind": "weight", "unit": "g", "number": 205, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-10RNC/spec.html", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.jp/headphone/products/MDR-10RNC/spec.html", "seen": "2026-12-24"},
       {"kind": "headphone-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.jp/headphone/products/archive/MDR-10RNC/", "seen": "2026-12-27"},
-      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-10RNC/spec.html", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-10RNC/spec.html", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 20, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-10RNC/spec.html", "seen": "2026-12-27"}
     ]},
     {"id": "sony-mdr-1a", "brand": "Sony", "model": "MDR-1A", "option": null, "form": "over-ear", "page": "https://www.sony.jp/headphone/products/archive/MDR-1A/spec.html", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.sony.jp/headphone/products/archive/MDR-1A/spec.html", "seen": "2026-12-27"},
@@ -2839,7 +2843,8 @@
       {"kind": "weight", "unit": "g", "number": 300, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-1ADAC/spec.html", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.com/electronics/support/wired-headphones-headband/mdr-1adac/specifications", "seen": "2026-12-24"},
       {"kind": "headphone-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.jp/headphone/products/MDR-1ADAC/spec.html", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-1ADAC/spec.html", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.2, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-1ADAC/spec.html", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 7.5, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-1ADAC/spec.html", "seen": "2026-12-27"}
     ]},
     {"id": "sony-mdr-1am2", "brand": "Sony", "model": "MDR-1AM2", "option": null, "form": "over-ear", "page": "https://www.sony.jp/headphone/products/MDR-1AM2/", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.sony.jp/headphone/products/MDR-1AM2/spec.html", "seen": "2026-12-27"},
@@ -2911,7 +2916,8 @@
       {"kind": "frequency-range", "unit": "Hz", "number": null, "label": "5-24000", "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-27"},
       {"kind": "weight", "unit": "g", "number": 330, "label": null, "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 22, "label": null, "url": "https://www.sony.jp/headphone/products/archive/MDR-1RNC/spec.html", "seen": "2026-12-27"}
     ]},
     {"id": "sony-mdr-7506", "brand": "Sony", "model": "MDR-7506", "option": null, "form": "over-ear", "page": "https://electronics.sony.com/audio/headphones/all-headphones/p/mdr7506", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://pro.sony/ue_US/products/headphones/mdr-7506", "seen": "2026-12-24"},
@@ -3017,7 +3023,8 @@
       {"kind": "frequency-range", "unit": "Hz", "number": null, "label": "5-40000", "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-27"},
       {"kind": "weight", "unit": "g", "number": 27, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-27"},
       {"kind": "device-plug", "unit": "category", "number": null, "label": "3.5mm", "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-24"},
-      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-24"}
+      {"kind": "cable", "unit": "m", "number": 1.5, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-24"},
+      {"kind": "battery", "unit": "h", "number": 16, "label": null, "url": "https://www.sony.jp/headphone/products/MDR-EX750NA/spec.html", "seen": "2026-12-27"}
     ]},
     {"id": "sony-mdr-ex800st", "brand": "Sony", "model": "MDR-EX800ST", "option": null, "form": "in-ear", "page": "https://www.sony.jp/headphone/products/MDR-EX800ST/", "specs": [
       {"kind": "driver", "unit": "category", "number": null, "label": "dynamic", "url": "https://www.sony.jp/headphone/products/MDR-EX800ST/", "seen": "2026-12-27"},

@@ -57,16 +57,24 @@ export function parts(body: string, lang: "en" | "tr") {
   return found.map((words, place) => [names[place], words] as const);
 }
 
+export const radio = ["wireless","bluetooth","codecs"];
+
+/** A maker who names a plug on either end and nothing of a radio sells a wired model. Its battery feeds a noise canceller or an amplifier. */
+export const wired = (kinds: string[]) => ["device-plug","headphone-plug"].some(kind => kinds.includes(kind)) && !radio.some(kind => kinds.includes(kind));
+
 /** What a model is, in the two short lines where its card tells a price. */
-export function facts(values: Field[] = [], tr: boolean) {
-  const told = new Map(values.map(field => [field.value.kind,describe(field,tr)?.value]));
-  // Any plug makes a wired model here. The plugs have their own names on the page of the model, where a long one has room.
-  const link = told.get("wireless") ?? (told.has("device-plug") ? tr ? "Kablolu" : "Wired" : undefined);
+export function facts(values: Field[] = [], tr: boolean, form?: string) {
+  const told = new Map(values.map(field => [field.value.kind,describe(field,tr,form)?.value]));
+  // The plugs have their own names on the page of the model, where a long one has room.
+  const link = told.get("wireless") ?? (wired([...told.keys()]) ? tr ? "Kablolu" : "Wired" : undefined);
   return [[told.get("driver"),told.get("enclosure")],[link,told.get("weight")]].map(line => line.filter(Boolean).join(" · ")).filter(Boolean);
 }
 
-/** A field of the catalog, or a fact of a research answer, as a name and a value in words. */
-export function describe(field: { value: Pick<Field["value"], "kind" | "label" | "number" | "unit"> }, tr: boolean) {
+/** A neckband carries its battery, so it weighs more than this, and a single earbud weighs less. */
+const earbud = 12;
+
+/** A field of the catalog, or a fact of a research answer, as a name and a value in words. The makers weigh one earbud of a pair, and with `form` the weight says so. */
+export function describe(field: { value: Pick<Field["value"], "kind" | "label" | "number" | "unit"> }, tr: boolean, form?: string) {
   const { kind, label: code, number, unit } = field.value;
   const title = fields[kind]?.[tr ? 0 : 1];
   if (!title) return null;
@@ -89,7 +97,9 @@ export function describe(field: { value: Pick<Field["value"], "kind" | "label" |
     return ends.length === 2 && ends[0] < ends[1] && unit === "Hz" ? { title, value: ends.map(say).join("-") + " Hz" } : null;
   }
   if (number == null || !Number.isFinite(number) || number <= 0 || !units[kind]?.includes(unit)) return null;
-  return { title, value: say(number) + " " + (unit === "ohm" ? "Ω" : unit === "h" && tr ? "saat" : unit) };
+  const value = say(number) + " " + (unit === "ohm" ? "Ω" : unit === "h" && tr ? "saat" : unit);
+  // A line does not break inside the weight of a pair.
+  return { title, value: kind === "weight" && form === "wireless-in-ear" && number < earbud ? ("2 × " + value).replaceAll(" ","\u00a0") : value };
 }
 
 // A card has room for the short name of the United States, and a price in euros may stand for the whole euro area. An older browser still writes Turkey

@@ -21,7 +21,9 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
       'createElement("li",{id:"slow"},createElement(ProductLink,{id:"slow-model",page,resolve:true})),' +
       'createElement("li",{id:"code"},createElement(ProductLink,{id:"kept-model",page})),' +
       'createElement("li",{id:"picked"},createElement(SelectedModel,{id:"told-model",page})),' +
-      'createElement("li",{id:"unread"},createElement(SelectedModel,{id:"kept-model",page}))));\n';
+      'createElement("li",{id:"unread"},createElement(SelectedModel,{id:"kept-model",page})),' +
+      'createElement("li",{id:"report"},createElement(Reading,{page,evidence:{basis:"current-evidence",items:[{variantId:"told-model",offer:null,issueGroups:[],' +
+        'facts:[{kind:"weight",label:null,number:5.5,unit:"g",proofs:[]}],opinions:{truncated:false,groups:[]},measurements:{truncated:false,series:[]}}]}}))));\n';
   }}]
 });
 const chunks = [result].flat().flatMap(v => v.output).filter(v => v.type === "chunk");
@@ -51,7 +53,7 @@ try {
       const reply = () => route.fulfill({headers:{"Cache-Control":"private, no-store"},json:{
         asOf:"2026-12-23T12:00:00Z",displayUntil:"2026-12-23T12:04:00Z",synthetic:true,rightsVersion:1,publicationVersion:1,
         context:{market:"DE",shipTo:"FR",currency:"EUR",lang},
-        data:{variant:{id:known.toLowerCase()+"-model",brand:"Example",model:known,form:"over-ear"},lowestTotal:null,fields:[{value:{kind:"weight",number:250,unit:"g"},
+        data:{variant:{id:known.toLowerCase()+"-model",brand:"Example",model:known,form:"wireless-in-ear"},lowestTotal:null,fields:[{value:{kind:"weight",number:5.5,unit:"g"},
           proofs:[{source:"Bench",digest:"0".repeat(64),license:"Fixture",url:"https://example.org/weight",expiresAt:"2026-12-23T12:04:00Z"}]}]}}});
       return known === "Slow" ? slow.then(reply) : reply();
     });
@@ -75,7 +77,7 @@ try {
     // A list that asks for it gets one line on what the model is. A link that does not ask stays a name.
     const told = page.locator("#told");
     await told.getByRole("link",{name:"Example Told"}).waitFor();
-    assert.equal(await told.locator("[data-about]").innerText(),lang === "tr" ? "Kulak çevreleyen · 250 g" : "Over-ear · 250 g");
+    assert.equal(await told.locator("[data-about]").innerText(),lang === "tr" ? "Kablosuz kulak içi · 2\u00a0×\u00a05,5\u00a0g" : "Wireless in-ear · 2\u00a0×\u00a05.5\u00a0g","the line on what the model is");
     await page.locator("#plain").getByRole("link",{name:"Example Told"}).waitFor();
     assert.equal(await page.locator("#plain [data-about]").count(),0);
     assert.equal(await page.locator("#here [data-about]").count(),0);
@@ -95,6 +97,9 @@ try {
     revived = true;
     await page.clock.fastForward(15100);
     await page.locator("#here").getByRole("link",{name:"Example Kept",exact:true}).waitFor();
+    // A research answer weighs a pair of earbuds as the catalog does.
+    await page.locator("#report").getByRole("link",{name:"Example Told"}).waitFor();
+    assert.equal((await page.locator("#report article > p").nth(1).innerText()).trim(),lang === "tr" ? "Ağırlık · 2\u00a0×\u00a05,5\u00a0g" : "Weight · 2\u00a0×\u00a05.5\u00a0g","the weight in an answer");
     await page.locator("#unread").getByText("Example Kept",{exact:true}).waitFor();
     assert.equal(await page.getByText(failed).count(),0);
     assert.equal((await page.locator("#code").innerText()).trim(),"kept-model");

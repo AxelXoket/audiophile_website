@@ -37,7 +37,7 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   const items = page.data!.map(({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice, fields }) =>
     ({ variant, formLabel, identitySources, photo, lowestOffer, lowestTotal, listPrice,
       // Without a price the card tells these lines. The page behind them stands in the story of the card and on the product page.
-      facts: facts(fields,query.lang === "tr"),
+      facts: facts(fields,query.lang === "tr",variant.form),
       fields: checked(fields?.filter(f => isConnection(f.value.kind))) }));
   const { market, shipTo, currency } = query;
   return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
@@ -351,7 +351,7 @@ export default function Browse({ params }: Route.ComponentProps) {
                 {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
             <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
               aria-label={pickLabel(model,tr)}/>
-              <Icon name={picked ? "check" : "compare"} size={17}/><span>{pickName(picked,tr)}</span>
+              <Icon name={picked ? "check" : "compare"} size={17}/><span data-other={pickName(!picked,tr)}>{pickName(picked,tr)}</span>
             </label>
           </div>
           {/* A list row ends with the bookmark, so the keyboard reaches it last as the eye does. */}
