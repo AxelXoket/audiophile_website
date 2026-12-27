@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { catalog, displayTime, secureLink, type Page } from "./catalog";
 import { Pending } from "./Pending";
 import { watchDisplay } from "./display";
@@ -6,6 +6,10 @@ import { describe, detailUrl, label, money } from "./catalogDesign";
 import { publicId } from "./journey";
 import type { components } from "./accounts.generated";
 import c from "./studio.module.css";
+
+/** The name of a site. It stays on one line where it fits, and a narrower column breaks it after a dot and not inside a word. */
+export const Site = ({ name }: { name: string }) => <span className={c.host}>{name.split(/(?<=\.)/).map((part, i) =>
+  <Fragment key={i}>{i > 0 && <wbr/>}{part}</Fragment>)}</span>;
 
 type Evidence = components["schemas"]["CurrentEvidence"];
 type Target = { market: string; shipTo: string; currency: string };

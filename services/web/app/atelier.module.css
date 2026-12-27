@@ -517,6 +517,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .controls .save{flex:none}
   .site .save:active{transform:none}
   .view{grid-area:view;gap:8px;justify-content:flex-end}.view::before{margin-right:2px}.view button{width:36px;min-height:36px;--reach:-5px}
+  /* The line parts the order from the view. Without an order nothing stands before it. */
+  .result+.view::before{content:none}
   .intro h1{font-size:42px}.banner .search{width:260px}
   .details{display:block}.stage{padding:25px 0 0;min-height:min(250px,50dvh)}
   .pictures [data-artwork]{max-height:36dvh}.copy{padding:16px}
@@ -526,6 +528,9 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .single>article>.pictures{float:none;width:100%;margin:0;position:static}
   .single>article>:not(.pictures,h1){margin-left:0}
   .compare{gap:10px;grid-auto-columns:calc(50% - 5px)}.compare>article{padding:10px}
+  /* Two models fill the screen. With a third one its edge shows that the row goes on. */
+  .compare:has(>:nth-child(3)){grid-auto-columns:calc(50% - 18px)}
+  .compare:has(>:nth-child(3))>article{padding-inline:8px}
   .compare .specs>div{display:block}.compare .specs dd{text-align:left}
 }
 @media(max-width:760px) and (max-height:420px){
@@ -575,7 +580,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .grid[data-list=true] .meta{grid-column:2/3;grid-row:3;margin-inline:10px 0;gap:8px}.grid[data-list=true] .save{grid-column:3;grid-row:3}
   .bar{grid-template-areas:"filters sort view" "group group group" "total total total";gap:4px 8px;padding-block:12px 8px}
   /* Fits that do not share one line take a second one. The gap keeps a focus outline clear of the row above. */
-  .group{gap:4px 14px;font-size:13px;white-space:nowrap}
+  .group{gap:4px 10px;font-size:13px;white-space:nowrap}
   .result{margin-left:0;font-size:12px}
   .notice{margin-bottom:8px}
   .controls,.angles{gap:8px}

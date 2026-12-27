@@ -4,11 +4,16 @@ import { createAccount } from "../app/account.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
-import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts } from "../app/catalogDesign.ts";
+import { describe, photos, detailUrl, browseUrl, cardAnchor, findCard, label, parts, placeName } from "../app/catalogDesign.ts";
 
 // A picture stands for its own address here, as it does in the build.
 registerHooks({ load:(url,context,next) => url.endsWith(".webp") ? { format:"module",shortCircuit:true,source:"export default "+JSON.stringify(url) } : next(url,context) });
 const { drawingOf, features, models } = await import("../app/illustrations.ts");
+
+test("the market and the delivery are told in words, and one name stands for both when they are the same", () => {
+  assert.deepEqual([true, false].flatMap(tr => [placeName({ market:"TR", shipTo:"TR" }, tr), placeName({ market:"DE", shipTo:"FR" }, tr)]),
+    ["Türkiye", "Almanya pazarı, teslimat Fransa", "Türkiye", "Germany, delivered to France"]);
+});
 
 test("Every model of the first catalog finds exactly its own drawing, and a code with one digit more or less finds none", () => {
   const { records } = JSON.parse(readFileSync(new URL("../../ingestion/approved-content.json",import.meta.url),"utf8"));

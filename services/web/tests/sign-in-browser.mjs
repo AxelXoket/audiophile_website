@@ -893,7 +893,7 @@ const stand = () => {
     header:box(document.querySelector("header")),heading:box(heading),card:box(heading.closest("main figure ~ *")),field:box(field),
     send:box([...document.querySelectorAll("main form button")].at(-1)),
     figure:box(figure),art:rest(box(figure).top+art.offsetTop),sky:box(figure.querySelector("[data-nebula]")),
-    caption:box(figure.querySelector("figcaption")),name:words(figure.querySelector("figcaption strong"))};
+    caption:box(figure.querySelector("figcaption")),name:words(figure.querySelector("figcaption strong")),note:words(figure.querySelector("figcaption small"))};
 };
 const middle = box => (box.left+box.right)/2;
 check("a tap shows a password and leaves the keyboard on its field",async () => {
@@ -934,6 +934,9 @@ for (const [lang,mode] of [["tr","login"],["en","register"]])
         assert.ok(Math.abs(middle(name)-middle(art)) <= 2,"name under the picture "+all);
         assert.ok(Math.abs((sky.top+sky.bottom)-(art.top+art.bottom)) <= 4 && sky.left < art.left && sky.right > art.right,"sky "+all);
       }));
+for (const [width,height] of [[320,800],[390,844],[720,1000]])
+  check("the note of the picture ends above the sheet of the form, "+width+"x"+height,() =>
+    standing("tr","login",width,height,({card,note},all) => assert.ok(note.bottom <= card.top-2,"note "+all)));
 // The page draws its heading before it knows the reader. The answer must not move it.
 for (const [width,height] of [[568,320],[800,360],[844,390]])
   check("the heading keeps its place when the account answer arrives, "+width+"x"+height,async () => {

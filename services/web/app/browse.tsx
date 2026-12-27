@@ -7,7 +7,7 @@ import { useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket } from "./journey";
 import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, pageLimit, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
-import { browseUrl, cardAnchor, detailUrl, label, options } from "./catalogDesign";
+import { browseUrl, cardAnchor, detailUrl, label, options, placeName } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
 import { CardInside, Compare, Connections, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
@@ -40,12 +40,42 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
     next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
 }
 
+// The filter answer names only the brands and the fits. For each other group one question asks for a single model with the fact.
+const asks = { inStock:{ inStock:true, sort:"price-asc" }, driver:{ driver:Object.keys(options.driver) },
+  enclosure:{ enclosure:Object.keys(options.enclosure) }, maxWeight:{ maxWeight:1e6 } } satisfies Record<string, Partial<Page>>;
+/** What each market can answer, asked again after ten minutes. */
+const known = new Map<string, { groups: string[]; until: number }>();
+let asking = false;
+
+/** One question after the other, for one market at a time. All visitors together never hold more than one connection with this. */
+async function learn(place: string, page: Page) {
+  asking = true;
+  const groups: string[] = [];
+  for (const [group, ask] of Object.entries(asks)) try {
+    const [row] = (await catalog(readOrigin()).browse({ ...page, ...ask, limit:1 }, new AbortController().signal)).data!;
+    // The cheapest model in stock also tells whether there is a delivered price at all.
+    if (row) groups.push(group, ...row.lowestTotal == null ? [] : ["maxTotal"]);
+  } catch { /* The group stays out until the next round. */ }
+  // An address may name any market, so the oldest one leaves.
+  if (known.size > 99) known.delete(known.keys().next().value!);
+  known.set(place, { groups, until: Date.now() + 600_000 });
+  asking = false;
+}
+
+/** The groups that some model of the market can answer, as far as the renderer knows. No page waits for more: the questions run behind it, for the next one. */
+function answerable({ lang, market, shipTo, currency }: Page) {
+  const place = [market, shipTo, currency].join(), kept = known.get(place);
+  if (!asking && !(kept && Date.now() < kept.until)) void learn(place, { lang, market, shipTo, currency });
+  return kept?.groups ?? [];
+}
+
 export async function loader({ request, params }: Route.LoaderArgs) {
   // An address that names no market opens in the home market.
   const placed = homeAddress(new URL(request.url));
   if (placed) throw redirect(placed);
   try {
-    return await readBrowse(readOrigin(), new URL(request.url), params, request.signal);
+    const page = await readBrowse(readOrigin(), new URL(request.url), params, request.signal);
+    return { ...page, offered: answerable(page.selection) };
   } catch (error) {
     request.signal.throwIfAborted();
     const code = error instanceof CatalogError ? error.status : 503;
@@ -57,7 +87,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 }
 
-function Filters({ query, brands, forms, close }: {query: Page; brands: string[]; forms: string[]; close: () => void}) {
+/** A group that no model can answer is left out. A choice that the address already carries stays, so it can be taken back. */
+function Filters({ query, brands, forms, offered, close }: {query: Page; brands: string[]; forms: string[]; offered: string[]; close: () => void}) {
   const tr = query.lang === "tr";
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,9 +101,9 @@ function Filters({ query, brands, forms, close }: {query: Page; brands: string[]
   return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} close={close}>
     <form className={s.panel} onSubmit={apply}>
       <h2>{tr ? "Filtreler" : "Filters"}</h2>
-      <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>
+      {(offered.includes("inStock") || query.inStock) && <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>}
       {(["brand","form","driver","enclosure"] as const).map((key,i) => {
-        const entries = key === "brand" ? brands : key === "form" ? forms : Object.keys(options[key]);
+        const entries = key === "brand" ? brands : key === "form" ? forms : offered.includes(key) ? Object.keys(options[key]) : [];
         const values = new Map([...(query[key] ?? []), ...entries].map(v => [v.toLowerCase(),v]));
         return !values.size ? null : <fieldset key={key}>
           <legend>{(tr ? ["Marka","Yerleşim","Sürücü","Kabin"] : ["Brand","Fit","Driver","Enclosure"])[i]}</legend>
@@ -81,8 +112,8 @@ function Filters({ query, brands, forms, close }: {query: Page; brands: string[]
               defaultChecked={query[key]?.includes(value)}/>{key === "brand" ? text : label(key,value,tr)}</label>)}</div>
         </fieldset>;
       })}
-      <label>{tr ? "En fazla ağırlık (g)" : "Maximum weight (g)"}<input name="maxWeight" type="number" step="any" min="0" defaultValue={query.maxWeight}/></label>
-      <label>{tr ? "En yüksek toplam" : "Maximum total"} ({query.currency})<input name="maxTotal" type="number" step="any" min="0" defaultValue={query.maxTotal}/></label>
+      {(offered.includes("maxWeight") || query.maxWeight !== undefined) && <label>{tr ? "En fazla ağırlık (g)" : "Maximum weight (g)"}<input name="maxWeight" type="number" step="any" min="0" defaultValue={query.maxWeight}/></label>}
+      {(offered.includes("maxTotal") || query.maxTotal !== undefined) && <label>{tr ? "En yüksek toplam" : "Maximum total"} ({query.currency})<input name="maxTotal" type="number" step="any" min="0" defaultValue={query.maxTotal}/></label>}
       <button className={s.primary}>{tr ? "Uygula" : "Apply filters"}<Icon name="arrow"/></button>
     </form>
   </Modal>;
@@ -181,6 +212,8 @@ export default function Browse({ params }: Route.ComponentProps) {
   const { items, selection: query, destination } = page;
   // A page where no model has a price says so once, above the list. Its cards then carry no price line.
   const delivered = (item: typeof items[number]) => item.lowestOffer && item.lowestTotal != null, priced = items.some(delivered);
+  // The page may read a first price after its document was made.
+  const offered = [...loaded.ok ? loaded.offered : [], ...priced ? ["inStock", "maxTotal"] : []];
   const base = { ...destination, lang: query.lang };
   // A chosen model on this page has its name at hand. One from another page is read by its code.
   const names = new Map(items.map(row => [row.variant.id, row.variant.brand + " " + row.variant.model]));
@@ -233,13 +266,14 @@ export default function Browse({ params }: Route.ComponentProps) {
             <a key={href} href={href} aria-current={current ? "true" : undefined}>{name}</a>)}
         </div>
         <span className={s.result}>{items.length}{page.next ? "+" : ""} {tr || (items.length === 1 && !page.next) ? "model" : "models"}</span>
-        <label className={s.sort}><span>{query.sort === "price-asc" ? tr ? "Artan fiyat" : "Lowest price" : "Model A-Z"}</span>
+        {/* Without a delivered price both orders are the same, and there is nothing to choose. */}
+        {(offered.includes("maxTotal") || query.sort === "price-asc") && <label className={s.sort}><span>{query.sort === "price-asc" ? tr ? "Artan fiyat" : "Lowest price" : "Model A-Z"}</span>
           <Icon name="down" size={14}/><select aria-label={tr ? "Sırala" : "Sort"} value={query.sort ?? "name"}
             onChange={event => location.assign(browseUrl(query,{ sort:event.target.value as Page["sort"] }))}>
             <option value="name">Model A-Z</option>
             <option value="price-asc">{tr ? "Artan fiyat" : "Lowest price"}</option>
           </select>
-        </label>
+        </label>}
         <div className={s.view}>{[false,true].map(value =>
           <button key={String(value)} aria-label={value ? tr ? "Liste" : "List" : tr ? "Izgara" : "Grid"}
             aria-pressed={list === value} onClick={() => {
@@ -317,7 +351,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         </article></li>;
       })}</ul>
       {page.next && <a className={s.next + " " + m.nextLink} href={page.next}>{tr ? "Sonraki" : "Next"}<Icon name="arrow"/></a>}
-      <footer className={s.footer}><span>{destination.market} / {destination.shipTo} · {destination.currency}</span>
+      <footer className={s.footer}><span>{placeName(destination,tr)} · {destination.currency}</span>
         <button className={m.topLink} onClick={() => scrollTo(0,0)}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
       </footer>
     </div>
@@ -342,7 +376,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         <button className={s.primary} disabled={chosen.length < 2}>
           {chosen.length < 2 ? oneMore(tr) : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
-    {filters && page.facets && <Filters query={query} {...page.facets} close={() => setFilters(false)}/>}
+    {filters && page.facets && <Filters query={query} {...page.facets} offered={offered} close={() => setFilters(false)}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => inspect("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>

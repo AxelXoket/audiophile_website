@@ -4,6 +4,7 @@ import type { loader as documentLoader } from "./root";
 import { SelectedModel } from "./Reading";
 import { Crest, Icon } from "./Icons";
 import { createAccount, type Panel } from "./account";
+import { placeName } from "./catalogDesign";
 import { entryUrl, sections, workspaceUrl, type Workspace } from "./journey";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
@@ -136,7 +137,7 @@ export function Preview({ target, premium, guest }: { target:Workspace; premium?
     <div className={c.preview} inert aria-disabled="true" data-preview={area}>
       <div className={c.toolbar}>
         <span><Crest/>{sections[area][tr ? 0 : 1]}</span>
-        <span>{page.market} <Icon name="arrow" size={14}/> {page.shipTo} · {page.currency}</span>
+        <span>{placeName(page,tr)} · {page.currency}</span>
       </div>
       <div className={c.conversation}>
         <div className={c.bubble}>{research ? tr ? "Hangi kulaklıkları karşılaştırmak istersin?" : "Which headphones would you like to compare?" :

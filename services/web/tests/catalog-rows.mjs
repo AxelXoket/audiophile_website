@@ -110,6 +110,8 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
           try {
             globalThis.fetch=async request=>{
               const target=new URL(request.url);
+              // What the filter form may offer is asked behind the page and belongs to no page.
+              if (target.searchParams.get("limit") === "1") return Response.json({},{status:503});
               assert.equal(target.origin,origin);
               assert.equal(request.method,"GET");
               assert.equal(target.searchParams.get("lang"),u.pathname.split("/")[1]);

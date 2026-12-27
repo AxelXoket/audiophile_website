@@ -58,9 +58,8 @@ function Secret({ tr, label, ...field }: { tr: boolean; label: string } & Omit<C
   </div>;
 }
 
-/** `shut` marks the registration address while registration is closed: the form is the sign-in form and says so. */
-export function SignIn({ target, mode, shut = false, legacy, playback, identity, reason = "", leave }: {
-  target: Workspace; mode: Entry; shut?: boolean; legacy: boolean; playback?: Playback; identity: string; reason?: string; leave: () => void;
+export function SignIn({ target, mode, legacy, playback, identity, reason = "", leave }: {
+  target: Workspace; mode: Entry; legacy: boolean; playback?: Playback; identity: string; reason?: string; leave: () => void;
 }) {
   const { page, area, ids } = target;
   const tr = page.lang === "tr", open = useRegistration();
@@ -338,8 +337,7 @@ export function SignIn({ target, mode, shut = false, legacy, playback, identity,
       history.state.registered === "none" ? (tr ? "Bu Google hesabıyla kayıt yok." : "This Google account is not registered here.") +
         (open ? tr ? " Hesap oluştur." : " Create an account." : "") :
       tr ? "Kayıt tamamlandı. Google ile giriş yap." : "Registration complete. Sign in with Google."}</p>}
-    {step === "login" && shut && <p role="status">{
-      tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." : "Sign in with your account. Registration is closed right now."}</p>}
+    {step === "login" && !open && <p>{tr ? "Yeni kayıt şu an kapalı." : "Registration is closed right now."}</p>}
     {/* The question stands before both ways, and above the place that waits for the options, so it never moves. */}
     {registration && <>
       <label className={c.remember}><input ref={age} type="checkbox" name="adult" required checked={adult} {...errors("adult")} onChange={event => {

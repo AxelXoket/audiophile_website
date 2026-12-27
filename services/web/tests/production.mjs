@@ -1070,7 +1070,7 @@ try {
     };
     await checkPreview();
     await codes(selectedIds);
-    await page.locator("[data-preview]").getByText(/DE\s*FR · EUR/).waitFor();
+    await page.locator("[data-preview]").getByText("Germany, delivered to France · EUR",{exact:true}).waitFor();
     assert.equal(new URL(page.url()).search,"");
     await fits();
     passed("free limits and exact comparison selection with delivery context");

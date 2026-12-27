@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { parts, type Product } from "./catalogDesign";
 import { Pending } from "./Pending";
-import { LocalTime } from "./Reading";
+import { LocalTime, Site } from "./Reading";
 import c from "./studio.module.css";
 
 type Clip = NonNullable<Product["reviewVideo"]>;
@@ -10,7 +10,7 @@ function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
   const [open, play] = useState(false);
   const [ready, setReady] = useState(false);
   return <>
-    <p>{tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube."}</p>
+    <p>{tr ? "Oynatıcıyı açınca tarayıcın YouTube’a bağlanır." : "Opening the player connects your browser to YouTube."}</p>
     <button type="button" aria-expanded={open} onClick={() => { setReady(false); play(!open); }}>
       {open ? tr ? "Oynatıcıyı kapat" : "Close player" : tr ? "Videoyu aç" : "Open video review"}
     </button>
@@ -18,7 +18,7 @@ function ReviewPlayer({ clip, tr }: { clip: Clip; tr: boolean }) {
     {open && <iframe onLoad={() => setReady(true)} title={tr ? clip.channel + " incelemesi" : "Review by " + clip.channel} width="100%" height="270"
       src={"https://www.youtube-nocookie.com/embed/" + clip.videoId}
       referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowFullScreen />}
-    {open && <p>{tr ? "Video açılmazsa aşağıdaki bağlantıyı deneyin." : "If playback fails, try the source below."}</p>}
+    {open && <p>{tr ? "Video açılmazsa aşağıdaki bağlantıyı dene." : "If playback fails, try the source below."}</p>}
   </>;
 }
 
@@ -50,7 +50,7 @@ type Text = NonNullable<Product["editorial"]>[number];
 // A description is a summary of my own, so its link names the page with the technical data and not an author. An excerpt has one.
 const Origin = ({ item, tr }: { item: Text; tr: boolean }) => <>
   {item.kind === "description" ? tr ? "Özetimiz. Teknik veri:" : "Our summary. Technical data:" : tr ? "Kaynak" : "Source"}{" "}
-  <a href={item.url} rel="noreferrer">{item.source} {item.license}</a></>;
+  <a href={item.url} rel="noreferrer">{item.source} <Site name={item.license}/></a></>;
 
 /** A description in five named parts, one paragraph each, and the line of its source: six pieces. Any other text has none.
     With `joined` the parts that say the same share one paragraph under their names. */
@@ -71,7 +71,7 @@ export function Story({ product: { editorial, reviews, opinions }, tr, apart = f
   // A copy is not counted, but it keeps its link.
   const listed: { url: string; category: string; source: string; license: string; observedAt: string; summary?: string }[] =
     [...reviews ?? [],...opinions?.flatMap(({ category, references }) => references.map(item => ({ ...item, category }))) ?? []];
-  const documents = [...new Map(listed.map(item => [item.url,item])).values()];
+  const documents = [...new Map(listed.map(item => [item.url,item])).values()], title = tr ? "Dinleyici görüşleri" : "Listener opinions";
   return <>
     {editorial?.map(item => {
       // Five short blocks read better in a card than one long paragraph. A text in any other form stays whole.
@@ -79,14 +79,16 @@ export function Story({ product: { editorial, reviews, opinions }, tr, apart = f
       return blocks ? !apart && <Fragment key={item.digest}>{blocks}</Fragment> :
         <p className={c.reading} key={item.digest}>{item.body}<br /><Origin item={item} tr={tr}/></p>;
     })}
-    {!!documents.length && <section aria-label={tr ? "Dinleyici görüşleri" : "Listener opinions"}>
-      <h3>{tr ? "Dinleyici görüşleri" : "Listener opinions"}</h3>
+    {/* A comparison keeps the place of a model without opinions, as it does for the measurements. */}
+    {apart && !documents.length && <section aria-label={title}><h3>{title}</h3><p>{tr ? "Görüş yok." : "No opinions."}</p></section>}
+    {!!documents.length && <section aria-label={title}>
+      <h3>{title}</h3>
       {opinions && <Tally groups={opinions} tr={tr}/>}
       {documents.map(review => <p className={c.opinion} key={review.url}>
         {review.summary && <>{review.summary}<br /></>}
         {/* The heading says that listeners speak here, so only a review by a professional is named. The record keeps a day, not an hour. */}
         {review.category === "expert" && (tr ? "Uzman incelemesi · " : "Expert review · ")}
-        <a href={review.url} rel="noreferrer">{review.source} {review.license}</a> · <LocalTime day value={review.observedAt} tr={tr}/>
+        <a href={review.url} rel="noreferrer">{review.source} <Site name={review.license}/></a> · <LocalTime day value={review.observedAt} tr={tr}/>
       </p>)}
     </section>}
   </>;

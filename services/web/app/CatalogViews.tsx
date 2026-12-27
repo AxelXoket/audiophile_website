@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { browseUrl, cardAnchor, describe, detailUrl, label, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
+import { browseUrl, cardAnchor, describe, detailUrl, label, lands, money, photos, type Product, type Field, type Listing } from "./catalogDesign";
 import { entryUrl, homeMarket, sections, workspaceUrl } from "./journey";
 import { useAccount, useDeparture } from "./Studio";
 import type { Panel } from "./account";
@@ -190,13 +190,6 @@ export function Lowest({ item, tr }: { item: Listing; tr: boolean }) {
     <small>{quote.url ? <a href={quote.url} rel="noreferrer">{quote.source}</a> : quote.source} · <LocalTime day value={quote.observedAt} tr={tr}/></small>
   </div>;
 }
-
-// A card has room for the short name of the United States, and a price in euros may stand for the whole euro area. An older browser still writes Turkey
-// where the server writes Türkiye. Every other country keeps its own name.
-const lands = [{ US:"US", EU:"Euro area", TR:"Türkiye" },{ US:"ABD", EU:"Avro bölgesi", TR:"Türkiye" }].map((own: Record<string,string>,tr) => {
-  const names = new Intl.DisplayNames(tr ? "tr" : "en",{ type:"region" });
-  return (code: string) => own[code] ?? names.of(code);
-});
 
 /** The price the maker lists on its own page, or the reason why there is none. It is no offer of a store, so it names a country and a day,
     never a total, and nothing sorts by it or watches it. With the class of a page block it also names the seller, links the page and tells the tax. */

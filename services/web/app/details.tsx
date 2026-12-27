@@ -2,7 +2,7 @@ import { LocalTime } from "./Reading";
 import { useEffect, useRef, useState } from "react";
 import { drawingOf } from "./illustrations";
 import { Compare, Gallery, LibraryAlert, ListPrice, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
-import { label, money, photos, type Field } from "./catalogDesign";
+import { label, money, photos, placeName, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
 import { browseUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
@@ -183,7 +183,7 @@ function DetailPage({ params }: DetailProps) {
     {page && <div className={s.wrap + " " + c.detail + (hidden || leaving ? "" : " " + m.ready)} hidden={hidden}>
     <div className={c.utility}>
       <a className={m.backLink} href={back}><Icon name="back" size={16}/>{tr ? "Kataloğa dön" : "Back to catalog"}</a>
-      <span>{page.query.market} / {page.query.shipTo} · {page.query.currency}</span>
+      <span>{placeName(page.query,tr)} · {page.query.currency}</span>
     </div>
     {!params.id && <h1>{tr ? "Karşılaştırma" : "Comparison"} <span>({ids.length})</span></h1>}
     {page.synthetic && <p className={c.warning} role="note">{tr ? "Örnek ürün ve fiyat verileri." : "Sample products and prices."}</p>}
@@ -290,7 +290,7 @@ function DetailPage({ params }: DetailProps) {
               <a href={estimate.rate.url} rel="noreferrer">{estimate.rate.source} <LocalTime value={estimate.rate.publishedAt} tr={tr}/></a>
             </> : tr ? "Kur bilgisi yok" : "Conversion unavailable"}</>}
             <br/>{label("condition", quote.condition ?? "unknown", tr)} · {tr ? {local:"Yerel",import:"İthal",other:"Diğer"}[section] :
-              {local:"Local",import:"Import",other:"Other"}[section]} · {quote.destination.market} / {quote.destination.shipTo} · <LocalTime value={quote.observedAt} tr={tr}/>
+              {local:"Local",import:"Import",other:"Other"}[section]} · {placeName(quote.destination,tr)} · <LocalTime value={quote.observedAt} tr={tr}/>
             <br/>{tr ? "Stok" : "Stock"} {quote.stock ?? unknown} · {tr ? "Kargo" : "Shipping"} {fee(quote.shipping)} · {tr ? "Vergi" : "Tax"} {fee(quote.tax)}
             <br/>{quote.deliveryConfirmed ? (tr ? "Teslimat doğrulandı" : "Delivery confirmed") : (tr ? "Teslimat teyitsiz" : "Delivery unconfirmed")}
             {" · "}{alertEligible ? (tr ? "Takibe uygun" : "Watch eligible") : (tr ? "Takibe uygun değil" : "Not watch eligible")}

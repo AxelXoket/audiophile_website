@@ -149,7 +149,7 @@
   .stream canvas:nth-child(2){scale:1 .64}
   .stream canvas:nth-child(2),.stream canvas:last-child{opacity:1}
   .space{--reach:calc(var(--portrait)*.40);top:calc(50% - var(--reach));left:-5%;right:52%}
-  .feature figcaption{place-items:start;text-align:left;gap:4px}
+  .feature figcaption{place-items:start;text-align:left;gap:4px;translate:0 calc(var(--overlap)*-.12)}
   .credit{gap:3px}
   .credit span{font-size:11px}
   .credit strong{font-size:clamp(15px,4vw,20px);text-wrap:balance;min-height:2.3em}

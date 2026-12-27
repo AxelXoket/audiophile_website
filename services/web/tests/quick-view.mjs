@@ -52,6 +52,8 @@ let html;
 try {
   globalThis.fetch=async request=>{
     const target=new URL(request.url);
+    // What the filter form may offer is asked behind the page and belongs to no page.
+    if (target.searchParams.get("limit") === "1") return Response.json({},{status:503});
     assert.equal(request.method,"GET");
     assert.equal(target.origin,origin);
     const answer=list(target.pathname);

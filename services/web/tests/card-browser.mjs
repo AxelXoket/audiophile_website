@@ -2211,7 +2211,7 @@ const scenarios = {
       assert.equal(read.lines[1],maker,fail("maker, day and kind"));
       // Every line of the block is one that a reader needs. A field of the record that came back would be a line more.
       assert.deepEqual(read.lines,[tr ? "Video incelemesi" : "Video review",maker,...(place === "card" ? [tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"] :
-        tr ? ["Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
+        tr ? ["Oynatıcıyı açınca tarayıcın YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
       assert.deepEqual(await video.getByRole("link",{ name:"Review desk · YouTube", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel])),
         [["https://www.youtube.com/watch?v=abcdefghijk","noreferrer"]],fail("source"));
       await page.context().close();
@@ -2230,7 +2230,7 @@ const scenarios = {
       await settle(page);
       const lines = await video.evaluateAll(nodes => nodes.flatMap(node => node.innerText.split("\n").map(line => line.trim()).filter(Boolean)));
       // The words stand right under the maker, the day and the kind. An independent review has the player there, and one line fewer.
-      const player = tr ? "Oynatıcıyı açtığınızda tarayıcınız YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
+      const player = tr ? "Oynatıcıyı açınca tarayıcın YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
       if (place === "card") assert.deepEqual([lines.length,lines[2]],words.length ? [5,words[+!tr]] : [4,tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"],
         fail(words.length ? "a card says "+disclosure : "a card stays silent when independent"));
       else assert.deepEqual([lines.length,lines[2]],words.length ? [6,words[+!tr]] : [5,player],fail(words.length ? "says "+disclosure : "silent when independent"));

@@ -271,7 +271,7 @@ export default function Member() {
         <p>{tr ? "Beğendiğin kulaklıkları kaydet, özelliklerini yan yana incele." :
           "Save headphones and compare their specifications side by side."}</p>
       </div>}
-      {signIn ? <SignIn target={target} mode={mode || "login"} shut={shut} legacy={path === "/account"}
+      {signIn ? <SignIn target={target} mode={mode || "login"} legacy={path === "/account"}
         playback={mode ? playback : undefined} identity={identity} reason={over} leave={() => { departing.current = true; }}/> : <>
         <div aria-hidden="true" className={entry.reserve}/>
         <div className={c.sheet}>

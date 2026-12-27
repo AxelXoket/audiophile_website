@@ -69,6 +69,17 @@ export function describe(field: { value: Pick<Field["value"], "kind" | "label" |
     " " + (unit === "ohm" ? "Ω" : unit) };
 }
 
+// A card has room for the short name of the United States, and a price in euros may stand for the whole euro area. An older browser still writes Turkey
+// where the server writes Türkiye. Every other country keeps its own name.
+export const lands = [{ US:"US", EU:"Euro area", TR:"Türkiye" },{ US:"ABD", EU:"Avro bölgesi", TR:"Türkiye" }].map((own: Record<string,string>,tr) => {
+  const names = new Intl.DisplayNames(tr ? "tr" : "en",{ type:"region" });
+  return (code: string) => own[code] ?? names.of(code);
+});
+
+/** Where a page buys and where it delivers, in words: one name when both are the same country. */
+export const placeName = ({ market, shipTo }: { market: string; shipTo: string }, tr: boolean) => market === shipTo ? lands[+tr](market) :
+  lands[+tr](market) + (tr ? " pazarı, teslimat " : ", delivered to ") + lands[+tr](shipTo);
+
 /** Every price on the site uses this form. */
 export function money(amount: number, currency: string, tr: boolean) {
   return amount.toLocaleString(tr ? "tr-TR" : "en-US",{ style:"currency", currency, minimumFractionDigits:Number.isInteger(amount) ? 0 : 2 });

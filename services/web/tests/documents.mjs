@@ -79,12 +79,60 @@ for (const [path, lang, title, said, address, options] of [
 test("The document of a product and of the catalog carries the list price of the manufacturer", async () => {
   const listPrice = { country: "DE", currency: "EUR", amount: 499, taxIncluded: true, seller: "Example", url: "https://maker.example/one", seen: "2026-12-20", status: "available" };
   const answer = (last, reply) => last === "unit" ? reply({ ...awkward, listPrice }) : last === "products" ? reply([{ ...awkward, listPrice }]) : undefined;
-  for (const [lang, line, place] of [["tr", "Üretici fiyatı: <strong>€499</strong>", "Almanya, "], ["en", "Maker&#x27;s price: <strong>€499</strong>", "Germany, "]])
+  for (const [lang, line, place] of [["tr", "Üretici fiyatı: <strong>€499</strong>", /Almanya, \d/], ["en", "Maker&#x27;s price: <strong>€499</strong>", /Germany, \d/]])
     for (const path of ["/products/unit", "/catalog"]) {
       const { status, body } = await headOf("/" + lang + path + words, { answer });
       assert.equal(status, 200);
       assert.deepEqual([body.split(line).length, body.replace(/<[^>]*>/g, "").split(place).length], [2, 2], lang + path);
     }
+});
+test("Fifty catalog pages share one round of questions about the filter form, and none of them waits for it", async () => {
+  const previous = process.env.BFF_ORIGIN, original = globalThis.fetch, now = Date.now, render = createRequestHandler(build, "production");
+  const row = { variant: { ...product.variant, form: "over-ear" }, formLabel: "Over-ear", lowestTotal: null };
+  let release, asked = 0, stocked = true;
+  const held = new Promise(done => { release = done; });
+  process.env.BFF_ORIGIN = origin;
+  globalThis.fetch = async request => {
+    const { pathname, searchParams } = new URL(request.url), one = searchParams.get("limit") === "1";
+    const context = Object.fromEntries(["lang", "market", "shipTo", "currency"].map(key => [key, searchParams.get(key)]));
+    const reply = data => Response.json({ ...envelope, context, data });
+    if (!one) return reply(pathname.endsWith("/filters") ? { brands: [], forms: [] } : [row]);
+    asked++;
+    if (searchParams.has("inStock")) { await held; return reply(stocked ? [{ ...row, lowestTotal: 100 }] : []); }
+    return searchParams.has("driver") ? Response.json({}, { status: 503 }) : reply([row]);
+  };
+  // The order by price stands in the page once the renderer knows of a delivered price. A page that waits for the questions never comes.
+  const pages = async count => {
+    const seen = [];
+    for (let i = 0; i < count; i++) {
+      const page = render(new Request(origin + "/tr/catalog?market=DE&shipTo=SE&currency=EUR", { headers: { "X-Document-Nonce": "a".repeat(32) } }));
+      const response = await Promise.race([page, new Promise(done => setTimeout(done, 5000, null))]);
+      assert.ok(response, "the page waits");
+      const body = await response.text();
+      assert.deepEqual([response.status, body.split('<li id="card-').length], [200, 2]);
+      seen.push(body.includes('aria-label="Sırala"'));
+    }
+    return [...new Set(seen)];
+  };
+  const answered = async count => { for (const end = now() + 5000; asked < count && now() < end;) await new Promise(done => setTimeout(done, 5)); await new Promise(done => setTimeout(done, 20)); };
+  try {
+    assert.deepEqual([await pages(50), asked], [[false], 1]);
+    release();
+    await answered(4);
+    assert.deepEqual([await pages(50), asked], [[true], 4]);
+    // After ten minutes the next page still shows the old answer, and the questions run again behind it.
+    stocked = false;
+    Date.now = () => now() + 601_000;
+    assert.deepEqual([await pages(1)], [[true]]);
+    await answered(8);
+    assert.deepEqual([await pages(50), asked], [[false], 8]);
+  } finally {
+    release();
+    Date.now = now;
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.BFF_ORIGIN;
+    else process.env.BFF_ORIGIN = previous;
+  }
 });
 test("The catalog says how many models there are for as long as one answer holds them all", async () => {
   // The stand-in answers as the contract says: 24 models when no limit is asked for, 50 at most, and a cursor while models are left.

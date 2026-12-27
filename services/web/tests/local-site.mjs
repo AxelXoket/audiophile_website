@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -37,8 +38,13 @@ function catalogReply(url,compared = []) {
     rightsVersion:1,publicationVersion:1 };
 }
 
+// A scenario may answer what the renderer itself asks. The store keeps that answer to its own document while others render beside it.
+const own = new AsyncLocalStorage();
 globalThis.fetch = async request => {
-  const url = new URL(request.url);
+  const url = new URL(request.url), told = own.getStore()?.(url,request);
+  if (told) return told;
+  // One model of the whole catalog has a delivered price, so the order and the total stand in the toolbar and in the filter form.
+  if (url.searchParams.get("inStock") && url.searchParams.get("limit") === "1") return Response.json({...catalogReply(url),data:[{...products[0],lowestTotal:100}]},{headers});
   assert.equal(url.origin,origin);
   assert.match(url.pathname,/^\/api\/v1\/(products|filters|search|comparisons)\b/);
   // A list that changed since the link was made.
@@ -47,9 +53,9 @@ globalThis.fetch = async request => {
 };
 
 /** `registration` is the word the gateway would send about new accounts: "closed" while none can be made. */
-export async function documentFor(url,language,registration) {
-  const response = await render(new Request(url,{headers:{"X-Document-Nonce":"A".repeat(32),
-    ...(language ? {"X-Document-Language":language} : {}),...(registration ? {"X-Document-Registration":registration} : {})}}));
+export async function documentFor(url,language,registration,server) {
+  const response = await own.run(server,() => render(new Request(url,{headers:{"X-Document-Nonce":"A".repeat(32),
+    ...(language ? {"X-Document-Language":language} : {}),...(registration ? {"X-Document-Registration":registration} : {})}})));
   // A page may send an address on to its own path, the one redirect the gateway lets through.
   const location = response.headers.get("location");
   return {status:response.status,contentType:"text/html",headers:location ? {...headers,location} : headers,body:await response.text()};
@@ -58,6 +64,8 @@ export async function documentFor(url,language,registration) {
 export function address(path) {
   const [bare, own] = path.split("?");
   const [, lang, section] = bare.split("/");
+  // A path that names a market is a whole address. A second market beside it would be refused.
+  if (own?.includes("market=")) return origin+path;
   const query = publicQuery(homeMarket(lang));
   if (["catalog","products","compare"].includes(section))
     return origin+bare+"?"+query+(own ? "&"+own : "")+(section === "compare" ? "&id=one&id=two" : "");
@@ -78,7 +86,20 @@ function privateReply(role,key) {
   return Object.hasOwn(values,key) ? {headers,json:values[key]} : undefined;
 }
 
+/** Open a catalog until the renderer has asked what its filter form may offer. The answers stand in the next page. */
+export async function learn(path,server) {
+  let asked = 0;
+  const count = (url,request) => { if (url.searchParams.get("limit") === "1") asked++; return server?.(url,request); };
+  for (const end = Date.now()+8000; asked < 4; await new Promise(done => setTimeout(done,20))) {
+    assert.ok(Date.now() < end,"no questions for "+path);
+    await documentFor(address(path),undefined,undefined,count);
+  }
+}
+let home;
+
 export async function openSite() {
+  // Both languages open in the same home market.
+  await (home ??= learn("/tr/catalog"));
   assert.ok(process.env.WEB_TEMP && process.env.WEB_TEST_BROWSER);
   const temp = await mkdtemp(join(process.env.WEB_TEMP,"site-"));
   const browser = await chromium.launch({executablePath:process.env.WEB_TEST_BROWSER,headless:true,
@@ -86,9 +107,9 @@ export async function openSite() {
     args:["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking","--disable-component-update",
       "--disable-sync","--proxy-server=http://127.0.0.1:1","--host-resolver-rules=MAP * ~NOTFOUND"]});
   const rejected = [], errors = [];
-  /** `answer(request,url)` may return a route.fulfill value to replace one synthetic response. */
+  /** `answer(request,url)` may return a route.fulfill value to replace one synthetic response, and `server(url,request)` a Response to the renderer. */
   async function context(role,options = {},answer = () => undefined) {
-    const { language, theme = "light", registration, ...rest } = options;
+    const { language, theme = "light", registration, server, ...rest } = options;
     const ctx = await browser.newContext({serviceWorkers:"block",hasTouch:true,...rest});
     await ctx.addInitScript(value => { try { localStorage.setItem("catalog.theme",value); } catch { /* Opaque origin. */ } },theme);
     ctx.setDefaultTimeout(8000);
@@ -99,7 +120,7 @@ export async function openSite() {
         const custom = await answer(request,url);
         if (custom) return route.fulfill(custom);
         if (get && request.isNavigationRequest()) {
-          const document = await documentFor(request.url(),language,registration);
+          const document = await documentFor(request.url(),language,registration,server);
           // A page may send an address on to its own path. The browser would follow that past this stand-in, so the
           // address is refused here and counted: a link of the site that forgets its market cannot hide.
           // The HTTPS run follows the real redirect.

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { address, documentFor, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
+import { address, documentFor, learn, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
 import { markFiles } from "./screen-matrix.mjs";
 import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
+import { options } from "../app/catalogDesign.ts";
 
 // Exercise the header in a real browser: position, states, the travelling mark, page transitions and sign-in returns.
 const started = performance.now(), site = await openSite();
@@ -49,12 +50,13 @@ for (const lang of ["tr","en"]) check("one current item on every page, "+lang,as
   await ctx.close();
 });
 
-check("with registration closed no page offers an account, and its address carries the sign-in form",async () => {
+check("with registration closed no page offers an account, and every sign-in form says so",async () => {
   const offers = page => page.locator("a[href*='/register']").count();
   for (const lang of ["tr","en"]) {
     const tr = lang === "tr", other = tr ? "en" : "tr", { origin } = new URL(address("/"+lang));
-    const said = page => page.getByRole("status").filter({hasText:tr ? "Hesabınla giriş yap. Yeni kayıt şu an kapalı." :
-      "Sign in with your account. Registration is closed right now."});
+    // The address /account names no language, so the sentence is looked for in the language that the page says it speaks.
+    const said = async page => page.getByText(await page.locator("html").getAttribute("lang") === "tr" ? "Yeni kayıt şu an kapalı." : "Registration is closed right now.",{exact:true})
+      .filter({visible:true}).count();
     // The home page, both sign-in addresses and a member section as a guest sees it: one offer each unless the word is "closed".
     for (const [registration,expected] of [[undefined,1],["open",1],["closed",0]]) {
       const {ctx,page} = await open("guest",{registration},"/"+lang);
@@ -64,8 +66,8 @@ check("with registration closed no page offers an account, and its address carri
         await (/login|account/.test(path) ? page.locator("form input[name=password]") :
           page.locator("header").getByRole("link",{name:tr ? "Giriş yap" : "Sign in",exact:true})).waitFor();
         await settled(page);
-        // The sentence belongs to the registration address alone.
-        assert.deepEqual([await offers(page),await said(page).count()],[expected,0],[lang,registration,path].join(" "));
+        // Every sign-in form says that registration is closed, once. No other page does.
+        assert.deepEqual([await offers(page),await said(page)],[expected,+(registration === "closed" && /login|account/.test(path))],[lang,registration,path].join(" "));
       }
       // Another step of the sign-in page keeps its way back to the form.
       await page.goto(address("/"+lang+"/login"));
@@ -82,12 +84,12 @@ check("with registration closed no page offers an account, and its address carri
     await settled(page);
     const way = new URL(await page.locator("header a[hreflang]").getAttribute("href"),origin);
     assert.deepEqual([page.url(),await page.title(),await page.locator("input:is([name=username],[name=adult])").count(),await offers(page),
-      await said(page).count(),way.pathname+way.hash],
+      await said(page),way.pathname+way.hash],
       [typed,pageTitle("/"+lang+"/login"),0,0,1,entryUrl("login",{ ...chosen,page:homeMarket(other) })],lang);
     // A refused attempt leaves the sentence where it was.
     await signs(page);
     await page.getByText(tr ? "Giriş bilgilerini kontrol et." : "Check your sign-in details.",{exact:true}).waitFor();
-    assert.equal(await said(page).count(),1,lang);
+    assert.equal(await said(page),1,lang);
     await ctx.close();
     // A member who opens that address is taken to the account page, as from any sign-in address.
     const member = await open("free",{registration:"closed"},"/"+lang+"/register");
@@ -1124,6 +1126,8 @@ check("a comparison sets the parts of the summaries side by side, and a model wi
     assert.ok(first.tops.every((top,at) => Math.abs(top-third.tops[at]) <= 1 && (!at || top > first.tops[at-1])),where+" "+JSON.stringify([first.tops,third.tops]));
     // Five names and the source are six pieces. The model without a summary has none of them, not even an empty one.
     assert.deepEqual([empty.titles,empty.links,first.pieces-empty.pieces],[[],0,6],where+" no summary");
+    // A model without opinions says so where the others have theirs.
+    assert.equal(await region.getByText(tr ? "Görüş yok." : "No opinions.",{exact:true}).count(),3,where+" opinions");
     assert.ok([empty,third].every(column => Math.abs(column.after-first.after) <= 1),where+" "+[first.after,empty.after,third.after].join(" "));
     assert.equal(await page.evaluate(() => { scrollTo({left:1e6,behavior:"instant"}); return scrollX; }),0,where+" sideways");
     // Two parts that say the same keep their own rows here: each one is read against the same part of the other model.
@@ -1175,6 +1179,111 @@ check("the stock choice opens the filter form",async () => {
       const first = node.querySelector("input,select,textarea,button");
       return [first.name,first.type,first.closest("label")?.innerText.trim()];
     }),["inStock","checkbox",words]);
+    await ctx.close();
+  }
+});
+
+// What the renderer asks before it draws the filter form. `held` lists the groups that a model can answer, and `fail` answers a group in another way.
+const facts = (held,{price = null,fail = {},asked = []} = {}) => (url,request) => {
+  if (url.searchParams.get("limit") !== "1") return undefined;
+  const group = ["inStock","driver","enclosure","maxWeight"].find(key => url.searchParams.has(key));
+  asked.push(url.pathname+" "+[...url.searchParams].map(pair => pair.join("=")).sort().join(" "));
+  const { headers, json } = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
+  return fail[group]?.() ?? Response.json({...json,data:held.includes(group) ? [{...json.data,lowestTotal:group === "inStock" ? price : null}] : []},{headers});
+};
+const everyFact = ["inStock","driver","enclosure","maxWeight"], everyField = ["inStock","brand","form","driver","enclosure","maxWeight","maxTotal"];
+// Each form opens in a market of its own, because the renderer keeps what it has learned about a market.
+let markets = 0;
+const ownMarket = () => "?market=TR&shipTo=A"+String.fromCharCode(65+markets++)+"&currency=TRY";
+/** The names of the fields in the open filter form, the choices it carries and the number of lists for the order. */
+const filterForm = async (lang,server,own = ownMarket(),act,answer) => {
+  const w = lang === "tr" ? { open:"Filtreler",sort:"Sırala" } : { open:"Filters",sort:"Sort" };
+  await learn("/"+lang+"/catalog"+own,server);
+  const {ctx,page} = await open("guest",{viewport:{width:390,height:844},server},"/"+lang+"/catalog"+own,answer);
+  try {
+    await page.locator("article").first().waitFor();
+    const sort = page.getByRole("combobox",{name:w.sort,exact:true});
+    if (answer) await sort.waitFor();
+    const sorts = await sort.count();
+    // The line in front of the two views parts them from the order, so it leaves with it.
+    assert.equal(await page.getByRole("button",{name:lang === "tr" ? "Izgara" : "Grid",exact:true}).evaluate(node => getComputedStyle(node.parentElement,"::before").content !== "none"),sorts > 0,"line");
+    await page.getByRole("button",{name:w.open,exact:true}).click();
+    const form = page.locator("dialog[open] form"); await form.waitFor();
+    const fields = await form.locator("input").evaluateAll(nodes => nodes.map(node => [node.name,node.type === "checkbox" ? node.checked && node.value : node.value]));
+    return { names:[...new Set(fields.map(([name]) => name))], marked:fields.filter(([,value]) => value).map(pair => pair.join("=")), sorts, left:await act?.(page,form) };
+  } finally { await ctx.close(); }
+};
+check("the filter form asks only what some model can answer, and keeps a choice that the address carries",async () => {
+  for (const lang of ["tr","en"]) {
+    // Nobody can answer: the brands and the fits stay, and there is no order to choose.
+    const asked = [], place = ownMarket(), named = place.slice(1).split("&");
+    assert.deepEqual(await filterForm(lang,facts([],{asked}),place),{names:["brand","form"],marked:[],sorts:0,left:undefined},lang+" no data");
+    // One question for each group, for one model and for every value, in the market of the page.
+    const question = (place,...more) => "/api/v1/products "+[...place,"lang="+lang,"limit=1",...more].sort().join(" ");
+    const questions = place => [question(place,"inStock=true","sort=price-asc"),question(place,"maxWeight=1000000"),
+      ...["driver","enclosure"].map(key => question(place,...Object.keys(options[key]).map(value => key+"="+value)))].sort();
+    assert.deepEqual(asked.splice(0).sort(),questions(named),lang+" questions");
+    // An old address still shows its choices, and each can be taken back. It narrows no question.
+    const old = await filterForm(lang,facts([],{asked}),"?brand=studio&currency=EUR&driver=planar&inStock=true&market=DE&maxTotal=900&maxWeight=300&shipTo="+(lang === "tr" ? "FR" : "IT")+"&sort=price-asc",async (page,form) => {
+      for (const checked = form.locator("input[type=checkbox]:checked"); await checked.count();) await checked.first().uncheck();
+      for (const field of await form.locator("input[type=number]").all()) await field.fill("");
+      await page.getByRole("button",{name:lang === "tr" ? "Uygula" : "Apply filters",exact:true}).click();
+      await page.waitForURL(url => !url.searchParams.has("driver"));
+      return [...new URL(page.url()).searchParams.keys()].sort();
+    });
+    assert.deepEqual([old.names,old.marked.sort(),old.sorts,old.left],[everyField.filter(name => name !== "enclosure"),
+      ["brand=studio","driver=planar","inStock=true","maxTotal=900","maxWeight=300"],1,["currency","market","shipTo","sort"]],lang+" old address");
+    assert.deepEqual(asked.slice(0,4).sort(),questions(["market=DE","shipTo="+(lang === "tr" ? "FR" : "IT"),"currency=EUR"]),lang+" questions of an old address");
+  }
+});
+check("each group of the filter form returns with the first model that has its fact",async () => {
+  for (const group of everyFact)
+    assert.deepEqual((await filterForm("tr",facts([group]))).names,everyField.filter(name => ["brand","form",group].includes(name)),group);
+  // An offer without a delivered price fills the stock and gives no total to limit or to sort by.
+  const offer = await filterForm("tr",facts(["inStock"])), priced = await filterForm("tr",facts(["inStock"],{price:100}));
+  assert.deepEqual([offer.sorts,priced.sorts,priced.names],[0,1,["inStock","brand","form","maxTotal"]]);
+  assert.deepEqual((await filterForm("tr",facts(everyFact,{price:100}))).names,everyField);
+  // A question that fails leaves out its own group only.
+  assert.deepEqual((await filterForm("tr",facts(everyFact,{price:100,fail:{driver:() => Response.json({},{status:503})}}))).names,everyField.filter(name => name !== "driver"));
+  // The page was made without a price and reads its first one while it stands open.
+  const first = listed(() => [invented("first","First",{lowestTotal:100,lowestOffer:{source:"Studio shop",currency:"TRY",condition:"new",observedAt:"2026-12-20T11:00:00Z"}})]);
+  const later = await filterForm("tr",facts([]),undefined,undefined,first);
+  assert.deepEqual([later.names,later.sorts],[["inStock","brand","form","maxTotal"],1]);
+});
+check("four Turkish fits share one line of a phone 375 px wide",async () => {
+  const {ctx,page} = await open("guest",{viewport:{width:375,height:812},isMobile:true,hasTouch:true},"/tr/catalog");
+  const last = page.getByRole("link",{name:"Kulak içi",exact:true}); await last.waitFor();
+  const tops = await last.evaluate(link => [...link.parentElement.children].map(fit => Math.round(fit.getBoundingClientRect().top)));
+  assert.ok(tops.length === 4 && Math.max(...tops)-Math.min(...tops) < 10,JSON.stringify(tops));
+  await ctx.close();
+});
+
+check("a phone shows the edge of the third compared model, and two models fill the row",async () => {
+  for (const width of [320,390,760]) {
+    const later = new Date(Date.now()+86400000).toISOString(), seen = "2026-12-20T11:00:00Z";
+    const {ctx,page} = await open("guest",{viewport:{width,height:844}},"/tr/compare",(request,url) => {
+      if (url.pathname !== "/api/v1/comparisons") return undefined;
+      const reply = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
+      return {...reply,json:{...reply.json,data:request.postDataJSON().ids.map(id => ({...invented(id,modelName(id).replace("Studio ","")),
+        reviews:[{variantId:id,revision:"r1",category:"community",source:"Listeners",url:"https://forum.example.invalid/"+id,license:"community.listeners.example",observedAt:seen,expiresAt:later}]}))}};
+    });
+    const place = () => page.getByRole("region",{name:"Ürün karşılaştırması"}).evaluate(row => { const end = row.getBoundingClientRect().right;
+      return { hidden:row.scrollWidth-row.clientWidth,edges:[...row.querySelectorAll(":scope > article")].map(column => Math.round(end-column.getBoundingClientRect().left)),
+        rest:Math.round(end-row.lastElementChild.getBoundingClientRect().right) }; });
+    const two = await place();
+    assert.deepEqual([two.hidden,two.edges.length,two.rest],[0,2,0],width+" two");
+    for (const more of [["three"],["three","four"]]) {
+    await page.goto(address("/tr/compare")+more.map(id => "&id="+id).join("")); await settled(page);
+    await page.locator("article").nth(more.length+1).waitFor();
+    const three = await place();
+    // A site keeps its words whole in the narrower columns: a piece between two dots stands on one line. A wide column shows it on one line.
+    const lines = await page.locator("article a[href^='https://forum.example.invalid/'] span").evaluateAll(sites => sites.map(site => [...site.childNodes]
+      .filter(node => node.nodeType === 3).map(node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()].map(box => Math.round(box.top)); })));
+    assert.deepEqual([lines.length,...new Set(lines.map(pieces => pieces.map(tops => tops.length).join()))],[more.length+2,"1,1,1"],width+" the words of a site");
+    if (width === 760) assert.ok(lines.every(pieces => new Set(pieces.flat()).size === 1),"a site on one line "+JSON.stringify(lines));
+    // Enough to see the border and the first letters, never so much that it reads as a column of its own.
+    assert.ok(three.hidden > 40 && three.edges[2] >= 15 && three.edges[2] <= 40,width+" "+JSON.stringify(three));
+    }
     await ctx.close();
   }
 });
