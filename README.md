@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2210_passed-success?style=flat-square" alt="2210 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-303_passed-success?style=flat-square" alt="303 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2300_passed-success?style=flat-square" alt="2300 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-306_passed-success?style=flat-square" alt="306 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -213,10 +213,10 @@ The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,210 passed. Two of them ran out of time while connecting on a busy computer and passed when they ran again on their own |
+| Database and service tests | 2,300 passed |
 | Catalog checks | No failures |
-| Web unit tests | 303 passed |
-| Content tests | 39 passed |
+| Web unit tests | 306 passed |
+| Content tests | 42 passed |
 | Browser checks | 17 separate checks passed |
 | Complete site over HTTPS | 2 passed |
 
