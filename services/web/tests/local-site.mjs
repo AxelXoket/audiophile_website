@@ -6,6 +6,7 @@ import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
 import { homeMarket } from "../app/journey.ts";
 import { publicQuery } from "../app/catalog.ts";
+import { assetFile, markReady } from "./screen-matrix.mjs";
 
 // One headless browser serves the production build with synthetic answers. Nothing leaves the process.
 export const origin = process.env.BFF_ORIGIN = "https://127.0.0.1:56103";
@@ -105,7 +106,7 @@ export async function openSite() {
           if (document.headers.location) { rejected.push(["SENT ON",path+url.search]); return route.abort(); }
           return route.fulfill(document);
         }
-        if (get && /^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({path:join("build/client",path)});
+        if (get && /^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({path:assetFile(path)});
         if (get && path === "/auth/session")
           return route.fulfill({headers,json:{csrfToken:"synthetic",google:true,challengeSiteKey:"test"}});
         const key = path.slice("/api/v1/".length);
@@ -132,6 +133,7 @@ export async function settled(page) {
   await page.locator("main h1:visible").first().waitFor();
   await page.waitForFunction(() => ![...document.querySelectorAll('[role=status] [data-signal]')].some(node =>
     node.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})));
+  await markReady(page);
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));

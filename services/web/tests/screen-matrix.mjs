@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sections } from "../app/journey.ts";
 
 export const widths = [1440,768,390,320];
@@ -10,6 +13,24 @@ export function pathsFor(product) {
   assert.equal(new Set(routes).size,34);
   assert.equal(routes.length,34);
   return routes;
+}
+
+/** The pictures of the logo by their address. The moving one gives way to its still picture, so two captures of one page compare. */
+const assets=new URL("../build/client/assets/",import.meta.url),marks=new URL("../app/assets/mark/",import.meta.url);
+const picture=name=>new URL(name+"/hero.webp",marks);
+const pictures=new Map(readdirSync(marks).map(name=>[readFileSync(picture(name)).toString("base64"),name]));
+export const markFiles=new Map(readdirSync(assets).filter(file=>/^hero-.*webp$/.test(file))
+  .map(file=>["/assets/"+file,pictures.get(readFileSync(new URL(file,assets)).toString("base64"))]).filter(([,name])=>name));
+assert.deepEqual([...markFiles.values()].sort(),[...pictures.values()].sort(),"every picture of the logo is part of the build");
+export const stillMark=path=>["day","night"].includes(markFiles.get(path)) ? fileURLToPath(picture(markFiles.get(path)+"-still")) : undefined;
+export const assetFile=path=>stillMark(path) ?? join("build/client",path);
+
+/** Waits for the picture of the mark, also right after the theme has changed. */
+export async function markReady(page) {
+  const mark=page.locator("header [class*=crest]");
+  if(!await mark.count()) return;
+  const address=await page.waitForFunction(node=>/^url\("(.*)"\)$/.exec(getComputedStyle(node).backgroundImage)?.[1],await mark.elementHandle());
+  await address.evaluate(async src=>{const picture=new Image();picture.src=src;await picture.decode();});
 }
 
 export async function checkScroll(page,touch,width,audit) {
@@ -182,7 +203,7 @@ async function focusReport(png) {
     // The catalog banner paints its gradient over the CSS background color.
     // Read the clear strip between the focus ring and the centered search glyph.
     const rect=el.getBoundingClientRect();
-    const x=Math.floor(rect.left+rect.width/2), y=Math.floor(rect.top+rect.height*.16);
+    const x=Math.floor((rect.left+rect.width/2)*devicePixelRatio), y=Math.floor((rect.top+rect.height*.16)*devicePixelRatio);
     if(x<0 || y<0 || x>=surface.width || y>=surface.height) throw new Error("Focus outside the viewport");
     bg=luminance("rgb("+ctx.getImageData(x,y,1,1).data.slice(0,3).join(",")+")");
   }
@@ -203,10 +224,48 @@ export async function measureFocus(page) {
   return page.evaluate(focusReport,png);
 }
 
+/** Compares the mark on a capture with its own picture. A spot says where the page laid the mark out at that moment,
+    and the density counts the pixels of the capture in one CSS pixel. */
+export async function readMark(page,data,spots,density=1) {
+  return page.evaluate(async ({data,spots,density})=>{
+    const header=document.querySelector("header"),picture=new Image();
+    picture.src=getComputedStyle(header.querySelector("[class*=crest]")).backgroundImage.slice(5,-2);
+    await picture.decode();
+    const shot=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"image/jpeg"}));
+    const {width,height}=shot;
+    const canvas=()=>new OffscreenCanvas(width,160*density).getContext("2d",{willReadFrequently:true});
+    const seen=canvas(),drawn=canvas();
+    seen.drawImage(shot,0,0);
+    shot.close();
+    drawn.imageSmoothingQuality="medium";
+    const marks=spots.map(spot=>{
+      // The browser paints a picture from one whole pixel to another.
+      const [left,top,right,bottom]=[spot.left,spot.top,spot.left+spot.width,spot.top+spot.height].map(edge=>Math.round(edge*density));
+      const area=[left,top,right-left,bottom-top];
+      drawn.fillStyle=getComputedStyle(header).backgroundColor;
+      drawn.fillRect(0,0,width,160*density);
+      const paper=drawn.getImageData(0,0,1,1).data;
+      drawn.drawImage(picture,...area);
+      const wanted=drawn.getImageData(...area).data,found=seen.getImageData(...area).data;
+      const ink=(pixels,i)=>(pixels[i]+pixels[i+1]+pixels[i+2]-paper[0]-paper[1]-paper[2])/3;
+      let filled=0,missing=0,extra=0;
+      for(let i=0;i<wanted.length;i+=4) {
+        const due=ink(wanted,i),got=ink(found,i);
+        if(Math.abs(due)>40) {
+          filled++;
+          if(!found[i+3] || got/due<.4) missing++;
+        } else if(Math.abs(due)<4 && found[i+3] && Math.abs(got)>40) extra++;
+      }
+      return {filled,missing,extra};
+    });
+    return {width,height,marks};
+  },{data,spots,density});
+}
+
 export async function topOfPage(page,bytes) {
-  return page.evaluate(async png=>{
+  const state=await page.evaluate(()=>{
     const header=document.querySelector("header");
-    const crest=header.querySelector("a svg");
+    const crest=header.querySelector("a [class*=crest]");
     const bounds=node=>{
       const {left,top,width,height}=node.getBoundingClientRect();
       return {left,top,width,height};
@@ -215,58 +274,14 @@ export async function topOfPage(page,bytes) {
     for(let parent=crest;parent;parent=parent.parentElement) {
       if(parent.scrollTop || parent.scrollLeft) inner.push([parent.tagName,parent.scrollTop,parent.scrollLeft]);
     }
-    const data={width:innerWidth,doc:document.scrollingElement.scrollTop,scroll:scrollY,
+    return {width:innerWidth,density:devicePixelRatio,doc:document.scrollingElement.scrollTop,scroll:scrollY,
       offset:visualViewport.offsetTop,view:visualViewport.pageTop,scale:visualViewport.scale,inner,
       focus:document.activeElement.tagName,header:bounds(header),logo:bounds(crest.closest("a")),crest:bounds(crest)};
-    if(!png) return data;
-    const image=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:"image/jpeg"}));
-    const top=new OffscreenCanvas(image.width,Math.ceil(data.header.height)+2);
-    const ctx=top.getContext("2d");
-    ctx.drawImage(image,0,0);
-    image.close();
-    const shade=color=>color.match(/[\d.]+/g).slice(0,3).reduce((sum,c)=>sum+Number(c),0)/3;
-    const bg=shade(getComputedStyle(header).backgroundColor);
-    const fg=shade(getComputedStyle(crest).color);
-    const paths=[...crest.querySelectorAll("path")];
-    // Reconstruct the expected ink mask from the live path geometry, independent of the capture.
-    const mask=new OffscreenCanvas(top.width,top.height).getContext("2d");
-    let strokes=0;
-    for(const path of paths) {
-      const matrix=path.getScreenCTM();
-      const style=getComputedStyle(path);
-      mask.setTransform(matrix);
-      mask.lineWidth=parseFloat(style.strokeWidth);
-      mask.lineCap=style.strokeLinecap;
-      mask.stroke(new Path2D(path.getAttribute("d")));
-      const samples=[.1,.5,.9].map(part=>
-        path.getPointAtLength(path.getTotalLength()*part).matrixTransform(matrix));
-      if(samples.every(({x,y})=>{
-        const px=ctx.getImageData(Math.floor(x)-1,Math.floor(y),3,1).data;
-        for(let i=0;i<px.length;i+=4) {
-          const ink=((px[i]+px[i+1]+px[i+2])/3-bg)/(fg-bg);
-          if(px[i+3]===255 && ink>.38) return true;
-        }
-        return false;
-      })) strokes++;
-    }
-    const area=[Math.floor(data.crest.left),Math.floor(data.crest.top),
-      Math.ceil(data.crest.width),Math.ceil(data.crest.height)];
-    const expected=mask.getImageData(...area).data, pixels=ctx.getImageData(...area).data;
-    let filled=0,missing=0,extra=0;
-    for(let i=0;i<pixels.length;i+=4) {
-      const ink=((pixels[i]+pixels[i+1]+pixels[i+2])/3-bg)/(fg-bg);
-      if(expected[i+3]>180) {
-        filled++;
-        if(ink<.4 || !pixels[i+3]) missing++;
-      }
-      if(expected[i+3]<20 && pixels[i+3] && ink>.6) extra++;
-    }
-    return {...data,strokes,expected:paths.length,shape:{filled,missing,extra}};
-  },bytes?.toString("base64"));
+  });
+  return bytes ? {...state,shape:(await readMark(page,bytes.toString("base64"),[state.crest],state.density)).marks[0]} : state;
 }
 
-const inPlace=state=>state.expected>0 && state.strokes===state.expected && state.shape.filled>0 &&
-  state.shape.missing+state.shape.extra<=state.shape.filled*.1;
+const inPlace=state=>state.shape.filled>0 && state.shape.missing+state.shape.extra<=state.shape.filled*.1;
 
 /** Tells whether a frame shows the masthead logo where the page lays it out. */
 async function paintedInPlace(page,bytes) {
@@ -289,7 +304,7 @@ export function checkTop(state,audit) {
   assert.equal(state.header.top,0);
   mark("geometry");
   assert.ok(state.logo.top>=0 && state.logo.left>=0 && state.crest.height>0);
-  if("strokes" in state) {
+  if("shape" in state) {
     mark("mask");
     assert.ok(inPlace(state),"painted logo is clipped or displaced");
   }

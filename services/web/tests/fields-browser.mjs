@@ -101,9 +101,10 @@ async function phone({name,main,view:[width,height]}) {
   const buttons = controls.filter(el => el.matches("button,[class*=_tune_],[class*=_primary_],[class*=_pick_]"));
   if (main) { const r = box([...root.querySelectorAll("main button,main a,dialog button,dialog a")].filter(shown).find(el => label(el) === main) ?? root); if (r.top < 0 || r.bottom > height || !document.elementFromPoint((r.left+r.right)/2,r.bottom-6)?.closest("button,a")?.matches("[class*=_primary_],[class*=_tune_],button")) say("main action",[main+" "+Math.round(r.bottom)]); }
   say("height",buttons.filter(el => ![36,44,48].includes(Math.round(box(el).height))).map(el => label(el)+" "+Math.round(box(el).height)));
-  // Words: no small type, no button on two lines, and the name of the site on one.
+  // Words: no small type, no button on two lines, and the name of the site on two beside its mark.
   const lines = el => { const range = document.createRange(), tops = []; range.selectNodeContents(el); for (const r of range.getClientRects()) if (r.width > 2) tops.push((r.top+r.bottom)/2); tops.sort((a,b) => a-b); return tops.filter((y,i) => !i || y-tops[i-1] > 8).length; };
-  say("two lines",[...buttons.filter(el => el.innerText?.trim()),...dialog ? [] : [document.querySelector("[class*=_logo_]")]].filter(el => lines(el) > 1).map(label));
+  say("two lines",buttons.filter(el => el.innerText?.trim() && lines(el) > 1).map(label));
+  if (!dialog && lines(document.querySelector("[class*=_logo_]").lastChild) !== (width <= 600 ? 2 : 1)) say("name",[width]);
   // The words of a button keep clear of its rim, and each date of a session stands beside its own word, in one piece from 390 px.
   const words = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
   say("tight",buttons.filter(el => el.innerText?.trim() && !el.matches("[class*=_name_],[class*=_photo_]>button") && Math.min(words(el).left-box(el).left,box(el).right-words(el).right) < 5.5).map(label));

@@ -25,7 +25,7 @@
   --ink:#191a1c;
   --sub:#606164;
   --line:#dededb;
-  --soft:#eeeae4;
+  --soft:#edf2f3;
   --signal:#3d616e;
   --wave:#a88f5f;
   --wave-hi:#4d93a9;
@@ -65,10 +65,10 @@
 }
 
 .wrap{width:var(--content);margin-inline:auto}
-.head{position:relative;background:var(--ground);border-bottom:1px solid var(--line);z-index:1;--bar:78px;--drop:calc((44px - var(--bar))/2)}
+.head{position:relative;background:var(--ground);border-bottom:1px solid var(--line);z-index:1;--bar:78px;--mark:60px;--drop:calc((44px - var(--bar))/2)}
 .head>.wrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:clamp(12px,3.2vw,56px);height:var(--bar)}
 .logo{justify-self:start;gap:12px;font-family:var(--display);font-size:clamp(18px,1.5vw,25px);font-weight:550;letter-spacing:-.056em;white-space:nowrap}
-.logo svg{width:38px}
+.crest{flex:none;width:var(--mark);aspect-ratio:100/104;background:var(--crest) 0 0/100% 100%}
 .actions,.group,.bar,.view,.meta,.search,.sort,.pager,.chips,.dock,.picks>div,.controls,.footer{display:flex;align-items:center}
 .group [aria-current]{color:var(--ink)}
 .group :is(a,span)::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:currentColor;transform:scaleX(0);transition:transform .28s var(--motion)}
@@ -93,7 +93,7 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .head[data-leaving] .mark::before{animation:tick .5s ease-in-out infinite alternate}
 @keyframes tick{to{clip-path:polygon(0 100%,0 80%,12% 30%,24% 58%,36% 44%,48% 6%,60% 30%,74% 0,88% 40%,100% 80%,100% 100%)}}
 .nav a:not([aria-current])::after{content:"";position:absolute;inset:auto 12px var(--drop);height:1px;background:var(--sub);transform:scaleX(0);transition:transform .28s var(--motion)}
-@media(forced-colors:active){.mark::before{forced-color-adjust:none;background:Highlight}.nav a:not([aria-current])::after{forced-color-adjust:none;background:ButtonText}}
+@media(forced-colors:active){.crest{forced-color-adjust:none;background-color:var(--ground)}.mark::before{forced-color-adjust:none;background:Highlight}.nav a:not([aria-current])::after{forced-color-adjust:none;background:ButtonText}}
 @media(hover:hover) and (pointer:fine){
   .head a:hover{color:var(--ink)}
   .nav a:not([aria-current],[data-next]):hover::after{transform:scaleX(.5)}
@@ -156,7 +156,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --film:linear-gradient(112deg,#fff0 30%,#ffffff99 45%,#fff0 57%) 0 0/max(100%,150px) 100% padding-box,linear-gradient(104deg,#d3e9f2,#bfdfec 28%,#f6fafa 50%,#f6ecd8 70%,#d6eaf2) 0 0/max(100%,150px) 100% padding-box;
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
   --film-ink:#15262d;--film-halo:#dcebf1;--tint:#dcecf2;--glow:0 2px 8px -2px #2c5a6b52;--rim:#4f869b,#4b8a90,#558ca1,#4b8a90,#4f869b;--thin:#9cc6d5,#d8c7a0,#b5d8e4,#dccba6,#9cc6d5;
-  --bar:#5f9ab3a6;--tip:#5f9ab353;--stars:url("./assets/stars.svg");--dust:none;
+  --bar:#5f9ab3a6;--tip:#5f9ab353;--stars:url("./assets/stars.svg");--crest:url("./assets/mark/day/hero.webp");--dust:none;
   /* A raised button is flat. Its tone and the shadow under it lift it off the page. A notice lies on the page in a paler ice. */
   --raise:#f7fafa;--note:#ecf5f8;--warm:#f6ecd8;--lift:0 1px 2px #2c5a6b1f,0 4px 10px -4px #2c5a6b4d;
   /* The light that runs around a card. */
@@ -169,6 +169,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
   --film-ink:#eaf7fc;--film-halo:#344b55;--tint:#2b3d46;--glow:inset 0 1px #ffffff1f,0 0 22px -4px #a9d8e880;--rim:#8dbccd,#d8c7a0,#c4e0ea,#d1bf95,#9cc6d5,#8dbccd;--thin:#8dbccd80,#ece3cf80,#c4e0ea80,#ece3cf80,#8dbccd80;
   --bar:#b9e2ef2a;--tip:#b9e2ef1c;--dust:saturate(.45) brightness(2.2);
+  --crest:url("./assets/mark/night/hero.webp");
   --raise:#222328;--note:#232d33;--warm:#d8c7a02b;--lift:0 1px 2px #00000080,0 6px 14px -4px #000
 }
 .site :where(button:not(.photo>*,[title]:not([aria-label])),.tune,.primary,.next,.chips a,.row>a,.empty a,.pick,.raised){
@@ -478,11 +479,11 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .group{grid-area:group}.result{grid-area:total;margin-left:auto}
 }
 @media(max-width:1180px){
-  .site{--content:92%}.grid{--columns:3}.head{--bar:70px}
+  .site{--content:92%}.grid{--columns:3}.head{--bar:70px;--mark:56px}
   .account>span{display:none}
 }
 @media(max-width:960px){
-  .head{--bar:64px}
+  .head{--bar:64px;--mark:50px}
   .head>.wrap{grid-template:"logo actions" var(--bar) "nav nav" 48px / minmax(0,1fr) auto;height:auto}
   .nav{grid-area:nav;--drop:-2px;margin-inline:-12px}
   /* The row ends at the edge of the header. Keep a link's outline inside it, clear of the page below. */
@@ -510,8 +511,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 }
 .viewer:focus-visible,.viewer .copy:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 @media(max-width:760px){
-  .head .logo{white-space:normal;justify-content:flex-start;text-align:left}
-  .head .logo svg{flex-shrink:0}
+  .head .logo{justify-content:flex-start;text-align:left}
   /* A smaller circle keeps the full touch target. */
   .grid .save{width:36px;height:36px;min-height:36px;--reach:-5px}
   .controls .save{flex:none}
@@ -536,8 +536,9 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 }
 @media(max-width:600px){
   .site{--content:calc(100% - 32px);--small:36px}
-  .head{--bar:56px}
-  .head .logo{font-size:clamp(12px,calc(8.6vw - 15.5px),17px);gap:3px;line-height:1.04;white-space:nowrap}.logo svg{width:clamp(14px,calc(15.5vw - 36px),27px)}
+  .head{--bar:56px;--mark:46px}
+  /* The name stands beside the mark on two short lines. */
+  .head .logo{max-width:calc(var(--mark) + 8px + 7.4em);gap:clamp(5px,2vw,8px);font-size:clamp(13px,4.25vw,18px);line-height:1.04;white-space:normal}
   .head>.wrap{column-gap:8px}
   .actions{gap:0}.actions a{min-width:44px;padding-inline:0;font-size:13px}:is(.logo,.actions a):focus-visible{outline-offset:2px}
   .nav{--pad:clamp(4px,5vw - 12px,6px);margin-inline:calc(-1*var(--pad))}
@@ -591,10 +592,13 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .copy{gap:8px}
 }
 @media(max-width:360px){
+  .head{--mark:38px}
   /* Two words beside each other need the room of their icons. */
   .controls>:is(.primary,[aria-pressed]:not(.save)) svg{display:none}
   .grid[data-list=true] .meta{gap:4px}.grid[data-list=true] .meta button{padding-inline:5px}
 }
 @media(prefers-reduced-motion:reduce){
+  .site{--crest:url("./assets/mark/day-still/hero.webp")}
+  :global(html[data-theme=dark]) .site{--crest:url("./assets/mark/night-still/hero.webp")}
   .site *,.site *::before,.site *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }

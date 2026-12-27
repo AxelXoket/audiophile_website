@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
-import { pathsFor, widths, checkScroll, returnHome, dragPage, pressPage, liftFinger, steadyFrames, settledTop, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair } from "./screen-matrix.mjs";
+import { pathsFor, widths, checkScroll, returnHome, dragPage, pressPage, liftFinger, steadyFrames, settledTop, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair, readMark, markReady, assetFile } from "./screen-matrix.mjs";
 import { homeMarket } from "../app/journey.ts";
 import { publicQuery } from "../app/catalog.ts";
 
@@ -93,7 +93,7 @@ async function localResponse(route) {
     }
     if (method === "GET" && request.isNavigationRequest()) return route.fulfill(await documentResponse(request));
     if (method === "GET" && deferredScripts && /^\/assets\/[\w.-]+\.js$/.test(path)) return deferredScripts(route);
-    if (method === "GET" && /^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({path:join("build/client",path)});
+    if (method === "GET" && /^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({path:assetFile(path)});
     const key = path.slice("/api/v1/".length);
     const gate=gates.get(key);
     if (gate) {
@@ -150,6 +150,7 @@ const visible = () => page.locator("h1:visible").first().waitFor();
 async function settled() {
   await visible();
   await page.locator('[role=status] canvas:visible').first().waitFor({state:"hidden"});
+  await markReady(page);
   await page.evaluate(async () => { await document.fonts.ready; await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))); });
 }
 async function report(paint) {
@@ -721,12 +722,12 @@ async function mobileHeaders() {
           if(await toggle.getAttribute("aria-pressed")!==String(theme==="dark")) await toggle.click();
           await settled();
           for(const [fault,css] of [["hidden","visibility:hidden"],["partial","clip-path:inset(44% 0 0)"]]) {
-            const hidden=await page.addStyleTag({content:"header a svg{"+css+"!important}"});
+            const hidden=await page.addStyleTag({content:"header a [class*=crest]{"+css+"!important}"});
             try {
               const probe=await captureViewport(page,join(viewports,theme+"-"+fault+".jpg"));
               assert.throws(()=>checkTop(probe.first),/painted logo/);
               await appendFile(join(root,"header-probes.jsonl"),JSON.stringify({theme,fault,...probe})+"\n");
-              console.log("positive control",theme,fault,probe.first.strokes,probe.first.expected);
+              console.log("positive control",theme,fault,probe.first.shape);
             } finally {await hidden.evaluate(node=>node.remove());}
           }
           if(process.env.WEB_HEADER_PROOF) {
@@ -1631,35 +1632,22 @@ async function probeRaster(stem,reference,height) {
   }
 }
 
-async function readFrame(data,bounds) {
-  return page.evaluate(async ({data,bounds})=>{
-    const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"image/jpeg"}));
-    const {width,height}=bitmap;
-    const raster=new OffscreenCanvas(width,height).getContext("2d");
-    raster.drawImage(bitmap,0,0);
-    bitmap.close();
-    const crest=document.querySelector("header a svg");
-    const rect=crest.getBoundingClientRect();
-    const shade=color=>color.match(/[\d.]+/g).slice(0,3).reduce((sum,c)=>sum+Number(c),0)/3;
-    const paper=shade(getComputedStyle(document.querySelector("header")).backgroundColor);
-    const ink=shade(getComputedStyle(crest).color);
-    const read=position=>{
-      if(!position || position.width!==width) return null;
-      const paths=[...crest.querySelectorAll("path")];
-      const present=paths.filter(path=>[.1,.5,.9].every(part=>{
-        const point=path.getPointAtLength(path.getTotalLength()*part).matrixTransform(path.getScreenCTM());
-        const x=Math.floor(point.x-rect.left+position.crest.left),y=Math.floor(point.y-rect.top+position.crest.top);
-        const rgba=raster.getImageData(x-1,y,3,1).data;
-        for(let i=0;i<rgba.length;i+=4)
-          if(rgba[i+3]===255 && ((rgba[i]+rgba[i+1]+rgba[i+2])/3-paper)/(ink-paper)>.38) return true;
-        return false;
-      })).length;
-      return {present,expected:paths.length};
-    };
-    return {width,height,previous:read(bounds.prev),next:read(bounds.next)};
-  },{data,bounds});
+async function readFrame(data,{prev,next}) {
+  const spots=[prev,next].filter(Boolean);
+  const {width,height,marks}=await readMark(page,data,spots.map(row=>row.crest));
+  const read=row=>row?.width===width ? marks[spots.indexOf(row)] : null;
+  return {width,height,previous:read(prev),next:read(next)};
 }
 
+/** The header with its picture inside, for a page that loads nothing. */
+function sampleMark() {
+  return page.evaluate(async()=>{
+    const header=document.querySelector("header"),crest=header.querySelector("a [class*=crest]");
+    const file=await (await fetch(getComputedStyle(crest).backgroundImage.slice(5,-2))).blob();
+    const picture=await new Promise(done=>{const reader=new FileReader();reader.onload=()=>done(reader.result);reader.readAsDataURL(file);});
+    return {mark:crest.outerHTML,picture,banner:getComputedStyle(header).backgroundColor};
+  });
+}
 
 const samplesForControl=new Map();
 let finishTrace;
@@ -1677,7 +1665,7 @@ async function beginTrace(stem,source) {
     const events=[],controller=new AbortController();
     let id;
     function sample(name,event) {
-      const rect=document.querySelector("header a svg").getBoundingClientRect();
+      const rect=document.querySelector("header a [class*=crest]").getBoundingClientRect();
       const point=event?.changedTouches?.[0];
       events.push({name,at:performance.timeOrigin+performance.now(),
         eventAt:event && performance.timeOrigin+event.timeStamp,width:innerWidth,height:innerHeight,
@@ -1729,7 +1717,7 @@ async function beginTrace(stem,source) {
       const start=trace.events.find(row=>row.name==="resize-start")?.at;
       const first=images.findIndex(row=>row.pixels.width===320 && row.at>=start);
       const detected=images[first]?.pixels;
-      const observed=!!detected && [detected.previous,detected.next].some(p=>p?.expected===9);
+      const observed=!!detected && [detected.previous,detected.next].some(p=>p?.filled>0);
       const unit="Unix epoch milliseconds, CDP timestamp * 1000 and document timeOrigin + performance.now()";
       await appendFile(join(root,"timeline.jsonl"),JSON.stringify({stem,source,unit,first,observed,...trace,images})+"\n");
       if(!observed || !images[first].prev || !images[first].next) problems.push({stem,reason:"no bracketed 320px frame"});
@@ -1772,19 +1760,19 @@ async function inspectPlainCase(theme,example,mode,room,stem,run) {
     await page.setViewportSize({width:390,height:844});
     await page.setContent('<!doctype html><header><a href="#home"></a><button>Theme</button></header><a id="return" href="#catalog">Back</a>');
     await page.evaluate(({example,room})=>{
-      const {ring,banner,color,svg,header,crest}=example;
+      const {ring,banner,picture,mark,header,crest}=example;
       const style=document.createElement("style");
       style.textContent="html{scrollbar-gutter:stable}body{margin:0;height:100vh;background:"+ring.paper+"}"+
         "@media(max-width:330px){body{height:calc(100vh + "+room+"px)}}"+
         "header{box-sizing:border-box;position:relative;display:flex;align-items:center;justify-content:space-between;"+
         "height:"+header.height+"px;border-bottom:1px solid transparent;padding-inline:4%;background:"+banner+"}"+
-        "svg{display:block;color:"+color+";width:"+crest.width+"px;height:"+crest.height+"px}"+
+        "[class*=crest]{display:block;background:url("+picture+") 0 0/100% 100%;width:"+crest.width+"px;height:"+crest.height+"px}"+
         "#return{display:flex;align-items:center;box-sizing:border-box;margin-inline:4%;color:"+ring.ink+";"+
         "height:"+ring.height+"px;width:"+ring.width+"px;margin-top:"+(ring.top-header.height)+"px}"+
         "#return:focus-visible{outline:"+ring.weight+" "+ring.style+" "+ring.color+";"+
         "outline-offset:"+ring.offset+";border-radius:"+ring.radius+"}";
       document.head.append(style);
-      document.querySelector("header a").innerHTML=svg;
+      document.querySelector("header a").innerHTML=mark;
     },{example,room});
     if(run) {
       run.current=await page.evaluate(()=>({width:innerWidth,room:document.documentElement.scrollHeight-innerHeight,
@@ -1856,10 +1844,7 @@ async function inspectPaintOrder() {
     await page.keyboard.press("Tab");
     const top=await topOfPage(page);
     const {ring}=await focusState();
-    const palette=await page.evaluate(()=>{
-      const header=document.querySelector("header"),svg=header.querySelector("a svg");
-      return {svg:svg.outerHTML,banner:getComputedStyle(header).backgroundColor,color:getComputedStyle(svg).color};
-    });
+    const palette=await sampleMark();
     samplesForControl.set(theme,{ring,header:top.header,crest:top.crest,...palette});
     const base="ring-"+theme;
     await probeRaster(base,await focusedRaster(base,"control"),top.header.height);
@@ -1953,10 +1938,7 @@ async function inspectMomentum() {
       const uncompressed=mode==="settled" ? await focusedRaster(stem,"before") : null;
       if(mode==="settled" && path==="/account") {
         await probeRaster(stem,uncompressed,initial.first.header.height);
-        const palette=await page.evaluate(()=>{
-          const header=document.querySelector("header"),svg=header.querySelector("a svg");
-          return {svg:svg.outerHTML,banner:getComputedStyle(header).backgroundColor,color:getComputedStyle(svg).color};
-        });
+        const palette=await sampleMark();
         samplesForControl.set(theme,{ring:uncompressed.frames.at(-1).focus.ring,
           header:initial.first.header,crest:initial.first.crest,...palette});
       }

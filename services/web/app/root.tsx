@@ -3,6 +3,10 @@ import { Links, Outlet, Scripts, useLoaderData, useLocation, useMatches, useRout
 import type { Route } from "./+types/root";
 import { modelTitle, pageHead, pageTitle } from "./journey";
 import { Broken } from "./lost";
+import card from "./assets/mark/card/hero.webp";
+import icon from "./assets/mark/icon/hero.webp";
+
+export const links: Route.LinksFunction = () => [{ rel:"icon", type:"image/webp", href:icon }, { rel:"apple-touch-icon", href:icon }];
 
 export function loader({ request }: Route.LoaderArgs) {
   const path = new URL(request.url).pathname;
@@ -55,6 +59,8 @@ export function Layout({ children }: { children: ReactNode }) {
     <meta name="description" content={head.description} />
     <meta property="og:title" content={name} />
     <meta property="og:description" content={head.description} />
+    {origin && <meta property="og:image" content={origin + card} />}
+    <meta name="twitter:card" content="summary_large_image" />
     {!head.addresses ? <meta name="robots" content="noindex" /> : origin && <>
       <link rel="canonical" href={origin + head.addresses[lang === "tr" ? "tr" : "en"]} />
       <link rel="alternate" hrefLang="tr" href={origin + head.addresses.tr} />

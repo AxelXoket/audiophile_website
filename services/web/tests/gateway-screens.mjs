@@ -4,7 +4,7 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { sections } from "../app/journey.ts";
-import { pathsFor, widths, checkScroll, returnHome, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair } from "./screen-matrix.mjs";
+import { pathsFor, widths, checkScroll, returnHome, visitor, checkAccount, measureFocus, topOfPage, checkTop, captureViewport, checkPair, markReady, stillMark } from "./screen-matrix.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -1788,11 +1788,21 @@ async function inspectToolbar({page,open,settle,evidence,failures,unexpected,att
   assert.equal(checked,36);
 }
 
+/** A 1440 px window at 200% lays the page out at half its width and draws each CSS pixel with two of its own. */
+const zoomed=widths[0]/2;
+
 export async function gatewayScreens(browser,origin,cookies) {
   const evidence=join(process.env.WEB_CAPTURE,"gateway-screens");
   await mkdir(evidence);
   const mode=process.env.WEB_MATRIX_SCROLL ?? "";
-  if(mode!=="boundaries") return gatewayRun(browser,origin,cookies,mode,evidence);
+  if(mode!=="boundaries") {
+    const asked=process.env.WEB_MATRIX_WIDTH;
+    if(asked!==String(zoomed)) await gatewayRun(browser,origin,cookies,mode,evidence);
+    if(asked ? asked!==String(zoomed) : mode) return;
+    const folder=join(evidence,"zoom");
+    await mkdir(folder);
+    return gatewayRun(browser,origin,cookies,mode,folder,2);
+  }
 
   const plan=["room0","room1","room2","room3","room66"];
   assert.equal(process.env.WEB_MATRIX_WIDTH,"320");
@@ -1820,14 +1830,14 @@ export async function gatewayScreens(browser,origin,cookies) {
   if(firstError) throw firstError;
 }
 
-async function gatewayRun(browser,origin,cookies,mode,evidence) {
-  const profile=await browser.newContext({serviceWorkers:"block",hasTouch:true});
+async function gatewayRun(browser,origin,cookies,mode,evidence,density=1) {
+  const profile=await browser.newContext({serviceWorkers:"block",hasTouch:true,deviceScaleFactor:density});
   try {
-    return await runPage(profile,origin,cookies,mode,evidence);
+    return await runPage(profile,origin,cookies,mode,evidence,density);
   } finally { await profile.close(); }
 }
 
-async function runPage(profile,origin,cookies,mode,evidence) {
+async function runPage(profile,origin,cookies,mode,evidence,density) {
   const viewports=join(evidence,"viewports");
   await mkdir(viewports);
   assert.ok(["","original","room0","room1","room2","room3","room66"].includes(mode));
@@ -1857,6 +1867,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     if(checking && req.method()==="GET" && url.origin===origin && url.pathname===probe)
       return route.fulfill({status:204,headers:{"Cache-Control":"no-store"}});
     if (req.method()==="POST") attempts.push(url.pathname);
+    if (url.origin===origin && stillMark(url.pathname)) return route.fulfill({path:stillMark(url.pathname)});
     if (url.origin===origin && (req.method()==="GET" || req.method()==="POST" && url.pathname==="/api/v1/comparisons"))
       return route.continue();
     unexpected.push(req.method());
@@ -1866,6 +1877,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     await page.locator("main h1:visible").waitFor();
     await page.locator("header button[aria-pressed]:enabled").waitFor();
     await page.locator("[role=status] canvas:visible,[aria-busy=true]:visible").first().waitFor({state:"hidden"});
+    await markReady(page);
     await page.evaluate(async()=>{
       await document.fonts.ready;
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -2039,17 +2051,15 @@ async function runPage(profile,origin,cookies,mode,evidence) {
       targetFragment:target.hash,arrivedFragment:arrived.hash,fragment:current.hash,initial};
   }
 
-  async function capture(doc,theme,width,zoom=false) {
+  async function capture(doc,theme,width) {
+    const zoom=width===zoomed;
     stage=[doc.path,theme,width,doc.role,zoom].join(" ");
-    await page.setViewportSize({width,height:diagnose?846-wanted:width<500?844:900});
+    await page.setViewportSize({width,height:diagnose?846-wanted:zoom?450:width<500?844:900});
     const resized=await topOfPage(page);
     await appendFile(join(evidence,"resized.jsonl"),JSON.stringify({stage,resized})+"\n");
     const toggle=page.locator("header button[aria-pressed]");
     if (await toggle.getAttribute("aria-pressed")!==String(theme==="dark")) await toggle.click();
     await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
-    await page.evaluate(enlarge=>{
-      document.documentElement.style.zoom=enlarge?"2":"";
-    },zoom);
     await settle();
     const album = /\/(catalog|products|compare)\b/.test(doc.path);
     let artwork=[];
@@ -2066,18 +2076,30 @@ async function runPage(profile,origin,cookies,mode,evidence) {
       });
       assert.ok(artwork.length && artwork.every(el=>el.visible && el.loaded && el.opacity===1 && !el.animations),"Unsettled artwork");
     }
-    const metrics=await page.evaluate(()=>{
+    const measure=()=>page.evaluate(()=>{
       const root=document.documentElement;
       const fits=[...document.querySelectorAll("[role=region] article dl")].map(el=>el.getBoundingClientRect().top);
       const totals=[...document.querySelectorAll("[role=region] article dl")].map(dl=>{
         const price=dl.parentElement.querySelector(":scope > div:has(time)");
         return price ? price.getBoundingClientRect().top : null;
       });
-      return {totals,theme:root.dataset.theme,width:innerWidth,zoom:getComputedStyle(root).zoom,
+      return {totals,theme:root.dataset.theme,width:innerWidth,zoom:devicePixelRatio,
         overflow:root.scrollWidth-root.clientWidth, height:root.scrollHeight,viewport:innerHeight,
         loaded:document.querySelectorAll("article [data-artwork=ready]").length,
         h1:document.querySelectorAll("main h1").length,fits};
     });
+    if (zoom && !records.some(row=>row.zoom)) {
+      // A line wider than the window must count as overflow.
+      const line=await page.evaluateHandle(()=>{
+        const node=document.createElement("div");
+        node.style.cssText="width:"+(innerWidth+40)+"px;height:1px";
+        document.querySelector("main").append(node);
+        return node;
+      });
+      assert.ok((await measure()).overflow>0,"Overflow control");
+      await line.evaluate(node=>node.remove());
+    }
+    const metrics=await measure();
     const stem=[doc.path.slice(1).replaceAll("/","-")||"home",doc.role,theme,width,zoom?"zoom":"normal"].join("-");
     const name=diagnose ? stem+"-"+mode : stem;
     const file=join(evidence,name+".jpg");
@@ -2099,7 +2121,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     await appendFile(join(evidence,"views.jsonl"),JSON.stringify(record)+"\n");
     try {checkPair(paint,top);} catch {failures.push(name+" logo");}
     if (!focus.shown || !focus.visible || !focus.target || metrics.h1!==1 || metrics.overflow>0 || width!==metrics.width ||
-        Number(metrics.zoom)!==(zoom?2:1) || metrics.theme!==theme) failures.push(name);
+        metrics.zoom!==density || metrics.theme!==theme) failures.push(name);
     if (doc.path.endsWith("/compare") && (metrics.fits.length!==2 || Math.abs(metrics.fits[0]-metrics.fits[1])>1)) failures.push(name);
     records.push(record);
   }
@@ -2116,7 +2138,7 @@ async function runPage(profile,origin,cookies,mode,evidence) {
       const account=Object.hasOwn(sections,path.split("/")[2]);
       const primary=path==="/account" || path.endsWith("/register") || path.endsWith("/login") ? "guest":account?"premium":"public";
       for(const theme of ["light","dark"]) {
-        manifest.push([path,primary,theme,1440,2]);
+        manifest.push([path,primary,theme,zoomed,2]);
         for(const width of widths) {
           manifest.push([path,primary,theme,width,1]);
           if (account) for(const role of ["free","guest"]) manifest.push([path,role,theme,width,1]);
@@ -2126,11 +2148,11 @@ async function runPage(profile,origin,cookies,mode,evidence) {
     assert.equal(manifest.length,660);
     assert.equal(new Set(manifest.map(row=>JSON.stringify(row))).size,660);
     const requested=process.env.WEB_MATRIX_WIDTH;
-    const sizes=widths.filter(width=>!requested || String(width)===requested);
+    const sizes=density===2 ? [zoomed] : widths.filter(width=>!requested || String(width)===requested);
     assert.ok(sizes.length);
     await page.setViewportSize({width:sizes[0],height:sizes[0]<500?844:900});
     const expected=manifest.filter(row=>sizes.includes(row[3]));
-    assert.equal(expected.length,requested ? requested==="1440"?216:148 : manifest.length);
+    assert.equal(expected.length,density===2 ? 68 : requested ? 148 : 592);
     await writeFile(join(evidence,"manifest.json"),JSON.stringify(manifest));
     for(const list of [manifest,expected]) {
       assert.throws(()=>requireCoverage(list.slice(1),list),/Missing or extra view/);
@@ -2170,17 +2192,16 @@ async function runPage(profile,origin,cookies,mode,evidence) {
       const doc=await open(path,role);
       for (const theme of ["light","dark"]) {
         for (const width of sizes) await capture(doc,theme,width);
-        if (sizes.includes(1440)) await capture(doc,theme,1440,true);
       }
-      await page.evaluate(()=>document.documentElement.style.zoom="");
+      await page.setViewportSize({width:1440,height:900});
     }
     for(const path of paths.filter(path=>Object.hasOwn(sections,path.split("/")[2]))) {
       for (const role of ["guest","free"]) {
         const doc=await open(path,role);
-        for (const theme of ["light","dark"]) for (const width of sizes) await capture(doc,theme,width);
+        for (const theme of ["light","dark"]) for (const width of sizes) if (width!==zoomed) await capture(doc,theme,width);
       }
     }
-    const actual=records.map(r=>[r.path,r.role,r.metrics.theme,r.metrics.width,Number(r.metrics.zoom)]);
+    const actual=records.map(r=>[r.path,r.role,r.metrics.theme,r.metrics.width,r.metrics.zoom]);
     requireCoverage(actual,expected);
     assert.equal(new Set(records.map(r=>r.name)).size,records.length);
     assert.ok(records.every(r=>r.artwork.length===r.metrics.loaded));

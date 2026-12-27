@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { address, documentFor, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
+import { markFiles } from "./screen-matrix.mjs";
 import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
 
 // Exercise the header in a real browser: position, states, the travelling mark, page transitions and sign-in returns.
@@ -1314,7 +1315,7 @@ check("two drawings that are left keep taking turns on the sign-in page",async (
   const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false}), page = await ctx.newPage();
   // Only the first two drawings arrive. The drawing that leaves is then also the next one.
   const allowed = new Set(), refused = new Set();
-  await page.route(url => url.pathname.endsWith(".webp"),route => {
+  await page.route(url => url.pathname.endsWith(".webp") && !markFiles.has(url.pathname),route => {
     const url = route.request().url();
     if (allowed.has(url) || allowed.size < 2) { allowed.add(url); return route.fallback(); }
     refused.add(url);
@@ -1398,7 +1399,7 @@ check("nothing moves when a story picture arrives or fails",async () => {
   // The label is larger above 600 px, and 741 px is the narrowest layout with two columns.
   for (const state of ["ready","error"]) for (const lang of ["tr","en"]) for (const width of [320,390,700,741,768,1000,1440]) {
     const {ctx,page} = await open("guest",{viewport:{width,height:730},reducedMotion:"reduce"},"/"+lang,
-      request => state === "error" && request.resourceType() === "image" && {status:404,body:""});
+      request => state === "error" && request.resourceType() === "image" && !markFiles.has(new URL(request.url()).pathname) && {status:404,body:""});
     const stories = page.locator("section:has(> figure[data-art])");
     const count = await stories.count();
     let measured = 0;
@@ -1508,6 +1509,31 @@ check("every header control keeps its focus outline inside the header",async () 
   }
 });
 
+check("the logo follows the theme, nods without end and stands still where motion is unwelcome",async () => {
+  const source = name => readFileSync("app/assets/mark/"+name+"/hero.webp");
+  for (const reducedMotion of ["no-preference","reduce"]) {
+    const {ctx,page} = await open("free",{reducedMotion,theme:"light"},"/tr/catalog"), mark = page.getByRole("link",{name:"The Audiophile Catalog",exact:true}).locator("[class*=_crest_]");
+    const seen = () => mark.evaluate(node => [node.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}),getComputedStyle(node).backgroundColor]);
+    for (const theme of ["day","night"]) {
+      const file = await mark.evaluate(node => /assets\/([\w.-]+)"\)$/.exec(getComputedStyle(node).backgroundImage)[1]);
+      const picture = readFileSync("build/client/assets/"+file), still = reducedMotion === "reduce";
+      assert.ok(picture.equals(source(theme+(still ? "-still" : ""))),reducedMotion+" "+theme);
+      const read = await page.evaluate(async text => {
+        const decoder = new ImageDecoder({type:"image/webp",data:Uint8Array.from(atob(text),c => c.charCodeAt(0))}); await decoder.tracks.ready;
+        const {frameCount,repetitionCount} = decoder.tracks.selectedTrack; return [frameCount,frameCount > 1 && repetitionCount === Infinity]; },picture.toString("base64"));
+      assert.deepEqual(read,still ? [1,false] : [40,true],reducedMotion+" "+theme);
+      // With forced colors the picture keeps the ground it is drawn for.
+      const ground = await page.locator("header").evaluate(node => getComputedStyle(node).backgroundColor);
+      assert.deepEqual(await seen(),[true,"rgba(0, 0, 0, 0)"],theme);
+      await page.emulateMedia({forcedColors:"active"}); assert.deepEqual(await seen(),[true,ground],theme+" forced colors"); await page.emulateMedia({forcedColors:"none"});
+      await page.locator("header button[aria-pressed]").click();
+    }
+    await page.goto(address("/tr/research")); await settled(page);
+    assert.equal(await page.locator("main [class*=_toolbar_] [class*=_crest_]").evaluate(node => node.getBoundingClientRect().width),38);
+    await ctx.close();
+  }
+});
+
 check("the header never overflows and keeps 44 px targets",async () => {
   for (const lang of ["tr","en"]) for (const width of [320,360,390,414,430,589,590,600,601,720,721,760,768,920,960,961,1020,1180,1181,1280,1440]) {
     const {ctx,page} = await open("free",{viewport:{width,height:730},reducedMotion:"reduce"},"/"+lang+"/catalog");
@@ -1515,16 +1541,20 @@ check("the header never overflows and keeps 44 px targets",async () => {
       // A round button is drawn smaller than the area a finger can press around it.
       const box = node => { const r = node.getBoundingClientRect(), around = node.localName === "button" && getComputedStyle(node,"::after"), out = side => around ? 1+parseFloat(around[side]) : 0;
         return [r.left+out("left"),r.top+out("top"),r.right-out("right"),r.bottom-out("bottom")]; };
+      const rows = node => { const words = document.createRange(); words.selectNodeContents(node); return new Set([...words.getClientRects()].filter(r => r.height < 30).map(r => Math.round(r.top))).size; };
       const items = [...head.querySelectorAll("a,button")].map(node => ({name:node.ariaLabel ?? node.innerText,box:box(node),clip:node.scrollWidth-node.clientWidth}));
       const overlaps = items.flatMap((a,i) => items.slice(i+1).filter(b =>
         a.box[0] < b.box[2]-.5 && b.box[0] < a.box[2]-.5 && a.box[1] < b.box[3]-.5 && b.box[1] < a.box[3]-.5).map(b => a.name+" / "+b.name));
       return {items,overlaps,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,view:document.documentElement.clientWidth,
-        logo:head.querySelector("a").getBoundingClientRect().height};
+        logo:head.querySelector("a").getBoundingClientRect().height,mark:head.querySelector("[class*=_crest_]").getBoundingClientRect().width,lines:rows(head.querySelector("a")),bar:parseFloat(getComputedStyle(head).getPropertyValue("--bar"))};
     });
     const where = lang+" "+width+" "+JSON.stringify(report);
     assert.ok(report.overflow <= 0 && !report.overlaps.length,where);
     assert.ok(report.items.every(({box:[left,top,right,bottom]}) => left >= 0 && right <= report.view && right-left >= 43.99 && bottom-top >= 43.99),where);
-    assert.ok(report.logo <= 46,where);
+    // A phone sets the name on two lines beside the mark. Every wider window keeps it on one.
+    assert.deepEqual([report.lines,report.mark],width <= 600 ? [2,width <= 360 ? 38 : 46] : [1,width <= 960 ? 50 : width <= 1180 ? 56 : 60],where);
+    // The focus ring takes 4 px above and below the link.
+    assert.ok(report.logo <= report.bar-8,where);
     await ctx.close();
   }
 });

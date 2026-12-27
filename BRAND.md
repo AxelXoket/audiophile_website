@@ -54,8 +54,14 @@ State what was observed, its scope and what the listener can do next. Keep inter
 | Choose a model to replace | Selection failed | A sixth selection needs a decision |
 | No matching models · Clear filters | Nothing here | Preserve the query and offer a way out |
 
-## 6. Wordmark
+## 6. Logo and wordmark
 
-Use the text **The Audiophile Catalog** with an accessible home link. Reserve the width before fonts load. No manufacturer logo or claim of affiliation belongs in the mark. An animated listener and the landing page remain separate design decisions. This document approves neither a likeness nor branded artwork.
+Use the text **The Audiophile Catalog** with an accessible home link. Reserve the width before fonts load. No manufacturer logo or claim of affiliation belongs in the mark.
+
+The mark beside the name is a listener with headphones inside a ring of bars, like a spectrum around the head. I model and render it myself. The face stays in shadow and shows no real person. Ice and champagne light the metal, and the dark theme has a picture of its own.
+
+- The listener nods to two beats and the bars swell with them, without end. Reduced motion shows one still picture.
+- On the site the ring has fewer and heavier bars than on the picture of a shared link. Never draw the mark under 38 px.
+- A browser tab shows the head without the ring on a tile from ice to champagne. A shared link shows the mark beside the name.
 
 Continue with the [screen specification](DESIGN.md).

@@ -1,6 +1,7 @@
 // Exercise the production route modules without a renderer process or external requests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
 import { browseUrl, detailUrl } from "../app/catalogDesign.ts";
@@ -42,6 +43,8 @@ async function headOf(path, { answer, hint, render = createRequestHandler(build,
     const all = pattern => [...head.matchAll(pattern)].map(found => found.slice(1).map(plain).join(" "));
     return { status: response.status, body: body.replaceAll("<!-- -->", ""), titled: all(/<title>([^<]*)<\/title>/g), said: all(/<meta name="description" content="([^"]*)"/g), shared: all(/<meta property="og:(title|description)" content="([^"]*)"/g),
       own: all(/<link rel="canonical" href="([^"]*)"/g), both: all(/<link rel="alternate" hreflang="([^"]*)" href="([^"]*)"/gi),
+      pictures: all(/<(?:meta|link)[^>]* (?:property|rel)="(og:image|icon|apple-touch-icon)"[^>]* (?:content|href)="([^"]*)"/g),
+      card: all(/<meta name="twitter:card" content="([^"]*)"/g),
       hidden: all(/<meta name="robots" content="([^"]*)"/g) };
   } finally {
     globalThis.fetch = original;
@@ -67,6 +70,10 @@ for (const [path, lang, title, said, address, options] of [
   if (said) assert.deepEqual(head.said, [said]);
   else assert.ok(head.said[0] && head.said[0] !== siteLead(false), head.said[0]);
   assert.deepEqual([head.titled, head.shared], [[title], ["title " + title, "description " + head.said[0]]]);
+  // A shared link shows the name of the site, and its picture needs a whole address. The tab shows the listener.
+  assert.deepEqual(head.pictures.map(row => row.replace(/hero-[\w-]{8}\.webp$/, "")).sort(), ["apple-touch-icon /assets/", "icon /assets/", "og:image " + origin + "/assets/"]);
+  assert.deepEqual(head.card, ["summary_large_image"]);
+  for (const row of head.pictures) assert.ok(readFileSync("build/client" + /\/assets\/.*/.exec(row)[0]).equals(readFileSync("app/assets/mark/" + (row.startsWith("og:image") ? "card" : "icon") + "/hero.webp")), row);
   assert.deepEqual([head.own, head.both, head.hidden], [[origin + address(lang)], ["tr " + origin + address("tr"), "en " + origin + address("en")], []]);
 });
 test("The document of a product and of the catalog carries the list price of the manufacturer", async () => {

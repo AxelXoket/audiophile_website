@@ -1,3 +1,5 @@
+import s from "./atelier.module.css";
+
 const paths = {
   search:"M20.5 20.5l-5.3-5.3M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z",
   arrow:"M3 12h17m-7-7 7 7-7 7",
@@ -20,8 +22,5 @@ export function Icon({name,size=20,fill=false}:{name:keyof typeof paths,size?:nu
     strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }
 
-export function Crest(){
-  return <svg width="40" height="36" viewBox="0 0 40 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round">
-    {[6,14,22,30,18,26,18,10,4].map((h,i)=><path key={i} d={"M"+(2+i*4.45)+" "+(18-h/2)+"v"+h}/>)}
-  </svg>;
-}
+/** The mark of the site: a listener who nods inside a ring of bars. The style sheet picks the picture of the theme. */
+export function Crest(){ return <span className={s.crest} aria-hidden="true"/>; }

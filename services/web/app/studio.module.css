@@ -132,7 +132,7 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .toolbar,.toolbar span,.composer>div,.composer span,.suggestions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .toolbar,.composer>div:last-child{justify-content:space-between}
 .toolbar{padding:14px 22px;border-bottom:1px solid var(--line)}
-.toolbar svg{color:var(--signal)}.toolbar span:first-child{font:500 17px var(--display)}
+.toolbar{--mark:38px}.toolbar svg{color:var(--signal)}.toolbar span:first-child{font:500 17px var(--display)}
 .conversation{min-height:clamp(180px,27vh,380px);padding:clamp(14px,3vw,44px)}
 .bubble{background:var(--soft);width:fit-content;padding:16px 20px;border-radius:8px 8px 8px 0;font-size:17px}
 .suggestions{margin-top:18px;justify-content:flex-end}

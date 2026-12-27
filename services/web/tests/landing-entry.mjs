@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { readFile, appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { markFiles } from "./screen-matrix.mjs";
 
 const digest=b=>createHash("sha256").update(b).digest("hex");
 const art=JSON.parse(await readFile(new URL("../app/assets/collection/illustrations.json",import.meta.url),"utf8"));
 const cars=art.filter(row=>row.role==="carousel"),covers=art.filter(row=>row.role==="cover");
-const hero=/^\/assets\/hero-[\w-]{8}\.webp$/;
+// The pictures of the logo share the name of a drawing.
+const drawing=path=>/^\/assets\/hero-[\w-]{8}\.webp$/.test(path) && !markFiles.has(path);
 const label=tr=>tr?"Temsili görsel · Yapay zekâ":"AI illustration";
 const enabled="header button[aria-pressed]";
 const panel="section[data-running]";
@@ -129,7 +131,7 @@ async function proof(figure,model,origin,requests) {
   const url=new URL(src);
   assert.equal(url.origin,origin);
   assert.equal(src,origin+url.pathname);
-  assert.match(url.pathname,hero);
+  assert.ok(drawing(url.pathname),src);
   const matching=requests.filter(r=>r.url()===src);
   assert.equal(matching.length,1);
   const first=matching[0];
@@ -177,7 +179,7 @@ function guardArt(rows) {
 }
 
 // Observe the four story frames before hydration. Resource timing, intersection and scroll share a document clock.
-function observeGuide() {
+function observeGuide(logo) {
   const events=[],origin=performance.timeOrigin;
   const rect=r=>({x:r.x,y:r.y,width:r.width,height:r.height});
   const observed=new Set(),assigned=new Set();
@@ -216,7 +218,7 @@ function observeGuide() {
     timings:performance.getEntriesByType("resource")
       .flatMap(r=>{
         const url=new URL(r.name);
-        if(url.origin!==location.origin || !url.pathname.startsWith("/assets/hero-")) return [];
+        if(url.origin!==location.origin || !url.pathname.startsWith("/assets/hero-") || logo.includes(url.pathname)) return [];
         const src=r.name===url.origin+url.pathname?r.name:null;
         return [{src,type:r.initiatorType,start:r.startTime,fetch:r.fetchStart,request:r.requestStart,
           response:r.responseStart,end:r.responseEnd,bytes:r.transferSize}];
@@ -303,7 +305,7 @@ async function checkGuide(page,log) {
 function imageLinks(rows,origin) {
   return rows.flatMap(({rel,as,href})=>{
     const url=URL.parse(href,origin+"/");
-    if(!url || url.origin!==origin || !hero.test(url.pathname)) return [];
+    if(!url || url.origin!==origin || !drawing(url.pathname)) return [];
     if(url.href!==origin+url.pathname) throw Error("Unexpected image hint URL");
     return [{rel,as,href:url.href}];
   });
@@ -362,7 +364,7 @@ async function enter(page,origin,path,trace) {
 }
 
 async function ready(page,origin,requests,path,log) {
-  await page.addInitScript(observeGuide);
+  await page.addInitScript(observeGuide,[...markFiles.keys()]);
   const tr=await enter(page,origin,path,log);
   const orbit=page.locator(wheel);
   await page.waitForFunction(n=>document.querySelectorAll('[data-cylinder] [data-state="ready"]').length===n,cars.length);
@@ -374,7 +376,7 @@ async function ready(page,origin,requests,path,log) {
   log.rotation={from:first,to:await orbit.evaluate(el=>parseFloat(el.style.getPropertyValue("--turn")))};
   assert.ok(log.rotation.to>log.rotation.from);
   log.arrival=await page.evaluate(()=>window.guideEvidence());
-  log.atRotation=requests.filter(r=>hero.test(new URL(r.url()).pathname)).map(r=>r.url());
+  log.atRotation=requests.filter(r=>drawing(new URL(r.url()).pathname)).map(r=>r.url());
   log.links=await sources(page,tr);
   log.artwork=[];
   for(const model of [...cars,...covers]) {
@@ -407,7 +409,7 @@ async function ready(page,origin,requests,path,log) {
   }
   log.probes=guardArt(log.artwork);
   assert.equal(new Set(log.artwork.map(a=>a.src)).size,art.length);
-  assert.equal(requests.filter(r=>hero.test(new URL(r.url()).pathname)).length,art.length);
+  assert.equal(requests.filter(r=>drawing(new URL(r.url()).pathname)).length,art.length);
   await checkGuide(page,log);
   return new Map(log.artwork.map(a=>[a.key,a.src]));
 }
@@ -595,7 +597,7 @@ export async function landingEntry(browser,origin,term="ananda") {
       });
       const page=await context.newPage();
       page.on("response",r=>{
-        if(!r.ok() && hero.test(new URL(r.url()).pathname)) {
+        if(!r.ok() && drawing(new URL(r.url()).pathname)) {
           log.failedArt ??= [];
           log.failedArt.push({src:r.url(),status:r.status()});
         }
