@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { data, redirect, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/browse";
 import { useCatalog } from "./useCatalog";
-import { homeAddress, homeMarket } from "./journey";
+import { homeAddress, homeMarket, keepList } from "./journey";
 import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, type Field } from "./catalogDesign";
@@ -42,9 +42,26 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
   const { market, shipTo, currency } = query;
   return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
     versions: { rightsVersion: page.rightsVersion, publicationVersion: page.publicationVersion },
-    selection: { ...query, after: undefined }, paged: query.after !== undefined, synthetic: page.synthetic, total: page.total,
-    next: page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
+    selection: { ...query, after: undefined }, paged: query.after !== undefined || query.page !== undefined, synthetic: page.synthetic, total: page.total,
+    // Without a count the cursor tells whether one more page follows. A page behind a cursor has no number and leads on by the next cursor.
+    last: query.after !== undefined ? 0 : page.total != null ? Math.ceil(page.total / (query.limit ?? shown)) : (query.page ?? 1) + (page.nextCursor ? 1 : 0),
+    next: query.after !== undefined && page.nextCursor ? url.pathname + "?" + publicQuery({ ...query, after: page.nextCursor }) : null };
 }
+
+/** The way through the pages: the one before, the numbers around this one, and the one after. Each opens at the first of its models. */
+function Pages({ query, last, next }: { query: Page; last: number; next: string | null }) {
+  const tr = query.lang === "tr", now = query.page ?? 1, before = tr ? "Önceki" : "Previous", after = tr ? "Sonraki" : "Next";
+  const step = (href: string | null, back: boolean) => <a className={m.nextLink} data-step={back ? "back" : "on"} {...href ? { href } : { role:"link", "aria-disabled":true }}>
+    {back && <Icon name="back"/>}{back ? before : after}{!back && <Icon name="arrow"/>}</a>;
+  return <nav className={s.pages} aria-label={tr ? "Sayfalar" : "Pages"}>{next ? step(next,false) : <>
+    {step(now > 1 ? leaf(query,now-1) : null,true)}
+    {[now-1,now,now+1].filter(page => page > 0 && page <= last).map(page => page === now ? <span key={page} aria-current="page">{page}</span> :
+      <a key={page} href={leaf(query,page)} aria-label={(tr ? "Sayfa " : "Page ") + page}>{page}</a>)}
+    {step(now < last ? leaf(query,now+1) : null,false)}
+  </>}</nav>;
+}
+/** A page of the list by its number, from the first of its models on. */
+const leaf = (query: Page, page: number) => browseUrl(query,{ page:page > 1 ? page : undefined }) + "#list";
 
 // The filter answer names only the brands and the fits. For each other group one question asks for a single model with the fact.
 const asks = { inStock:{ inStock:true, sort:"price-asc" }, driver:{ driver:Object.keys(options.driver) },
@@ -163,11 +180,15 @@ export default function Browse({ params }: Route.ComponentProps) {
     window.addEventListener("keydown", focusSearch);
     return () => { channel?.close(); window.removeEventListener("keydown",focusSearch); };
   }, []);
-  // A list that waited for a read was hidden, so the browser could not go to a linked card itself.
+  useEffect(() => {
+    if (page) keepList(location.pathname + location.search,page.items.map(row => row.variant.id));
+  }, [page]);
+  // A list that waited for a read was hidden, so the browser could not go to its models or to a linked card itself.
   const landed = useRef(false);
   useEffect(() => {
     if (hidden || !page || landed.current) return;
     landed.current = true;
+    if (location.hash === "#list" && document.documentElement.dataset.opened === undefined) grid.current!.scrollIntoView();
     const card = location.hash.startsWith("#card-") && document.getElementById(location.hash.slice(1));
     if (!card) return;
     if (document.documentElement.dataset.opened === undefined) card.scrollIntoView({ block:"start" });
@@ -194,6 +215,12 @@ export default function Browse({ params }: Route.ComponentProps) {
     // The story leaves once the front is back, so the way there can be seen.
     if (box.scrollTop && !matchMedia("(prefers-reduced-motion: reduce)").matches) box.scrollTo({ top:0, behavior:"smooth" });
     else flushSync(() => open(now => now.filter(one => one !== id)));
+  }
+  // The way back up ends at the models. The keyboard goes along, and its next stop is the first of them.
+  function rise() {
+    const first = grid.current!.firstElementChild as HTMLElement | null;
+    if (first) { first.tabIndex = -1; first.focus({ preventScroll:true }); }
+    grid.current!.scrollIntoView({ behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
   function choose(ids: string[]) {
     keep(ids);
@@ -243,7 +270,9 @@ export default function Browse({ params }: Route.ComponentProps) {
     current:query.form?.every(value => form.includes(value))
   }));
   const singleReset = active.length === 1 && browseUrl(query,{ [active[0]]:undefined }) === clean;
-  const emptyReset = !items.length && first !== clean;
+  // The list may have become shorter than the number in the address.
+  const now = query.page ?? 1, gone = !items.length && now > 1 && page.last > 0, more = page.paged || page.last > 1;
+  const emptyReset = !gone && !items.length && first !== clean;
   const showReset = items.length > 0 && first !== clean && !singleReset;
   const chips = active.filter(key => {
     if (key === "q" && emptyReset && singleReset) return false;
@@ -251,7 +280,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   });
   const save = (id: string, name: string) => <Save library={library} id={id} name={name} page={query} tr={tr}/>;
   return <div className={s.site}>
-    <Masthead tr={tr} place="catalog" page={base} other={browseUrl(query,{lang:tr ? "en" : "tr"})} member={member}/>
+    <Masthead tr={tr} place="catalog" page={base} other={browseUrl(query,{lang:tr ? "en" : "tr", page:query.page})} member={member}/>
     {hidden && <Pending tr={tr}/>}
     <div className={s.rise} hidden={hidden}>
     <div className={s.banner}><div className={s.wrap}>
@@ -266,7 +295,7 @@ export default function Browse({ params }: Route.ComponentProps) {
             aria-label={tr ? "Model veya marka ara" : "Search model or brand"}
             placeholder={tr ? "Model veya marka ara" : "Search model or brand"}/>
           <kbd aria-hidden="true">/</kbd>
-          {[...new URLSearchParams(publicQuery({ ...query, q:undefined }))].map(([name,value]) => <input key={name + value} type="hidden" name={name} value={value}/>)}
+          {[...new URLSearchParams(publicQuery({ ...query, q:undefined, page:undefined }))].map(([name,value]) => <input key={name + value} type="hidden" name={name} value={value}/>)}
         </form>
       </div>
     </div></div>
@@ -280,7 +309,7 @@ export default function Browse({ params }: Route.ComponentProps) {
             <span key={href} aria-current="true">{name}</span> :
             <a key={href} href={href} aria-current={current ? "true" : undefined}>{name}</a>)}
         </div>
-        <span className={s.result}>{page.total ?? items.length + (page.next || page.paged ? "+" : "")} {tr || (page.total ?? (page.next || page.paged ? 0 : items.length)) === 1 ? "model" : "models"}</span>
+        <span className={s.result}>{page.total ?? items.length + (more ? "+" : "")} {tr || (page.total ?? (more ? 0 : items.length)) === 1 ? "model" : "models"}</span>
         {/* Without a delivered price both orders are the same, and there is nothing to choose. */}
         {(offered.includes("maxTotal") || query.sort === "price-asc") && <label className={s.sort}><span>{query.sort === "price-asc" ? tr ? "Artan fiyat" : "Lowest price" : "Model A-Z"}</span>
           <Icon name="down" size={14}/><select aria-label={tr ? "Sırala" : "Sort"} value={query.sort ?? "name"}
@@ -317,12 +346,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         "No model on this page has a delivered price yet."}</p>}
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
       <LibraryAlert library={library} tr={tr}/>
-      {/* Nothing matches a filter or a search, or the catalog itself holds no model. Each has its own way on. */}
-      {!items.length && <div className={s.empty}>
-        <h2>{emptyReset ? tr ? "Eşleşme bulunamadı" : "No results" : tr ? "Katalog şu an boş" : "The catalog is empty right now"}</h2>
-        <a href={emptyReset ? clean : "/" + query.lang}>{emptyReset ? tr ? "Tüm modeller" : "All models" : tr ? "Ana sayfaya dön" : "Back to home"}</a>
-      </div>}
-      <ul ref={grid} className={s.grid} data-list={list}>{items.map(item => {
+      <ul ref={grid} id="list" className={s.grid} data-list={list}>{items.map(item => {
         const {id,brand,model,form} = item.variant;
         const picked = chosen.includes(id), inside = !list && opened.includes(id);
         // Escape closes the open card from its story and from the buttons under it alike.
@@ -365,9 +389,14 @@ export default function Browse({ params }: Route.ComponentProps) {
           {list && save(id,model)}
         </article></li>;
       })}</ul>
-      {page.next && <a className={s.next + " " + m.nextLink} href={page.next}>{tr ? "Sonraki" : "Next"}<Icon name="arrow"/></a>}
+      {/* The page is past the end of the list, nothing matches a filter or a search, or the catalog itself holds no model. Each has its own way on. */}
+      {!items.length && <div className={s.empty}>
+        <h2>{gone ? tr ? "Bu sayfada model kalmadı" : "No models are left on this page" : emptyReset ? tr ? "Eşleşme bulunamadı" : "No results" : tr ? "Katalog şu an boş" : "The catalog is empty right now"}</h2>
+        <a href={gone ? leaf(query,Math.min(page.last,now-1)) : emptyReset ? clean : "/" + query.lang}>{gone ? tr ? "Son sayfayı aç" : "Open the last page" : emptyReset ? tr ? "Tüm modeller" : "All models" : tr ? "Ana sayfaya dön" : "Back to home"}</a>
+      </div>}
+      {(page.next || page.last > 1 && !gone) && <Pages query={query} last={page.last} next={page.next}/>}
       <footer className={s.footer}><span>{placeName(destination,tr)} · {destination.currency}</span>
-        <button className={m.topLink} onClick={() => scrollTo(0,0)}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
+        <button className={m.topLink} onClick={rise}>{tr ? "Başa dön" : "Back to top"}<Icon name="up" size={15}/></button>
       </footer>
     </div>
     {chosen.length > 0 && <form className={s.dock} method="get" action={"/"+query.lang+"/compare"}>

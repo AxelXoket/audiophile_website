@@ -128,8 +128,9 @@ export function photos(product: Product) {
   });
 }
 
+/** The same list with some changes. It opens at its first page, unless the changes name another one. */
 export function browseUrl(page: Page, changes: Partial<Page>) {
-  const query = { ...page, ...changes, after: undefined };
+  const query = { ...page, page: undefined, ...changes, after: undefined };
   return "/" + query.lang + "/catalog?" + publicQuery(query);
 }
 

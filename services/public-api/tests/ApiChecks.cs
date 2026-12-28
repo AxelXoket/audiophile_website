@@ -320,6 +320,14 @@ public static class ApiChecks
                 } while (next != null);
                 That(actual.Count == 5 && actual.Distinct().Count() == 5);
                 That(actual.SequenceEqual(expected.Select(p => (string)p!["variant"]!["id"]!)));
+                // A number opens the same pages. One after the last page holds no model and still counts them all.
+                foreach (var number in new[] { 1, 2, 3, 4, 1000000 })
+                {
+                    var page = await Page(path + "&limit=2&page=" + number);
+                    That(page["data"]!.AsArray().Select(r => (string)r!["variant"]!["id"]!)
+                        .SequenceEqual(actual.Skip((number - 1) * 2).Take(2)));
+                    That((int)page["total"]! == 5 && (page["nextCursor"] != null) == number < 3);
+                }
             }
             That((int)(await Page(Query + "&limit=1&maxTotal=514"))["total"]! == 1);
             var first = await Page(Query + "&limit=1");
@@ -328,8 +336,15 @@ public static class ApiChecks
                 ("currency=EUR","currency=USD"), ("lang=tr","lang=en"), ("limit=1","limit=2") })
                 await Request("products" + continuation.Replace(before, after), 422);
             await Request("products" + continuation + "&brand=apple", 422);
+            // A page behind a cursor has no number, and the cursor of a numbered page belongs to the same list.
+            await Request("products" + continuation + "&page=2", 422);
+            var numbered = await Page(Query + "&limit=1&page=2");
+            That((await Request("products" + Query + "&limit=1&after=" + (string)numbered["nextCursor"]!)).ToJsonString() ==
+                (await Request("products" + Query + "&limit=1&page=3")).ToJsonString());
+            await Request("filters" + Query + "&page=1", 422);
+            await Request("products/ananda-stealth" + Query + "&page=1", 400);
             foreach (var wrong in new[] { "limit=0", "limit=51", "limit=2&limit=3", "inStock=yes",
-                "maxWeight=-1", "maxTotal=2.5.6", "after=AAAA" })
+                "maxWeight=-1", "maxTotal=2.5.6", "after=AAAA", "page=0", "page=-1", "page=1.5", "page=1000001", "page=1&page=2" })
                 await Request("products" + Query + "&" + wrong, wrong.Contains('&') ? 400 : 422);
             That((decimal)(await Request("products" + Query + "&maxTotal=514")).AsArray().Single()!["lowestTotal"]! == 135);
             That((await Request("products" + Query + "&maxTotal=515")).AsArray()

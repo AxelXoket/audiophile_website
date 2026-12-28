@@ -22,7 +22,7 @@ export async function withoutStorage(chromium, launch, dataset) {
   }
 }
 
-const after = "next+page/2=";
+const page2 = "2";
 const limit = 8;
 const market = {market:"TR",shipTo:"TR",currency:"TRY"};
 const query = {...market,limit:String(limit)};
@@ -94,13 +94,13 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
     let denied = false;
     const api = u => {
       const lang = u.searchParams.get("lang");
-      const last = u.searchParams.has("after");
+      const last = u.searchParams.has("page");
       const filters = u.pathname === "/api/v1/filters";
       assert.ok(filters || u.pathname === "/api/v1/products");
-      fields(u,filters ? {...market,lang} : {...query,lang,...last && {after}});
+      fields(u,filters ? {...market,lang} : {...query,lang,...last && {page:page2}});
       const records = filters ? {brands:[],forms:[]} : last ? products.slice(limit) : products.slice(0,limit);
       const reply = pack(records);
-      return {...reply,context:{...reply.context,lang},nextCursor:filters || last ? null : after};
+      return {...reply,context:{...reply.context,lang},nextCursor:filters || last ? null : "next",total:filters ? null : products.length};
     };
     await page.route("**/*",async route=>{
       const req=route.request(), u=new URL(req.url());
@@ -116,7 +116,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
               assert.equal(request.method,"GET");
               assert.equal(target.searchParams.get("lang"),u.pathname.split("/")[1]);
               if(target.pathname==="/api/v1/products")
-                assert.equal(target.searchParams.get("after"),u.searchParams.get("after"));
+                assert.equal(target.searchParams.get("page"),u.searchParams.get("page"));
               calls.push(target.pathname);
               return Response.json(api(target));
             };
@@ -124,7 +124,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
             const body=await response.text();
             assert.equal(response.status,200);
             assert.deepEqual(calls.sort(),["/api/v1/filters","/api/v1/products"]);
-            assert.ok(body.includes(products[u.searchParams.has("after") ? limit : 0].variant.model));
+            assert.ok(body.includes(products[u.searchParams.has("page") ? limit : 0].variant.model));
             docs.push(u.href);
             return route.fulfill({contentType:"text/html",body});
           } finally { globalThis.fetch=previous; }
@@ -148,7 +148,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
         const start=origin+"/"+lang+"/catalog?"+new URLSearchParams(query);
         await page.goto(start);
         const rows=[];
-        const next=page.getByRole("link",{name:tr?"Sonraki":"Next",exact:true});
+        const next=page.getByRole("link",{name:tr?"Sonraki":"Next",exact:true,disabled:false});
         for(const last of [false,true]) {
           await page.locator("html[data-theme] ul[data-list]").waitFor();
           const storage=await page.evaluate(()=>["sessionStorage","localStorage"].map(key=>{
@@ -212,7 +212,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
           rows.push(...collapsed.cards);
           if(!last) {
             const destination=new URL(await next.getAttribute("href"),origin);
-            fields(destination,{...query,after});
+            fields(destination,{...query,page:page2});
             assert.equal(destination.pathname,"/"+lang+"/catalog");
             await next.click();
             await page.waitForURL(destination.href);
@@ -241,7 +241,7 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
     };
     const forward=async()=>{
       await next.click();
-      await page.waitForURL(u=>u.searchParams.get("after")===after);
+      await page.waitForURL(u=>u.searchParams.get("page")===page2);
       return cardHeight();
     };
     await page.clock.install();

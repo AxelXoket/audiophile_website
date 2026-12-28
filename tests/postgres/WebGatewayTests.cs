@@ -33,6 +33,9 @@ public class WebGatewayTests
     [InlineData("/?utm_source=mail")]
     [InlineData("/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY")]
     [InlineData("/tr/catalog?q=a%26b%3Dc&utm_source=mail")]
+    [InlineData("/tr/catalog?page=2&utm_source=mail")]
+    [InlineData("/tr/products/fixture?page=2")]
+    [InlineData("/en/compare?id=a&page=2")]
     [InlineData("/en/products/fixture?utm_source=mail&sourceCurrency=USD")]
     [InlineData("/en/compare?id=a&ref=mail&id=b")]
     [InlineData("/account?verify=fixture&utm_source=mail&factor=required")]
@@ -86,6 +89,8 @@ public class WebGatewayTests
             "/tr/catalog?q=%FF&utm_source=mail" => "/tr/catalog?q=%25FF",
             "/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY" => "/tr/catalog?market=TR&shipTo=TR&currency=TRY",
             "/tr/catalog?q=a%26b%3Dc&utm_source=mail" => "/tr/catalog?q=a%26b%3Dc",
+            "/tr/catalog?page=2&utm_source=mail" => "/tr/catalog?page=2",
+            "/en/compare?id=a&page=2" => "/en/compare?id=a",
             "/en/products/fixture?utm_source=mail&sourceCurrency=USD" => "/en/products/fixture?sourceCurrency=USD",
             "/en/compare?id=a&ref=mail&id=b" => "/en/compare?id=a&id=b",
             _ => scenario.Split('?')[0]
@@ -229,6 +234,33 @@ public class WebGatewayTests
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(expected, (int)(await response.Content.ReadFromJsonAsync<JsonNode>(ct))!["status"]!);
         }
+        await server.StopAsync(ct);
+    }
+
+    // An open page reads its list again through the gateway, so the number of its page has to reach the catalog service as it was written.
+    [Theory]
+    [InlineData("/api/v1/products?lang=tr&market=TR&shipTo=TR&currency=TRY&page=2", 200)]
+    [InlineData("/api/v1/search?lang=tr&market=TR&shipTo=TR&currency=TRY&q=focal&page=2", 200)]
+    [InlineData("/api/v1/products?lang=tr&market=TR&shipTo=TR&currency=TRY&pages=2", 400)]
+    public async Task TheNumberOfAPageReachesTheCatalogService(string typed, int status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        var heard = new List<string>();
+        server.Run(context => {
+            lock (heard) heard.Add(context.Request.Path + context.Request.QueryString.Value);
+            return Results.Content("{}", "application/json").ExecuteAsync(context);
+        });
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:2", server.Urls.Single()));
+        using var client = await host.Client();
+        using var response = await client.GetAsync(typed, ct);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal(status == 200 ? new[] { typed } : [], heard);
         await server.StopAsync(ct);
     }
 
@@ -463,6 +495,7 @@ public class WebGatewayTests
     [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&brand=Focal", 200, false)]
     [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&q=focal", 200, false)]
     [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&after=next", 200, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY&page=2", 200, false)]
     [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 503, false)]
     [InlineData("/en/compare?market=US&shipTo=US&currency=USD", 200, false)]
     [InlineData("/account", 200, false)]

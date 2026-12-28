@@ -123,6 +123,60 @@ public sealed partial class CatalogTests
     }
 
     [Fact]
+    public async Task ANumberOpensTheSamePageAsTheCursors()
+    {
+        var db = await Published();
+        // Equal names stand on both sides of a page, and half of the models have one price.
+        var variants = Enumerable.Range(0, 23).Select(i =>
+            new Variant($"page-{i:D2}", "Test" + i % 2, $"Studio {i / 4}", i % 3 == 0 ? "in-ear" : "over-ear")).ToArray();
+        var offer = Seed.Listings.First(l => l.Quote.Destination == new Destination("DE", "FR", "EUR"));
+        await using var writer = await fixture.Connect(db, "test_projection");
+        Assert.True(await PublishAsync(writer, Seed with { PublicationVersion = Seed.PublicationVersion + 1, History = [],
+            Variants = [.. variants], Listings = [.. variants.Where((_, i) => i % 2 == 0).Select(v => offer with { Quote = offer.Quote with { VariantId = v.Id } })] }, Cancel));
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<JsonNode> Read(string route) => (await client.GetFromJsonAsync<JsonNode>(route, Cancel))!;
+        static string[] Ids(JsonNode page) => [.. page["data"]!.AsArray().Select(r => (string)r!["variant"]!["id"]!)];
+        foreach (var (route, count) in new[] { ("products" + DestinationQuery, 23), ("products" + DestinationQuery + "&sort=price-asc", 23),
+            ("products" + DestinationQuery + "&form=in-ear", 8), ("search" + DestinationQuery + "&q=Studio", 23) })
+        {
+            var seen = new List<string>();
+            string? cursor = null;
+            for (int number = 1; number <= (count + 4) / 5; number++)
+            {
+                var page = await Read(route + "&limit=5&page=" + number);
+                var behind = await Read(route + "&limit=5" + (cursor == null ? "" : "&after=" + cursor));
+                Assert.Equal(Ids(behind), Ids(page));
+                Assert.Equal(count, (int)page["total"]!);
+                Assert.Equal(behind["nextCursor"] == null, page["nextCursor"] == null);
+                seen.AddRange(Ids(page));
+                // The cursor of a numbered page leads on as well.
+                cursor = (string?)page["nextCursor"];
+            }
+            Assert.Null(cursor);
+            Assert.Equal(count, seen.Distinct().Count());
+            Assert.Equal(count, seen.Count);
+            foreach (var number in new[] { (count + 4) / 5 + 1, 1000000 })
+            {
+                var after = await Read(route + "&limit=5&page=" + number);
+                Assert.Empty(after["data"]!.AsArray());
+                Assert.Equal(count, (int)after["total"]!);
+                Assert.Null(after["nextCursor"]);
+            }
+        }
+        // A number belongs to no version of the list. It opens after a change that ends every cursor.
+        var before = await Read("products" + DestinationQuery + "&limit=5&page=2");
+        Assert.True(await PublishAsync(writer, Seed with { PublicationVersion = Seed.PublicationVersion + 2, History = [],
+            Variants = [.. variants.Skip(5)], Listings = [] }, Cancel));
+        using var ended = await client.GetAsync("products" + DestinationQuery + "&limit=5&after=" + (string)before["nextCursor"]!, Cancel);
+        Assert.Equal(HttpStatusCode.Conflict, ended.StatusCode);
+        Assert.Equal(Ids(before), Ids(await Read("products" + DestinationQuery + "&limit=5&page=1")));
+        await app.StopAsync(Cancel);
+    }
+
+    [Fact]
     public async Task SearchKeepsShortNamesAndNumericIdentitiesDistinct()
     {
         var db = await Published();

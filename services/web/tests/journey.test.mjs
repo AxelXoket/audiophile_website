@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evidenceLifetime } from "../app/research.ts";
-import { arrival, entryTarget, entryUrl, googleSelection, pageHead, siteLead, homeAddress, linkTarget, ownAddress, topPlace, sections, workspace, workspaceUrl, homeMarket, publicId } from "../app/journey.ts";
+import { arrival, entryTarget, entryUrl, googleSelection, pageHead, siteLead, homeAddress, linkTarget, ownAddress, topPlace, sections, workspace, workspaceUrl, homeMarket, keepList, lastList, publicId } from "../app/journey.ts";
 import { displayTime } from "../app/catalog.ts";
 import { browseUrl, detailUrl } from "../app/catalogDesign.ts";
 
@@ -27,7 +27,7 @@ test("The home page, the catalog of a market and a product name their plainest a
 test("A page with nothing of its own, a search, a later page, a refused address and every page that is not for search have no address", () => {
   const words = "?market=DE&shipTo=FR&currency=EUR";
   for (const [path, search, name, failed] of [["/en/catalog", words, undefined, true], ["/tr/products/one", words, "Studio Reference 01", true],
-    ["/tr/products/one", words, undefined, false], ["/en/catalog", words + "&q=open", undefined, false], ["/en/catalog", words + "&after=cursor", undefined, false],
+    ["/tr/products/one", words, undefined, false], ["/en/catalog", words + "&q=open", undefined, false], ["/en/catalog", words + "&after=cursor", undefined, false], ["/en/catalog", words + "&page=2", undefined, false],
     ["/en/catalog", "?market=DE", undefined, false], ["/en/catalog", words + "&sort=best", undefined, false],
     ["/en/catalog/extra", words, undefined, false], ["/tr/products/one/two", words, "Studio Reference 01", false],
     ["/tr/compare", words + "&id=one&id=two", undefined, false], ["/tr/login", "", undefined, false], ["/en/register", "", undefined, false],
@@ -173,6 +173,10 @@ test("A place to return to is this site's catalog or product address, written ag
   const paged = catalogPlace.replace("?","?after=abc&");
   assert.deepEqual([ownAddress(paged+"#card-x.2"),ownAddress(paged,"tr"),ownAddress(paged,"en"),ownAddress(paged+"#card-x.2","en")],
     [paged+"#card-x.2",paged,catalogPlace.replace("/tr/","/en/"),productPlace.replace("/tr/","/en/")]);
+  // A number is the same page in both languages. It goes with the search words, since the list without them has other pages.
+  const numbered = catalogPlace.replace("&shipTo","&page=3&shipTo");
+  assert.deepEqual([ownAddress(numbered+"#card-x.2"),ownAddress(numbered+"#card-x.2","en"),ownAddress(numbered+"&q=open"),ownAddress(numbered+"&q=open#card-x.2")],
+    [numbered+"#card-x.2",numbered.replace("/tr/","/en/")+"#card-x.2",catalogPlace,productPlace]);
   // An address longer than a fragment may be is no place, and the same one under that length is.
   const shape = cursor => "/tr/catalog?after="+"a".repeat(cursor)+"&brand=acme&currency=EUR"+
     ["d","e","f","g"].map(letter => "&driver="+letter.repeat(100)).join("")+"&inStock=true&market=DE&shipTo=FR";
@@ -187,6 +191,38 @@ test("A place to return to is this site's catalog or product address, written ag
     assert.deepEqual([ownAddress(place.replace("?","/?")),ownAddress(place.replace("?","//?"))],[place,null]);
   assert.equal(outside.length,28);
   for (const link of [...outside,undefined]) for (const lang of [undefined,"tr","en"]) assert.equal(ownAddress(link,lang),null,String(link));
+});
+test("A model leads back to the list that this tab showed last, at its card",()=>{
+  const memory = new Map(), tab = { setItem:(key,value) => memory.set(key,value), getItem:key => memory.get(key) ?? null };
+  const whole = "/tr/catalog?currency=EUR&market=DE&shipTo=FR", list = catalogPlace.replace("&shipTo","&page=3&q=open+back&shipTo"), ids = ["a","x.2"];
+  assert.equal(lastList(whole,"x.2",tab),whole);
+  keepList(list,ids,tab);
+  assert.deepEqual([lastList(whole,"x.2",tab),lastList(whole,undefined,tab),lastList(whole.replace("/tr/","/en/"),"x.2",tab)],
+    [list+"#card-x.2",list,list.replace("/tr/","/en/")+"#card-x.2"]);
+  // A model that came another way leads to the whole catalog, and so does a list without a model.
+  assert.equal(lastList(whole,"x",tab),whole);
+  // A list of another market is not the way back, and neither is an address that the catalog does not read.
+  for (const other of [whole.replace("DE","TR"),whole.replace("FR","TR"),whole.replace("EUR","TRY")]) assert.equal(lastList(other,"x.2",tab),other);
+  keepList(list,[],tab);
+  assert.equal(lastList(whole,undefined,tab),whole);
+  keepList("/tr/catalog?after=abc&currency=EUR&market=DE&shipTo=FR",ids,tab);
+  assert.equal(lastList(whole,undefined,tab),whole);
+  for (const link of ["//example.org"+list,"https://example.org"+list,"/tr/catalog",list+"&next=1",list.replace("page=3","page=0"),productPlace,"",list+"&q=again"]) {
+    keepList(link,ids,tab);
+    assert.equal(lastList(whole,"x.2",tab),whole,link);
+  }
+  for (const text of ["","{}","null","5",list]) { memory.set("catalog.list",text); assert.equal(lastList(whole,"x.2",tab),whole,text); }
+  assert.equal(memory.size,1);
+});
+test("A tab that may keep nothing shows the catalog and leads back to all of it",()=>{
+  // Some browsers refuse the store itself and not only its use.
+  const own = Object.getOwnPropertyDescriptor(globalThis,"sessionStorage"), whole = "/tr/catalog?currency=EUR&market=DE&shipTo=FR";
+  Object.defineProperty(globalThis,"sessionStorage",{configurable:true,get() { throw new Error("denied"); }});
+  try {
+    assert.throws(() => sessionStorage,/denied/);
+    keepList(whole,["a"]);
+    assert.equal(lastList(whole,"a"),whole);
+  } finally { if (own) Object.defineProperty(globalThis,"sessionStorage",own); else delete globalThis.sessionStorage; }
 });
 test("Sign-in carries a place to return to only when it is this site's own",()=>{
   for (const lang of ["tr","en"]) for (const mode of ["login","register"]) {

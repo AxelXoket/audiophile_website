@@ -8,7 +8,7 @@ import { browseUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
 import { Pending, retryName } from "./Pending";
 import { useDeparture } from "./Studio";
-import { homeAddress, homeMarket, modelTitle, workspaceUrl } from "./journey";
+import { homeAddress, homeMarket, lastList, modelTitle, workspaceUrl } from "./journey";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Comments, useDrafts } from "./Comments";
@@ -136,7 +136,10 @@ function DetailPage({ params }: DetailProps) {
   // A page that lost its product still leads back to the market it was opened for.
   const market = useRef<string | undefined>(initial.ok ? undefined : initial.back);
   if (page) market.current = page.back;
-  const back = market.current ?? browseUrl(homeMarket(tr ? "tr" : "en"),{});
+  const whole = market.current ?? browseUrl(homeMarket(tr ? "tr" : "en"),{});
+  // The reader returns to the list that led here, at this model. Only the browser knows that list.
+  const [back, lead] = useState(whole);
+  useEffect(() => lead(lastList(whole,params.id)), [whole,params.id]);
   const query = page?.query;
   // The currency form comes with an offer, or once another currency was asked for. In the same document it stays, so a later read takes no words from a hand.
   const quoted = !!page && (!!page.offers?.length || !!page.source), [asked, ask] = useState(false), bare = !quoted && !asked;
@@ -229,7 +232,7 @@ function DetailPage({ params }: DetailProps) {
           <Save library={library} id={params.id} name={row.variant.model} page={page.query} tr={tr}/>
           <Compare lead={row.lowestTotal == null} picked={chosen.includes(params.id)} full={choice.full(params.id)} tr={tr} name={row.variant.model} toggle={() => choice.toggle(params.id!)}/>
           {chosen.includes(params.id) ? chosen.length > 1 ? <a href={comparison(chosen)}>{tr ? "Karşılaştırmayı aç" : "Open comparison"} ({chosen.length})</a> :
-            <a href={back}>{oneMore(tr)}</a> :
+            <a href={whole}>{oneMore(tr)}</a> :
             choice.full(params.id) && <a href={comparison(chosen)}>{tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison"}</a>}
         </div>}
         {/* A refused bookmark says so under the button that was pressed, and comes into view. */}

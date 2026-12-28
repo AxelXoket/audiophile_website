@@ -152,11 +152,12 @@ internal static class WebGateway
             var compare = kind == "html" && path.EndsWith("/compare", StringComparison.Ordinal);
             var detail = kind == "html" && path.Contains("/products/", StringComparison.Ordinal);
             // The pages that read a market: a catalog, a product and a comparison.
-            var priced = detail || compare || kind == "html" && path.EndsWith("/catalog", StringComparison.Ordinal);
+            var list = kind == "html" && path.EndsWith("/catalog", StringComparison.Ordinal);
+            var priced = detail || compare || list;
             bool Read(string key) => key is "market" or "shipTo" or "currency" or
                 "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
                 "inStock" or "sort" or "limit" or "after" or "q" ||
-                kind == "json" && key is "lang" or "sourceCurrency" ||
+                kind == "json" && key is "lang" or "sourceCurrency" || (kind == "json" || list) && key == "page" ||
                 compare && key == "id" || detail && key == "sourceCurrency" ||
                 path == "/account" && key is "verify" or "factor" ||
                 path is "/en/register" or "/tr/register" or "/en/login" or "/tr/login" && key == "verify" && request.Query[key] == "google";

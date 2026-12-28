@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.26.0
+  version: 1.27.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -23,6 +23,7 @@ paths:
         - $ref: '#/components/parameters/inStock'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/after'
+        - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/sort'
       responses:
         '200':
@@ -108,6 +109,7 @@ paths:
         - $ref: '#/components/parameters/inStock'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/after'
+        - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/sort'
       responses:
         '200':
@@ -245,6 +247,11 @@ components:
       in: query
       description: Opaque nextCursor from the same query. Restart from the first page on 409.
       schema: { type: string, minLength: 1, maxLength: 1024 }
+    page:
+      name: page
+      in: query
+      description: Number of the page, from 1 on, with limit models on each. Not together with after. A page after the last one answers 200 without a model.
+      schema: { type: integer, minimum: 1, maximum: 1000000 }
     driver:
       name: driver
       in: query

@@ -16,7 +16,7 @@ public sealed record CatalogQuery(string Lang, string Market, string ShipTo, str
         {
             bool filter = browse && key is "brand" or "form" or "driver" or "enclosure";
             if (!(key is "lang" or "market" or "shipTo" or "currency" ||
-                filter || browse && key is "sort" or "limit" or "after" or "maxTotal" or "maxWeight" or "inStock"
+                filter || browse && key is "sort" or "limit" or "after" or "page" or "maxTotal" or "maxWeight" or "inStock"
                 || search && key == "q" || prices && key == "sourceCurrency"))
                 throw new BadHttpRequestException("Unknown parameter.");
             if (!filter && values.Count != 1)

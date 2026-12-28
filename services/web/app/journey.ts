@@ -52,9 +52,9 @@ export function pageHead(path: string, search: string, tr: boolean, model?: stri
   try {
     const words = new URLSearchParams(search);
     if (place === "products") words.delete("sourceCurrency");
-    const { market, shipTo, currency, q, after } = parsePage(lang ?? "", words);
+    const { market, shipTo, currency, q, after, page } = parsePage(lang ?? "", words);
     // A search and a later page of the list belong to one visit. A filter and a sort lead back to the whole catalog.
-    if (place === "catalog" && id === undefined && q === undefined && after === undefined) return {
+    if (place === "catalog" && id === undefined && q === undefined && after === undefined && page === undefined) return {
       addresses: both(lang => browseUrl({ lang, market, shipTo, currency }, {})),
       description: tr ? "Kulaklık kataloğu. Markaya ve yerleşime göre süz, modelleri yan yana karşılaştır." :
         "The headphone catalog. Filter by brand and fit, and compare models side by side." };
@@ -106,6 +106,25 @@ export function topPlace(area: Area) {
   return ["premium","research","assistant","watches","notifications"].includes(area) ? "research" as const : "account" as const;
 }
 
+const listKey = "catalog.list";
+/** This tab remembers the list that it shows and its models, so each of them leads back to its page and its filters. */
+export function keepList(address: string, ids: string[], tab?: Pick<Storage,"setItem">) {
+  try { (tab ?? sessionStorage).setItem(listKey,JSON.stringify([address,...ids])); } catch { /* A restricted tab leads back to the whole catalog. */ }
+}
+/** The list that this tab showed last, for an address of the whole catalog. A model finds it at its own card, and only when the list held it. It is
+    written again from its parts, in the language of that address. A list of another market or without a model is not the way back. */
+export function lastList(whole: string, id?: string, tab?: Pick<Storage,"getItem">): string {
+  try {
+    const [kept, ...ids] = JSON.parse((tab ?? sessionStorage).getItem(listKey)!);
+    if (id === undefined ? !ids.length : !ids.includes(id)) return whole;
+    const parts = (address: string) => new URLSearchParams(/^\/(?:tr|en)\/catalog\?(.*)$/.exec(address)![1]);
+    const lang = whole.slice(1,3), here = parsePage(lang,parts(whole)), list = parsePage(lang,parts(kept));
+    if (list.market === here.market && list.shipTo === here.shipTo && list.currency === here.currency)
+      return browseUrl(list,{ page:list.page }) + (id === undefined ? "" : "#" + cardAnchor(id));
+  } catch { /* No list was shown, or its address is not one that the catalog reads. */ }
+  return whole;
+}
+
 export type Entry = "login" | "register";
 
 // No fragment, and no address inside one, is longer than this.
@@ -122,10 +141,10 @@ export function ownAddress(link: unknown, lang?: Page["lang"]): string | null {
     if (place === "catalog") {
       const page = parsePage(lang ?? language, query);
       // Search words stay on the catalog page, and a cursor belongs to one list in one language. Without either the
-      // card may stand on another page of the list, so the page of its model is the place.
+      // card may stand on another page of the list, so the page of its model is the place. A number is the same page in both languages.
       const whole = page.q === undefined && (page.after === undefined || page.lang === language);
       if (!whole && card !== undefined) return detailUrl(page, card);
-      const list = publicQuery({ ...page, q:undefined, after:whole ? page.after : undefined });
+      const list = publicQuery({ ...page, q:undefined, after:whole ? page.after : undefined, page:whole ? page.page : undefined });
       // A number that the catalog writes in a form it does not read back makes no address.
       parsePage(page.lang, new URLSearchParams(list));
       return "/" + page.lang + "/catalog?" + list + (card === undefined ? "" : "#" + cardAnchor(card));

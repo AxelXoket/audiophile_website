@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Catalog.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
@@ -12,6 +13,10 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
     string[] Drivers, string[] Enclosures, decimal? MaxWeight, decimal? MaxTotal, bool InStock, bool ByPrice,
     int Limit, bool Facets, PageAnchor? After)
 {
+    /// <summary>The number of the page from the first one on. A page after a cursor has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Page { get; init; }
+
     private static BadHttpRequestException Invalid() => new("Invalid catalog page.", 422);
 
     public static BrowseRequest Parse(CatalogQuery context, IQueryCollection query, bool facets)
@@ -25,15 +30,22 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
                 out var value) || value is <= 0 or > 1000000000) throw Invalid();
             return value;
         }
-        int limit = 24;
-        if (query.ContainsKey("limit") && (!int.TryParse(query["limit"], NumberStyles.None,
-            CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 50)) throw Invalid();
-        if (facets && (query.ContainsKey("after") || query.ContainsKey("limit")) ||
+        int? Count(string key, int most)
+        {
+            if (!query.ContainsKey(key)) return null;
+            if (!int.TryParse(query[key], NumberStyles.None, CultureInfo.InvariantCulture, out var value) ||
+                value < 1 || value > most) throw Invalid();
+            return value;
+        }
+        int? limit = Count("limit", 50), page = Count("page", 1000000);
+        // A page stands behind a cursor or has a number.
+        if (page != null && query.ContainsKey("after") ||
+            facets && (page != null || query.ContainsKey("after") || query.ContainsKey("limit")) ||
             query["inStock"].ToString() is not ("" or "true" or "false")) throw Invalid();
         string text = query["q"].ToString().Normalize().Trim();
         var request = new BrowseRequest(context.Lang, text, CatalogQuery.SearchTerm(text), Choices("brand"),
             Choices("form"), Choices("driver"), Choices("enclosure"), Amount("maxWeight"), Amount("maxTotal"),
-            query["inStock"] == "true", query["sort"] == "price-asc", limit, facets, null);
+            query["inStock"] == "true", query["sort"] == "price-asc", limit ?? 24, facets, null) { Page = page };
         if (!query.ContainsKey("after")) return request;
         try
         {
@@ -49,7 +61,7 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
     }
 
     private string Key(CatalogQuery context) => Convert.ToHexStringLower(SHA256.HashData(
-        JsonSerializer.SerializeToUtf8Bytes(new { context, query = this with { After = null } })));
+        JsonSerializer.SerializeToUtf8Bytes(new { context, query = this with { After = null, Page = null } })));
 
     public string? Next(CatalogQuery context, Snapshot snapshot, CatalogWindow window)
     {
@@ -92,7 +104,7 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
             .ThenBy(Priority)
             .ThenBy(v => v.Model, StringComparer.Ordinal).ThenBy(v => v.Id, StringComparer.Ordinal)
             .Select(v => v.Id).ToArray();
-        var index = After == null ? 0 : Array.IndexOf(sorted, After.Id) + 1;
+        var index = After == null ? ((Page ?? 1) - 1) * Limit : Array.IndexOf(sorted, After.Id) + 1;
         return new(sorted.Skip(index).Take(Limit).ToArray(), sorted.Length > index + Limit, until, [], [],
             After != null && index == 0, eligible.Length);
     }

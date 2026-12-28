@@ -98,6 +98,11 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
         if (key === "limit") check(/^\d+$/.test(value) && Number.isInteger(+value) && +value >= 1 && +value <= pageLimit, 400);
         page[key] = Number(value);
         break;
+      case "page":
+        // The first page has one address, without its number. A page behind a cursor has no number.
+        check(/^\d+$/.test(value) && +value >= 1 && +value <= 1e6 && !params.has("after"), 400);
+        if (+value > 1) page.page = +value;
+        break;
       default: throw new CatalogError(400);
     }
   }

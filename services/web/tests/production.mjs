@@ -1622,6 +1622,8 @@ try {
     sameSize(loading,notFound);
     if(process.env.WEB_CAPTURE) await writeFile(join(process.env.WEB_CAPTURE,"detail-states.json"),
       JSON.stringify({blankSize,loading,readySize,notFound,guestLayout}));
+    // The discussion below shows a wave of its own until it has arrived.
+    await upcoming.getByRole("link",{name:"Yorum yapmak için giriş yap"}).waitFor();
     assert.equal(await openDetail.locator("figure,figcaption,img,canvas").count(),0);
     await productScreen(upcoming,"tr-404");
     stage="late authorized image during an interrupted visit";
@@ -2008,6 +2010,19 @@ try {
   await page.locator("li a").first().waitFor();
   assert.equal(await page.locator("li").count(), 1);
   passed("restart a stale cursor with its language, market, destination and limit");
+  // A number passes the gateway in the document and in the page's own reads, and the real service answers it.
+  stage = "numbered page";
+  const model = () => page.locator("ul li h2").first().innerText(), opening = await model();
+  await page.getByRole("link",{ name:"Sonraki", exact:true }).click();
+  await page.waitForURL(url => url.searchParams.get("page") === "2" && url.searchParams.get("limit") === "1");
+  await page.waitForFunction(before => { const name = document.querySelector("ul li h2")?.innerText; return name && name !== before; },opening);
+  const asked = page.waitForResponse(answer => { const url = new URL(answer.url()); return url.pathname === "/api/v1/products" && url.searchParams.get("page") === "2"; });
+  await page.reload();
+  assert.equal((await asked).status(),200);
+  await page.getByRole("link",{ name:"Önceki", exact:true }).click();
+  await page.waitForFunction(before => document.querySelector("ul li h2")?.innerText === before,opening);
+  assert.ok(!page.url().includes("page="));
+  passed("a numbered page opens through the gateway, and the one before it leads back");
   assert.equal(reservations.length,0);
   assert.equal(failures.length, 0);
   assert.equal(rejected.length, 0);

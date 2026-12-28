@@ -82,7 +82,8 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
         const expired = error instanceof CatalogError && error.status === 409 && url.searchParams.has("after");
         url.searchParams.delete("after");
         flushSync(() => setState({ page, hidden: !page && !error, restart: expired ? url.href : undefined, error: page ? undefined : error }));
-        if (page && !shown && top) way = goTo(top);
+        // The top of a page is a place too, also when its address names a card or the list.
+        if (page && !shown && top !== undefined) way = goTo(top);
         shown = !!page;
         // Only restore a lost proof focus inside the same surviving product.
         if (page && article?.isConnected && !proof?.isConnected && document.activeElement === document.body &&

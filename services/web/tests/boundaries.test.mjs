@@ -60,10 +60,20 @@ const api = (data, act = () => {}, displayUntil = "2026-12-19T00:01:00Z") => cat
 test("filter values match the normalized public query", async () => {
   const parsed = parsePage("en", new URLSearchParams("market=de&shipTo=TR&currency=EUR&brand=b&brand=A&brand=B&limit=2&after=old"));
   let url;
-  await api({ brands: [], forms: [] }, req => url = new URL(req.url)).filters(parsed, signal);
+  await api({ brands: [], forms: [] }, req => url = new URL(req.url)).filters({ ...parsed, page: 3 }, signal);
   assert.deepEqual(url.searchParams.getAll("brand"), ["a", "b"]);
-  assert.equal(url.searchParams.has("limit") || url.searchParams.has("after"), false);
+  assert.equal(["limit", "after", "page"].some(key => url.searchParams.has(key)), false);
   assert.deepEqual([...url.searchParams.keys()], [...url.searchParams.keys()].sort());
+});
+test("a page has a number from 1 on, and the first one goes without it", async () => {
+  const read = words => parsePage("en", new URLSearchParams("market=DE&shipTo=TR&currency=EUR&" + words)).page;
+  assert.deepEqual(["", "page=1", "page=01", "page=2", "page=1000000"].map(read), [undefined, undefined, undefined, 2, 1000000]);
+  for (const words of ["page=0", "page=-1", "page=1.5", "page=2e1", "page=1000001", "page=", "page=two", "page=2&page=3", "page=2&after=x", "page=1&after=x"])
+    assert.throws(() => read(words), { status: 400 }, words);
+  // The number is asked for as it is written, beside the number of models on a page.
+  let url;
+  await api([], req => url = new URL(req.url)).browse({ ...context, page: 3, limit: 36 }, signal);
+  assert.deepEqual([url.searchParams.get("page"), url.searchParams.get("limit")], ["3", "36"]);
 });
 test("reject fractional integer spelling", () => {
   assert.throws(() => parsePage("en", new URLSearchParams("market=de&shipTo=tr&currency=eur&limit=1.0")), { status: 400 });

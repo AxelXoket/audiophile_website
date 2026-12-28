@@ -39,6 +39,7 @@
       transition: translate 280ms var(--motion);
     }
     &.nextLink:hover:not(:focus-visible) > svg { translate: 2px 0; }
+    &.nextLink[data-step="back"]:hover:not(:focus-visible) > svg { translate: -2px 0; }
     &.backLink:hover:not(:focus-visible) > svg { translate: -2px 0; }
     &.topLink:hover:not(:focus-visible) > svg { translate: 0 -2px; }
   }

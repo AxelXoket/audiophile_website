@@ -149,6 +149,9 @@ test("Preserve a literal plus and the market while resetting pagination", () => 
   const url = new URL(browseUrl({...choice, after:"expired"},{q:"ATH-CKS30TW+"}),"https://catalog.example");
   assert.equal(url.searchParams.get("q"),"ATH-CKS30TW+");
   assert.equal(url.searchParams.has("after"),false);
+  // A changed list opens at its first page. A page is kept or chosen only by its name.
+  const page = changes => new URL(browseUrl({...choice,page:3},changes),"https://catalog.example").searchParams.get("page");
+  assert.deepEqual([{},{brand:["acme"]},{sort:"price-asc"},{lang:"en"},{lang:"en",page:3},{page:4},{page:undefined}].map(page),[null,null,null,null,"3","4",null]);
   assert.match(detailUrl({...choice, q:"demo"},"test"),/^\/tr\/products\/test\?.*currency=TRY/);
 });
 

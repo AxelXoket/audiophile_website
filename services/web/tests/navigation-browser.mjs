@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { address, clocked, documentFor, learn, modelName, openSite, parallel, productReply, settled } from "./local-site.mjs";
+import { address, clocked, documentFor, learn, modelName, openSite, origin, parallel, productReply, settled } from "./local-site.mjs";
 import { markFiles } from "./screen-matrix.mjs";
 import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
 import { options } from "../app/catalogDesign.ts";
@@ -1746,6 +1746,266 @@ check("a reader who comes back to a list stands where the reading stopped",async
     await stand(0,"a new visit");
     const stored = await page.evaluate(() => sessionStorage.getItem("catalog.places"));
     assert.ok(JSON.parse(stored).length && !/http|TRY/.test(stored),stored);
+    await ctx.close();
+  }
+});
+
+/** A catalog with a number of models that a scenario may change. It counts them unless it is told to be silent, and one of its models has a page of its own. */
+const leaves = state => (request,url) => {
+  if (!/^\/api\/v1\/(products|search)$/.test(url.pathname)) return undefined;
+  const words = url.searchParams, limit = +(words.get("limit") ?? 24), from = +(words.get("after") ?? (+(words.get("page") ?? 1)-1)*limit);
+  const all = Array.from({length:state.count},(_,i) => i === 40 ? invented("one","Reference 01") : invented("leaf-"+i,"Leaf "+i)), reply = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
+  return {...reply,json:{...reply.json,data:all.slice(from,from+limit),nextCursor:from+limit < state.count ? String(from+limit) : null,...(state.silent ? {} : {total:state.count})}};
+};
+/** What the row under the list offers: each word or number with the page it leads to, "now" for this page and null for a way that is closed. */
+const steps = page => page.getByRole("navigation",{name:/^(Sayfalar|Pages)$/}).locator(":scope > *").evaluateAll(nodes => nodes.map(node => [node.innerText.trim(),
+  node.ariaCurrent === "page" ? "now" : node.ariaDisabled === "true" || !node.hasAttribute("href") ? null : new URL(node.href).searchParams.get("page") ?? "first"]));
+/** How far the top of the list stands under the top of the window. */
+const listTop = page => page.locator("#list").evaluate(node => node.getBoundingClientRect().top);
+
+check("the catalog leads through its pages by their numbers, each from its first model on",async () => {
+  for (const [lang,width] of [["tr",1280],["en",1280],["tr",390],["tr",320],["en",320]]) {
+    const tr = lang === "tr", [back,on] = tr ? ["Önceki","Sonraki"] : ["Previous","Next"], where = lang+" "+width;
+    const {ctx,page} = await open("guest",{viewport:{width,height:800}},"/"+lang,leaves({count:100}));
+    const own = "&brand=studio&form=over-ear&sort=price-asc", first = address("/"+lang+"/catalog")+own;
+    const nav = page.getByRole("navigation",{name:tr ? "Sayfalar" : "Pages",exact:true}), press = name => nav.getByRole("link",{name,exact:true}).click();
+    /** The page stands at its first model, and every link of the row keeps the filters, the order and the market. */
+    const stands = async (number,count,row) => {
+      await page.waitForURL(url => (url.searchParams.get("page") ?? "1") === String(number));
+      await settled(page);
+      assert.deepEqual([await steps(page),await page.locator("article").count(),await page.locator("li[id^=card-]").first().getAttribute("id")],[row,count,"card-leaf-"+(number-1)*36],where+" page "+number);
+      const bare = link => { const url = new URL(link); url.searchParams.delete("page"); return [...url.searchParams].map(String).sort(); };
+      for (const link of await nav.locator("a[href]").evaluateAll(nodes => nodes.map(node => node.href))) assert.deepEqual([bare(link),new URL(link).hash],[bare(first),"#list"],link);
+      const boxes = await nav.locator(":scope > *").evaluateAll(nodes => nodes.map(node => { const {left,right,top,width,height} = node.getBoundingClientRect(); return {left,right,top,width,height}; }));
+      assert.ok(boxes.every(box => box.width >= 43.99 && box.height >= 43.99 && near(box.top,boxes[0].top) && box.left >= 0 && box.right <= width),where+" "+JSON.stringify(boxes));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),where+" overflow");
+    };
+    const atList = async () => { const top = await listTop(page); assert.ok(top >= 0 && top <= 30 && await page.evaluate(() => scrollY) > 0,where+" list at "+top); };
+    const closed = name => nav.getByRole("link",{name,exact:true,disabled:true}).count();
+    await page.goto(first);
+    assert.deepEqual([await closed(back),await closed(on)],[1,0],where);
+    await stands(1,36,[[back,null],["1","now"],["2","2"],[on,"2"]]);
+    await press(on);
+    await stands(2,36,[[back,"first"],["1","first"],["2","now"],["3","3"],[on,"3"]]); await atList();
+    // The other language opens the same page. A filter that is taken back and a new search start at the first one.
+    const other = new URL(await page.locator("header a[hreflang]").getAttribute("href"),first);
+    assert.deepEqual([other.pathname,other.searchParams.get("page"),other.searchParams.get("brand")],["/"+(tr ? "en" : "tr")+"/catalog","2","studio"],where);
+    const fresh = await page.locator("main a[aria-label*=studio], a[aria-label*=studio]").first().getAttribute("href");
+    assert.ok(!/page=/.test(fresh),fresh);
+    assert.equal(await page.locator("form[role=search] input[name=page]").count(),0);
+    // The place inside a numbered page survives a reload and the way back from a model.
+    const held = async (way,step) => { await way(); await page.waitForFunction(() => Math.abs(scrollY-1500) <= 1,undefined,{timeout:3000}).catch(() => {});
+      assert.ok(near(await page.evaluate(() => scrollY),1500),where+" "+step+" at "+await page.evaluate(() => scrollY)); };
+    await held(() => page.evaluate(() => scrollTo({top:1500,behavior:"instant"})),"a scroll");
+    await held(() => page.reload(),"a reload");
+    await page.locator("#card-one a:has(h2)").evaluate(link => link.click());
+    await page.waitForURL(url => url.pathname.includes("/products/")); await settled(page);
+    await held(() => page.goBack(),"a model and Back");
+    await press((tr ? "Sayfa " : "Page ")+3);
+    await stands(3,28,[[back,"2"],["2","2"],["3","now"],[on,null]]); await atList();
+    assert.deepEqual([await closed(back),await closed(on)],[0,1],where);
+    await press(back); await stands(2,36,[[back,"first"],["1","first"],["2","now"],["3","3"],[on,"3"]]); await atList();
+    await press((tr ? "Sayfa " : "Page ")+1); await stands(1,36,[[back,null],["1","now"],["2","2"],[on,"2"]]); await atList();
+    assert.equal(page.url(),first.split("?")[0]+"?"+new URLSearchParams([...new URL(first).searchParams].sort(([a],[b]) => a < b ? -1 : 1))+"#list");
+    // A reader who went up to the top of the page finds the top again.
+    await page.evaluate(() => scrollTo({top:0,behavior:"instant"}));
+    await page.reload(); await settled(page); await page.locator("article").nth(35).waitFor();
+    assert.equal(await page.evaluate(() => scrollY),0,where);
+    // Only a way that leads on meets the pointer, and the current number differs from the others without its colour too.
+    assert.deepEqual(await nav.locator(":scope>*").evaluateAll(nodes => { nodes[0].scrollIntoView({block:"center",behavior:"instant"});
+      return nodes.map(node => { const {left,top,width,height} = node.getBoundingClientRect(); return [node.hasAttribute("href"),node.contains(document.elementFromPoint(left+width/2,top+height/2))]; }).filter(([href,met]) => href !== met); }),[],where);
+    await page.emulateMedia({forcedColors:"active"});
+    const rims = await nav.locator(":scope>:not([data-step])").evaluateAll(nodes => nodes.map(node => [node.hasAttribute("aria-current"),getComputedStyle(node).borderTopColor]));
+    assert.equal(new Set(rims.filter(([now]) => !now).map(([,rim]) => rim)).size,1,where); assert.notEqual(rims.find(([now]) => now)[1],rims.find(([now]) => !now)[1],where+" "+rims);
+    await page.emulateMedia({forcedColors:"none"});
+    // A list that waits for a read of its own, here in the wide layout, opens at its first model as well.
+    await page.evaluate(() => sessionStorage.setItem("catalog.layout","list"));
+    await press(on); await stands(2,36,[[back,"first"],["1","first"],["2","now"],["3","3"],[on,"3"]]); await atList();
+    assert.equal(await page.locator("#list").getAttribute("data-list"),"true");
+    await ctx.close();
+  }
+});
+
+check("a list of one page has no numbers, a service that does not count names the page after this one, and an old link goes on by its cursor",async () => {
+  const state = {count:36}, {ctx,page} = await open("guest",{},"/en",leaves(state)), list = address("/en/catalog");
+  const at = async link => { await page.goto(link); await settled(page); await page.locator("article").first().waitFor(); return steps(page); };
+  assert.deepEqual(await at(list),[]);
+  state.count = 37;
+  assert.deepEqual(await at(list),[["Previous",null],["1","now"],["2","2"],["Next","2"]]);
+  Object.assign(state,{count:100,silent:true});
+  assert.deepEqual(await at(list),[["Previous",null],["1","now"],["2","2"],["Next","2"]]);
+  assert.deepEqual(await at(list+"&page=3"),[["Previous","2"],["2","2"],["3","now"],["Next",null]]);
+  for (state.silent of [true,false]) {
+    assert.equal((await at(list+"&after=36")).length,1);
+    const next = page.getByRole("link",{name:"Next",exact:true});
+    assert.equal(new URL(await next.getAttribute("href"),list).searchParams.get("after"),"72");
+    assert.equal(new URL(await page.getByRole("link",{name:"First page",exact:true}).getAttribute("href"),list).href,list);
+  }
+  await ctx.close();
+});
+
+check("a page past the end of the list leads to the last one, and a number that is none is refused",async () => {
+  for (const [lang,said,name] of [["tr","Bu sayfada model kalmadı","Son sayfayı aç"],["en","No models are left on this page","Open the last page"]]) {
+    const state = {count:100}, {ctx,page} = await open("guest",{},"/"+lang,leaves(state)), list = address("/"+lang+"/catalog");
+    const word = page.getByRole("heading",{name:said,exact:true}), way = page.getByRole("link",{name,exact:true});
+    await clocked(page);
+    assert.equal((await page.goto(list+"&page=9")).status(),200); await settled(page);
+    await word.waitFor();
+    assert.deepEqual([await page.locator("article").count(),await steps(page)],[0,[]]);
+    await way.click();
+    await page.waitForURL(url => url.searchParams.get("page") === "3" && url.hash === "#list");
+    await page.locator("article").nth(27).waitFor();
+    // The list becomes shorter while its last page is open.
+    state.count = 30;
+    await page.clock.fastForward(60_000);
+    await word.waitFor();
+    await way.click();
+    await page.waitForURL(url => !url.searchParams.has("page"));
+    await page.locator("article").nth(29).waitFor();
+    // A filter that no model matches says so on every page.
+    state.count = 0;
+    await page.goto(list+"&brand=acme&page=2"); await settled(page);
+    const none = page.getByRole("heading",{name:lang === "tr" ? "Eşleşme bulunamadı" : "No results",exact:true});
+    await none.waitFor();
+    // The way back up reaches the words that stand in the place of the models.
+    await page.setViewportSize({width:1280,height:330});
+    await page.evaluate(() => scrollTo({top:document.documentElement.scrollHeight,behavior:"instant"}));
+    const low = await page.evaluate(() => scrollY);
+    await page.getByRole("button",{name:lang === "tr" ? "Başa dön" : "Back to top",exact:true}).click();
+    await page.waitForFunction(low => scrollY < low,low);
+    await page.waitForFunction(() => { const top = document.getElementById("list").getBoundingClientRect().top; return top >= 0 && top <= 30; });
+    const words = await none.boundingBox(); assert.ok(words.y >= 0 && words.y+words.height <= 330,JSON.stringify(words));
+    await page.setViewportSize({width:1280,height:800});
+    for (const bad of ["page=0","page=1.5","page=two","page=2&after=36"]) {
+      assert.equal((await page.goto(list+"&"+bad)).status(),400,bad);
+      assert.equal(await page.locator("article").count(),0,bad);
+    }
+    await ctx.close();
+  }
+});
+
+check("the way back up glides to the first model and takes the keyboard there, and jumps where motion is unwelcome",async () => {
+  for (const [width,reducedMotion] of [[1280,"no-preference"],[390,"no-preference"],[1280,"reduce"]]) {
+    const {ctx,page} = await open("guest",{viewport:{width,height:800},reducedMotion},"/tr",leaves({count:100})), where = width+" "+reducedMotion;
+    await page.goto(address("/tr/catalog")); await settled(page);
+    const up = page.getByRole("button",{name:"Başa dön",exact:true});
+    await page.locator("article").nth(35).waitFor();
+    for (const key of [false,true]) {
+      await page.evaluate(() => scrollTo({top:document.documentElement.scrollHeight,behavior:"instant"}));
+      await up.focus();
+      await page.evaluate(() => {
+        window.way = [scrollY];
+        const read = () => { window.way.push(scrollY); if (window.way.length < 400) requestAnimationFrame(read); };
+        addEventListener("scroll",() => requestAnimationFrame(read),{once:true});
+      });
+      if (key) await page.keyboard.press("Enter"); else await up.click();
+      // The place is reached once the glide has ended. A second one that starts before would be a different case.
+      await page.waitForFunction(() => { const {top} = document.getElementById("list").getBoundingClientRect(); return top >= 0 && top <= 30 && window.way.length > 9 && window.way.at(-1) === window.way.at(-9); });
+      const way = await page.evaluate(() => window.way), between = new Set(way.filter(y => y < way[0]-1 && y > way.at(-1)+1)).size;
+      assert.ok(way.every((y,i) => !i || y <= way[i-1]+1),where+" turned round "+way.join());
+      if (reducedMotion === "reduce") assert.equal(between,0,where+" "+way.join()); else assert.ok(between >= 5,where+" jumped "+way.join());
+      // The place is the list and not the top of the page.
+      assert.ok(await page.evaluate(() => scrollY) > 50,where);
+      assert.equal(await page.evaluate(() => document.activeElement.id),"card-leaf-0",where);
+    }
+    await page.keyboard.press("Tab");
+    assert.ok(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.closest("li")?.id === "card-leaf-0" && document.activeElement.matches("a,button")),where);
+    await ctx.close();
+  }
+});
+
+check("a model leads back to the page, the filters and the card it was opened from",async () => {
+  for (const [lang,name] of [["tr","Kataloğa dön"],["en","Back to catalog"]]) {
+    const other = lang === "tr" ? "en" : "tr", {ctx,page} = await open("guest",{},"/"+lang,leaves({count:100}));
+    const whole = address("/"+lang+"/catalog"), words = link => { const url = new URL(link,whole); return [url.pathname,url.hash,...[...url.searchParams].map(String).sort()]; };
+    const back = page.getByRole("link",{name,exact:true}).first(), leads = async (link,where) => {
+      await page.waitForFunction(([name,hash]) => [...document.querySelectorAll("a")].find(node => node.innerText.trim() === name)?.hash === hash,[name,new URL(link).hash]);
+      assert.deepEqual(words(await back.getAttribute("href")),words(link),where);
+    };
+    // Without a list in this tab the whole catalog is the way back.
+    await page.goto(address("/"+lang+"/products/one")); await settled(page);
+    await leads(whole,"no list");
+    const list = whole+"&brand=studio&q=reference&page=2";
+    await page.goto(list); await settled(page);
+    await page.locator("#card-one a:has(h2)").click();
+    await page.waitForURL(url => url.pathname.includes("/products/one")); await settled(page);
+    await leads(list+"#card-one","a model");
+    await back.click();
+    await page.waitForURL(url => url.searchParams.get("page") === "2"); await settled(page);
+    const {top,bottom} = await page.locator("#card-one").evaluate(node => node.getBoundingClientRect().toJSON());
+    assert.ok(top >= 0 && bottom <= 800,lang+" card at "+top+" to "+bottom);
+    // A comparison has no card of its own. The other language and a missing model keep the list, and another market does not.
+    await page.goto(address("/"+lang+"/compare")); await settled(page);
+    await leads(list,"a comparison");
+    await page.goto(address("/"+lang+"/products/none")); await settled(page);
+    await leads(whole,"a model that was not in the list");
+    // A second model for a comparison comes from the whole catalog.
+    await page.goto(address("/"+lang+"/products/one")); await settled(page);
+    await leads(list+"#card-one","the model again");
+    await page.getByRole("button",{name:lang === "tr" ? /^Karşılaştır/ : /^Compare/}).first().click();
+    const second = page.getByRole("link",{name:lang === "tr" ? "Bir model daha seç" : "Choose one more",exact:true});
+    assert.deepEqual(words(await second.getAttribute("href")),words(whole));
+    await page.goto(origin+"/"+lang+"/products/one?market=DE&shipTo=FR&currency=EUR"); await settled(page);
+    await leads(origin+"/"+lang+"/catalog?market=DE&shipTo=FR&currency=EUR","another market");
+    await page.goto(address("/"+other+"/products/one")); await settled(page);
+    await page.waitForFunction(() => [...document.querySelectorAll("a")].some(node => node.hash === "#card-one"));
+    assert.equal(new URL(await page.locator("a[href$='#card-one']").first().getAttribute("href"),whole).pathname,"/"+other+"/catalog");
+    await ctx.close();
+  }
+});
+
+check("a row of the wide list opens its model from every empty place, and what has a use of its own keeps it",async () => {
+  const seen = "2026-12-20T11:00:00Z", later = "2026-12-20T13:00:00Z";
+  const proofs = kind => ["a","b"].map(source => ({source,sourceVersion:1,fieldVersion:1,license:"Test",observedAt:seen,expiresAt:later,url:"https://"+source+".example/"+kind,digest:source.repeat(64)}));
+  const rich = {identitySources:[{variantId:"one",source:"Index",manufacturer:false,url:"https://identity.example/one",checkedAt:seen,expiresAt:later}],
+    fields:[["device-plug","3.5mm"],["wireless","bluetooth"]].map(([kind,label]) => ({value:{kind,label,unit:"category",revision:"v1",number:null,curve:null},incompatibleWith:[],proofs:proofs(kind)}))};
+  const rows = [invented("one","Reference 01",rich),invented("two","A longer name that takes two lines on a phone"),invented("three","Third")];
+  for (const [width,lang] of [[1280,"tr"],[1000,"en"],[700,"tr"],[390,"tr"],[320,"en"]]) {
+    const tr = lang === "tr", where = lang+" "+width, {ctx,page} = await open("guest",{viewport:{width,height:900}},"/"+lang,listed(() => rows)), list = address("/"+lang+"/catalog");
+    const wide = async () => { await page.goto(list); await settled(page); await page.locator("article").nth(2).waitFor();
+      if (await page.locator("#list").getAttribute("data-list") !== "true") await page.getByRole("button",{name:tr ? "Liste" : "List",exact:true}).click();
+      await page.locator("#list[data-list=true]").waitFor(); };
+    await wide();
+    // What lies on top at every fourth pixel of a row: the link of the name, or a control that a reader can see there.
+    const read = () => page.locator("article").evaluateAll(cards => cards.map(card => {
+      card.scrollIntoView({block:"center",behavior:"instant"});
+      const {left,top,right,bottom} = card.getBoundingClientRect(), link = card.querySelector("a:has(h2)"), lost = [], empty = [], own = new Set();
+      for (let y = Math.ceil(top)+2; y < bottom-2; y += 4) for (let x = Math.ceil(left)+2; x < right-2; x += 4) {
+        const hit = document.elementFromPoint(x,y)?.closest("a,button,label,summary,details");
+        if (hit === link) { const r = link.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) empty.push([x,y]); }
+        else if (hit && card.contains(hit)) own.add(hit); else lost.push([x,y]);
+      }
+      const uses = [...card.querySelectorAll("a[href]:not(:has(h2)),button,label,summary")].filter(node => node.checkVisibility());
+      return {lost,empty,covered:uses.filter(node => { const {left,top,width,height} = node.getBoundingClientRect(); const at = document.elementFromPoint(left+width/2,top+height/2); return !node.contains(at); }).map(node => node.innerText || node.ariaLabel),uses:uses.length,own:own.size};
+    }));
+    // The maker, the name and the fit stand under each other from one edge, and the maker keeps one line beside a long name.
+    const words = await page.locator("article a:has(h2)").evaluateAll(links => links.map(link => { const [maker,name,fit] = [...link.children].filter(node => node.localName !== "svg").map(node => node.getBoundingClientRect());
+      return [maker.left === name.left && name.left === fit.left,maker.bottom <= name.top && name.bottom <= fit.top,maker.height < 24]; }));
+    assert.deepEqual(words,Array(3).fill([true,true,true]),where);
+    const said = await read();
+    assert.deepEqual(said.map(({lost,covered}) => [lost.length,covered]),[[0,[]],[0,[]],[0,[]]],where+" "+JSON.stringify(said.map(({lost,covered}) => [lost.slice(0,3),covered])));
+    assert.ok(said.every(({empty,own}) => empty.length > 20 && own >= 4) && said[0].uses > said[1].uses,where+" "+JSON.stringify(said.map(({empty,uses,own}) => [empty.length,uses,own])));
+    // An empty place shows the hand, lights the arrow of the name and opens the model. The middle button opens it beside this page.
+    const {empty} = (await read())[0], [x,y] = empty[Math.floor(empty.length/2)];
+    await page.locator("article").first().evaluate(card => card.scrollIntoView({block:"center",behavior:"instant"}));
+    assert.equal(await page.evaluate(([x,y]) => getComputedStyle(document.elementFromPoint(x,y)).cursor,[x,y]),"pointer",where);
+    await page.mouse.click(x,y);
+    await page.waitForURL(url => url.pathname === "/"+lang+"/products/one");
+    // Each control does its own work and the page stays.
+    await wide();
+    const card = page.locator("article").first(), stays = async step => assert.equal(new URL(page.url()).pathname,"/"+lang+"/catalog",where+" "+step);
+    await card.locator("summary").click(); await card.locator("details[open]").waitFor(); await stays("connections");
+    assert.deepEqual((await read())[0].covered,[],where+" open connections");
+    await card.locator("label").click(); assert.ok(await card.locator("input[type=checkbox]").isChecked()); await stays("comparison");
+    for (const name of [tr ? "Hızlı bak" : "Quick view",(tr ? "Hızlı incele " : "Quick view ")+"Reference 01"]) {
+      await card.getByRole("button",{name,exact:true}).click();
+      await page.locator("dialog[open]").waitFor(); await stays(name);
+      await page.keyboard.press("Escape"); await page.locator("dialog[open]").waitFor({state:"detached"});
+    }
+    // The cards of the grid keep the link on the name alone.
+    await page.getByRole("button",{name:tr ? "Izgara" : "Grid",exact:true}).click();
+    await page.locator("#list[data-list=false]").waitFor();
+    assert.ok(await page.locator("article").first().evaluate(card => { const facts = card.querySelector("[class*=_facts_]").getBoundingClientRect(); return !document.elementFromPoint(facts.right-3,facts.bottom-3)?.closest("a"); }),where+" grid");
     await ctx.close();
   }
 });
