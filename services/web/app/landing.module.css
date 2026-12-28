@@ -95,7 +95,9 @@
   --wide:22.8cqw;--mid:.42;--gain:1.24;--faint:.11;
   position:absolute;pointer-events:none;top:var(--latitude);left:50%;width:var(--wide);aspect-ratio:1;margin:calc(var(--wide)/-2);
   opacity:clamp(var(--faint),calc(var(--mid) + var(--gain)*var(--z)),1);z-index:calc(100 + 90*var(--z));
-  transform:translate3d(calc(var(--orbit)*var(--radius)),calc(var(--z)*var(--depth) - var(--orbit)*var(--slant)),0) scale(var(--size))
+  /* Firefox sets a drawing that is only moved and scaled on whole pixels, and it would stand still and hop. So it leans, too little to see:
+     the smallest one still by more than 1/4096. Firefox treats a smaller lean as none. */
+  rotate:.05deg;translate:calc(var(--orbit)*var(--radius)) calc(var(--orbit)*var(--slant)*-1);transform:translate3d(0,calc(var(--z)*var(--depth)),0) scale(var(--size))
 }
 .drum .piece[data-pair]{--wide:16cqw}
 /* While the drum turns by itself, three movements carry each drawing along the same way: across, to and fro, and fading. Nothing in them

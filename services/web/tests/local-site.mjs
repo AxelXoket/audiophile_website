@@ -124,6 +124,9 @@ export async function openSite() {
     args:["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking","--disable-component-update",
       "--disable-sync","--proxy-server=http://127.0.0.1:1","--host-resolver-rules=MAP * ~NOTFOUND"]});
   const rejected = [], errors = [];
+  // Edge writes this itself when a page is on the screen before the effect of the change of page reaches it. The page then opens without
+  // the effect. No script of the page is given that effect, so none can answer for it.
+  const late = "Transition was aborted because of invalid state. Page already revealed";
   /** `answer(request,url)` may return a route.fulfill value to replace one synthetic response, and `server(url,request)` a Response to the renderer. */
   // Every panel of a model stands open, unless a scenario asks for the page as it comes with `folded`.
   async function context(role,options = {},answer = () => undefined) {
@@ -132,7 +135,7 @@ export async function openSite() {
     await ctx.addInitScript(value => { try { localStorage.setItem("catalog.theme",value); } catch { /* Opaque origin. */ } },theme);
     if (!folded) await ctx.addInitScript(openPanels);
     ctx.setDefaultTimeout(8000);
-    ctx.on("page",page => page.on("pageerror",error => errors.push(error.message)));
+    ctx.on("page",page => page.on("pageerror",error => { if (error.message !== late) errors.push(error.message); }));
     await ctx.route("**/*",async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname, get = request.method() === "GET";
       if (url.origin === origin) {

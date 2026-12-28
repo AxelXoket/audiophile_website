@@ -96,11 +96,15 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 .account>span{display:grid}
 .account>span>span{grid-area:1/1}
 .account [data-off]{visibility:hidden}
-/* The mark covers its link. It stays below the label and the focus outline. */
-.mark{position:absolute;z-index:-1;inset:0 auto 0 0;width:100%;pointer-events:none;view-transition-name:nav-mark;--edge:12px}
+/* The mark covers its link. It stays below the label and the focus outline. After a press it slides under the chosen name, as a transform alone. */
+.seat{position:absolute;z-index:-1;inset:0;pointer-events:none}
+.mark{position:absolute;inset:0;view-transition-name:nav-mark;--edge:12px}
 /* The wordmark wave. Whole pixels keep the bars crisp, and the last period ends on a bar. */
 .mark::before{content:"";position:absolute;inset:auto auto var(--drop) var(--edge);width:calc(round(down,100% - 2*var(--edge),5px) + 2px);height:13px;background:repeating-linear-gradient(90deg,var(--signal) 0 2px,#0000 2px 5px);clip-path:polygon(0 100%,0 86%,12% 62%,24% 22%,36% 0,48% 40%,60% 64%,74% 30%,88% 66%,100% 86%,100% 100%)}
-.head[data-leaving] .mark::before{animation:tick .5s ease-in-out infinite alternate}
+.head[data-leaving] .mark{transform-origin:0 0;animation:slide var(--slide) var(--motion)}
+@keyframes slide{from{transform:var(--from)}}
+/* A page that takes longer finds it waiting there. */
+.head[data-leaving] .mark::before{animation:tick .5s ease-in-out var(--slide) infinite alternate}
 @keyframes tick{to{clip-path:polygon(0 100%,0 80%,12% 30%,24% 58%,36% 44%,48% 6%,60% 30%,74% 0,88% 40%,100% 80%,100% 100%)}}
 .nav a:not([aria-current])::after{content:"";position:absolute;inset:auto 12px var(--drop);height:1px;background:var(--sub);transform:scaleX(0);transition:transform .28s var(--motion)}
 @media(forced-colors:active){.crest{forced-color-adjust:none;background-color:var(--ground)}.mark::before{forced-color-adjust:none;background:Highlight}.nav a:not([aria-current])::after{forced-color-adjust:none;background:ButtonText}}
@@ -139,10 +143,19 @@ html:not([data-theme=dark]) .theme svg:last-child,html[data-theme=dark] .theme s
 :root[data-fresh]{.site>[data-loading]{display:none}.site>[hidden]{display:block}.site>[hidden] :is(button,label,select){&,&::after{pointer-events:none}}}
 :root[data-fresh] .rise{animation:none}
 ::view-transition{pointer-events:none}
-:root{view-transition-name:none}
+:root{view-transition-name:none;--slide:.18s}
 ::view-transition-old(root){animation:dusk .36s cubic-bezier(.22,.65,.32,1) both}
 @keyframes dusk{to{opacity:0}}
-::view-transition-group(nav-mark){transform-origin:0 0;animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.65,.32,1)}
+/* It goes on from where it was. Only the mark of the next page is drawn, in its own size: two of them over each other look like two waves. */
+::view-transition-group(nav-mark){transform-origin:0 0;animation-duration:var(--slide);animation-timing-function:cubic-bezier(.22,.65,.32,1)}
+::view-transition-old(nav-mark){display:none}
+::view-transition-new(nav-mark){animation:none;mix-blend-mode:normal}
+/* A page without a menu has none, so the mark goes and comes with the pages. */
+::view-transition-old(nav-mark):only-child{display:revert}
+::view-transition-new(nav-mark):only-child{animation:revert}
+/* Firefox also draws the mark where it stands, once a page that has loaded lays out its head anew. Its seat hides that one, but not at zero: nothing would travel then.
+   The page that leaves keeps its own until the end, and root.tsx names that one. */
+:root:active-view-transition:not([style*=root]) .seat{opacity:.001}
 /* `--tray` is the space that the selection tray may cover at the end of a page and under the keyboard. */
 html:has(.site){scrollbar-gutter:stable;scroll-padding-block:8px;--tray:140px}
 html:has(.dock){scroll-padding-bottom:var(--tray)}

@@ -25,14 +25,14 @@ const open = async (role,options,path,answer) => {
 const conceal = (page,value) => page.evaluate(value => {
   Object.defineProperty(document,"hidden",{configurable:true,value}); document.dispatchEvent(new Event("visibilitychange")); },value);
 const current = page => page.locator("header [aria-current]").evaluateAll(nodes => nodes.map(node => [node.dataset.place,node.getAttribute("aria-current")]));
-const markBox = page => page.locator("header [aria-current] > i").evaluate(node => {
+const markBox = page => page.locator("header b").evaluate(node => {
   const {left,top,width,height} = node.getBoundingClientRect(); return {left,top,width,height}; });
 const near = (a,b,tolerance = 1) => Math.abs(a-b) <= tolerance;
 
 for (const lang of ["tr","en"]) check("one current item on every page, "+lang,async () => {
   const expected = { "/":["home","page"], "/catalog":["catalog","page"], "/products/one":["catalog","true"], "/compare":["catalog","true"],
     ...Object.fromEntries(Object.keys(sections).map(area => ["/"+area,[under[area],area === under[area] ? "page" : "true"]])) };
-  const {ctx,page} = await open("premium",{},"/"+lang);
+  const {ctx,page} = await open("premium",{viewport:{width:lang === "tr" ? 1280 : 320,height:800}},"/"+lang);
   for (const [path,item] of Object.entries(expected)) {
     await page.goto(address("/"+lang+(path === "/" ? "" : path)));
     await settled(page);
@@ -291,88 +291,232 @@ check("a page shown again puts the light of the pressed name out, also within th
   await ctx.close();
 });
 
-check("a press lights the chosen name at once and leaves the mark to the page that follows",async () => {
-  for (const width of [320,768,1280]) {
-    const {ctx,page} = await open("guest",{viewport:{width,height:730}},"/tr/catalog");
-    const target = page.locator("header a[data-place=research]"), own = page.locator("header [aria-current]"), color = place => place.evaluate(node => getComputedStyle(node).color);
-    const from = await markBox(page), [lit,plain] = [await color(own),await color(target)];
+/** Reads the way of the mark step by step, so no result depends on the frame rate. A page may take over a slide that is under way. */
+const readWay = (motion,box,steps = 10) => {
+  const { duration } = motion.effect.getComputedTiming(), at = motion.currentTime, way = [];
+  motion.pause();
+  for (let step = 0; step <= steps; step++) { motion.currentTime = duration*step/steps; way.push(box()); }
+  motion.currentTime = at; motion.play();
+  return way;
+};
+/** One direction and no second start: from the first place to the last one, but for the pixel or two that a held name shrinks, and each step is shorter than the one before. */
+function glides(way,from,to,text) {
+  const steps = way.slice(1).map(([x],i) => Math.abs(x-way[i][0]));
+  for (const [end,box] of [[way[0],from],[way.at(-1),to]]) assert.ok(near(end[0],box.left,2) && near(end[1],box.width,2) && near(end[2],box.top,2),text+" "+JSON.stringify([end,box]));
+  assert.ok(way.every(([x],i) => !i || (x-way[i-1][0])*(to.left-from.left) > 0) && steps.every((step,i) => !i || step < steps[i-1]+0.01),text+" "+JSON.stringify(way));
+}
+
+check("a press lights the chosen name and sends the mark there at once, as a transform alone",async () => {
+  // The account has no word up to 1180 px, only its picture, and the mark stands under that one as well.
+  for (const [width,reducedMotion,by,goal] of [[320,"no-preference","mouse","research"],[768,"no-preference","mouse","account"],[1280,"no-preference","keyboard","account"],[1280,"reduce","mouse","research"]]) {
+    const {ctx,page} = await open("free",{viewport:{width,height:730},reducedMotion},"/tr/collection"), text = [width,reducedMotion,by,goal].join(" ");
+    const target = page.locator("header a[data-place="+goal+"]"), own = page.locator("header [aria-current]"), color = place => place.evaluate(node => getComputedStyle(node).color);
+    await target.waitFor();
+    const from = await markBox(page), [lit,plain] = [await color(own),await color(target)], to = await target.evaluate(node => { const { left,top,width } = node.getBoundingClientRect(); return { left,top,width }; });
     assert.notEqual(lit,plain);
-    await page.evaluate(() => addEventListener("click",event => event.preventDefault()));
-    await target.click();
+    // The page stays, so the whole way can be read, from the first frame after the press.
+    await page.evaluate("window.readWay="+readWay);
+    await page.evaluate(() => {
+      addEventListener("click",event => event.preventDefault());
+      addEventListener("click",() => { window.press = new Promise(done => requestAnimationFrame(() => {
+        const mark = document.querySelector("header b"), [slide] = mark.getAnimations();
+        // The name itself still comes back from the press, by a pixel.
+        for (const motion of mark.closest("a").getAnimations()) motion.finish();
+        const box = () => { const { left,width,top } = mark.getBoundingClientRect(); return [left,width,top]; };
+        const wave = mark.getAnimations({subtree:true}).find(item => item.effect.pseudoElement === "::before");
+        done({ marks:document.querySelectorAll("header b").length, way:slide ? readWay(slide,box) : [box()], moves:slide && Object.keys(slide.effect.getKeyframes()[0]).filter(key => !/offset|easing|composite/i.test(key)),
+          waits:slide && wave.effect.getComputedTiming().delay === slide.effect.getComputedTiming().duration, plays:!!wave });
+      })); },{once:true});
+    });
+    if (by === "keyboard") { await target.focus(); await page.keyboard.press("Enter"); } else await target.click();
+    const press = await page.evaluate(() => window.press), moving = reducedMotion !== "reduce";
+    assert.deepEqual([press.marks,press.moves,press.waits,press.plays],[1,moving ? ["transform"] : undefined,moving || undefined,moving],text);
+    if (moving) glides(press.way,from,to,text); else assert.ok(near(press.way[0][0],to.left) && near(press.way[0][1],to.width),text);
     await page.waitForTimeout(400);
-    assert.deepEqual([await color(target),await color(own),await markBox(page)],[lit,plain,from],width+" pressed");
-    assert.deepEqual(await current(page),[["catalog","page"]]);
-    await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+    const there = await markBox(page);
+    assert.ok(near(there.left,to.left) && near(there.width,to.width),text+" there");
+    assert.deepEqual([await color(target),await color(own),await current(page)],[lit,plain,[["collection","page"]]],text+" pressed");
+    // Another press sends it on from where it is.
+    if (moving) {
+      const [left,next,ago,kept] = await page.evaluate(async () => {
+        const at = () => document.querySelector("header b").getBoundingClientRect().left, go = place => { document.querySelector("header a[data-place="+place+"]").click(); return Promise.resolve(); };
+        await go("home"); const [slide] = document.querySelector("header b").getAnimations(); slide.pause(); slide.currentTime = 60;
+        const left = at(); await go("catalog");
+        // The page may leave before the first frame of a slide. The next one still hears when it began.
+        const next = at(); dispatchEvent(new Event("pageswap")); const { start } = JSON.parse(sessionStorage.getItem("mark")); dispatchEvent(new Event("pagereveal"));
+        return [left,next,Date.now()-start,sessionStorage.getItem("mark")];
+      });
+      // The clock of the wall counts whole milliseconds, so two readings of it can differ by one.
+      assert.ok(ago > -5 && ago < 200 && kept === null,text+" told "+[ago,kept]);
+      assert.ok(near(left,next,.1) && !near(left,to.left,5),text+" halfway "+[left,next]);
+    }
+    // A page that goes, and one that is shown again, has it back under its own name at once, before anything is drawn.
+    for (const type of ["pagehide","pageshow"]) {
+      const [away,home] = await page.evaluate(async type => {
+        const box = () => { const { left,top,width,height } = document.querySelector("header b").getBoundingClientRect(); return { left,top,width,height }; };
+        document.querySelector("header a[data-place=research]").click(); await new Promise(done => setTimeout(done,300));
+        const away = box(); dispatchEvent(new PageTransitionEvent(type,{persisted:true})); return [away,box()];
+      },type);
+      assert.ok(Math.abs(away.left-from.left) > 5,text+" away");
+      assert.deepEqual(home,from,text+" "+type);
+    }
     await page.mouse.move(width/2,700);
     await page.waitForTimeout(400);
-    assert.deepEqual([await color(target),await color(own)],[plain,lit],width+" shown again");
-    // A modified press opens another tab and leaves this page alone.
-    await target.evaluate(node => node.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,ctrlKey:true})));
+    assert.deepEqual([await color(target),await color(own),await markBox(page)],[plain,lit,from],text+" shown again");
+    // A press for another tab leaves this page alone.
+    for (const [type,init] of [["click",{ctrlKey:true}],["click",{shiftKey:true}],["auxclick",{button:1}]]) await target.evaluate((node,[type,init]) => node.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,...init})),[type,init]);
     await page.waitForTimeout(80);
-    assert.equal(await page.locator("header a[data-next]").count(),0,width+" modified press");
+    assert.deepEqual([await page.locator("header a[data-next]").count(),await markBox(page)],[0,from],text+" another tab");
     await ctx.close();
   }
 });
 
-check("the mark travels once between two pages, as a transform alone",async () => {
-  for (const width of [320,768,1280]) for (const [start,goal] of [["home","catalog"],["research","catalog"]]) {
-    const {ctx,page} = await open("premium",{viewport:{width,height:730},reducedMotion:"no-preference"},start === "home" ? "/tr" : "/tr/"+start), at = [width,start,goal].join(" ");
-    const from = await markBox(page), seen = [];
-    await page.exposeFunction("report",value => seen.push(value));
-    // The page answers after its own listener. The way is read step by step, so the result does not depend on the frame rate.
-    await page.evaluate(() => addEventListener("pageswap",() => sessionStorage.setItem("left",document.querySelector("header [aria-current] > i").getBoundingClientRect().left)));
-    await page.addInitScript(() => {
-      addEventListener("pagereveal",event => event.viewTransition?.ready.then(() => {}).then(() => {
-        const name = "::view-transition-group(nav-mark)", motion = document.getAnimations().find(item => item.effect.pseudoElement === name), css = getComputedStyle(document.documentElement,name);
-        const { duration } = motion.effect.getComputedTiming(), way = [];
-        motion.pause();
-        for (let step = 0; step <= 10; step++) { motion.currentTime = duration*step/10; const now = new DOMMatrix(css.transform); way.push([now.e,now.a*parseFloat(css.width),now.f,css.width]); }
-        motion.currentTime = 0;
-        motion.play();
-        window.report({ left:+sessionStorage.getItem("left"), way, origin:css.transformOrigin });
-      }));
+/** What the next page draws of the mark, told by that page itself. The slide is long enough here to be under way when the page changes. */
+async function follow(page,slide = "2s",late = 0) {
+  const seen = [];
+  await page.exposeFunction("report",value => seen.push(value));
+  const watch = ([slide,late]) => {
+    if (window.follows) return; window.follows = true;
+    const sheet = new CSSStyleSheet(); sheet.replaceSync(":root{--slide:"+slide+"!important}"); document.adoptedStyleSheets.push(sheet);
+    const shape = () => getComputedStyle(document.querySelector("header b"),"::before").clipPath;
+    addEventListener("pageswap",() => { const [slide] = document.querySelector("header b")?.getAnimations() ?? []; sessionStorage.setItem("test",JSON.stringify({ shape:document.querySelector("header b") && shape(), start:slide && Date.now()-performance.now()+(slide.startTime ?? performance.now()), press:+sessionStorage.getItem("press") })); });
+    addEventListener("click",() => sessionStorage.setItem("press",Date.now()),true);
+    // The clock of the wall was set while the page was open, and the slide is told to begin only later.
+    const put = Storage.prototype.setItem;
+    if (late) Storage.prototype.setItem = function(key,value) { put.call(this,key,key === "mark" ? JSON.stringify({ ...JSON.parse(value), start:JSON.parse(value).start+late }) : value); };
+    addEventListener("pagehide",() => { const seat = document.querySelector("header b")?.parentElement; if (seat) sessionStorage.setItem("seat",getComputedStyle(seat).opacity); });
+    addEventListener("pagereveal",event => {
+      if (!event.viewTransition) return void window.report({ change:false });
+      event.viewTransition.ready.then(() => {}).then(() => {
+        const css = name => getComputedStyle(document.documentElement,"::view-transition-"+name+"(nav-mark)"), group = css("group"), at = pseudo => document.getAnimations().find(item => item.effect.pseudoElement === pseudo);
+        const motion = at("::view-transition-group(nav-mark)"), mark = document.querySelector("header b"), wave = mark?.getAnimations({subtree:true}).find(item => item.effect.pseudoElement === "::before"), own = mark?.getBoundingClientRect();
+        const box = () => { const now = new DOMMatrix(group.transform); return [now.e,now.a*parseFloat(group.width),now.f,group.width]; };
+        const began = !motion || motion.startTime === null ? null : Date.now()-performance.now()+motion.startTime;
+        window.report({ last:JSON.parse(sessionStorage.getItem("test")), began, revealed:Date.now(), left:sessionStorage.getItem("seat"), way:motion && readWay(motion,box), origin:group.transformOrigin, old:css("old").display,
+          drawn:mark && [css("new").animationName,css("new").opacity,css("new").mixBlendMode,Math.round(Math.abs(parseFloat(css("new").width)-own.width)),Math.round(Math.abs(parseFloat(css("new").height)-own.height))],
+          seat:mark && getComputedStyle(mark.parentElement).opacity, shapes:wave && readWay(wave,shape,2), rest:mark && (wave?.pause(),wave?.finish(),shape()), kept:sessionStorage.getItem("mark") });
+      });
     });
-    await page.locator("header a[data-place="+goal+"]").click();
+  };
+  await page.addInitScript("window.readWay="+readWay);
+  await page.addInitScript(watch,[slide,late]);
+  await page.evaluate("window.readWay="+readWay);
+  await page.evaluate(watch,[slide,late]);
+  // A page that has been open for long may tell another start of its own than the next one.
+  await page.evaluate(() => Object.defineProperty(performance,"timeOrigin",{ value:performance.timeOrigin+3000 }));
+  return seen;
+}
+
+check("the next page goes on with the slide of the mark by the same clock, and draws one mark",async () => {
+  for (const width of [320,768,1280]) for (const [start,goal,by] of [["home","catalog","press"],["catalog","account","press"],["account","research","press"],["catalog","collection","address"],["research","catalog","late"]]) {
+    const {ctx,page} = await open("premium",{viewport:{width,height:730},reducedMotion:"no-preference"},start === "home" ? "/tr" : "/tr/"+start), text = [width,start,goal,by].join(" ");
+    await page.locator("header a[data-place=account]").waitFor();
+    const from = await markBox(page), seen = await follow(page,"2s",by === "late" ? 3000 : 0), link = page.locator("header a[data-place="+goal+"]");
+    if (by !== "address") await link.click(); else await link.evaluate(node => { location.href = node.href; });
     await page.waitForURL("**/tr/"+goal+"**");
     await settled(page);
-    await page.waitForTimeout(500);
-    const to = await markBox(page), [{left,way,origin}] = seen, text = at+" "+JSON.stringify(way), steps = way.slice(1).map(([x],i) => Math.abs(x-way[i][0]));
-    assert.equal(seen.length,1,at);
-    assert.ok(near(left,from.left),"the mark waits for the next page, "+at);
-    assert.equal(origin,"0px 0px");
-    assert.equal(new Set(way.map(row => row[3])).size,1,"its width never changes, "+text);
-    assert.ok(near(way[0][0],from.left) && near(way[0][1],from.width) && near(way[0][2],from.top),"start "+text);
-    assert.ok(near(way[10][0],to.left) && near(way[10][1],to.width) && near(way[10][2],to.top),"end "+text);
-    // One direction, and no second start: each step is shorter than the one before.
-    assert.ok(way.every(([x],i) => !i || (x-way[i-1][0])*(to.left-from.left) > 0) && steps.every((step,i) => !i || step < steps[i-1]+0.01),"way "+text);
+    await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"));
+    const to = await markBox(page), [now] = seen;
+    assert.equal(seen.length,1,text);
+    assert.equal(now.origin,"0px 0px");
+    assert.equal(new Set(now.way.map(row => row[3])).size,1,"its width never changes, "+text);
+    glides(now.way,from,to,text);
+    // A slide keeps its start. Where nothing was pressed, the mark starts with the page.
+    if (by === "press") assert.ok(near(now.began,now.last.start,4) && now.began < now.revealed-5 && now.began > now.last.press-100 && now.began < now.last.press+1500,text+" clock "+JSON.stringify([now.began,now.last,now.revealed]));
+    else if (by === "late") assert.ok(now.began > now.last.start+20 && now.began <= now.revealed,text+" clock "+JSON.stringify([now.began,now.last,now.revealed]));
+    else assert.ok(!now.last.start && (now.began === null || now.began > now.revealed-60),text+" clock "+JSON.stringify([now.began,now.last,now.revealed]));
+    assert.deepEqual([now.old,now.drawn,now.kept,now.left],["none",["none","1","normal",0,0],null,"1"],text);
+    assert.ok(+now.seat > 0 && +now.seat < .01,"the seat hides the second one, "+text+" "+now.seat);
+    assert.equal(await page.locator("header b").evaluate(node => getComputedStyle(node.parentElement).opacity),"1",text+" afterwards");
     await ctx.close();
   }
+});
+
+check("the mark plays while a page takes longer, and comes to rest from the same shape",async () => {
+  for (const [start,goal] of [["catalog","research"],["catalog","catalog"]]) {
+    let slow = false;
+    const {ctx,page} = await open("premium",{reducedMotion:"no-preference"},"/tr/"+start,async request => { if (slow && request.isNavigationRequest()) await new Promise(done => setTimeout(done,500)); });
+    const seen = await follow(page,".18s"), text = start+" "+goal;
+    slow = true;
+    await page.locator("header a[data-place="+goal+"]").evaluate(node => { setTimeout(() => node.click()); });
+    for (const end = Date.now()+8000; !seen.length;) { assert.ok(Date.now() < end,"no change of the page, "+text); await new Promise(done => setTimeout(done,20)); }
+    const [{last,shapes,rest}] = seen;
+    assert.notEqual(last.shape,rest,"it played, "+text);
+    assert.deepEqual([shapes[0],shapes[2]],[last.shape,rest],text);
+    assert.ok(![last.shape,rest].includes(shapes[1]),text);
+    await ctx.close();
+  }
+});
+
+check("the mark leaves and comes with the pages that have no menu, and needs no change of the page",async () => {
+  const {ctx,page} = await open("guest",{reducedMotion:"no-preference"},"/tr/catalog"), seen = await follow(page), from = await markBox(page), next = async count => { for (const end = Date.now()+8000; seen.length < count;) { assert.ok(Date.now() < end,"no page"); await new Promise(done => setTimeout(done,20)); } return seen[count-1]; };
+  await page.locator('header div > a[aria-label="Giriş yap"]').click();
+  assert.deepEqual([(await next(1)).old !== "none",seen[0].drawn],[true,null],"the last mark goes with its page");
+  await page.waitForURL("**/tr/login**");
+  await settled(page);
+  assert.equal(await page.locator("header b").count(),0);
+  await page.locator("header a[href*='/tr/catalog']").click();
+  const back = await next(2);
+  assert.notEqual(back.drawn[0],"none","the mark comes in with the page");
+  await page.waitForURL("**/tr/catalog**");
+  await settled(page);
+  assert.deepEqual(await markBox(page),from);
+  await ctx.close();
+  // A page of its own, such as the missing one, stands under no name. The mark comes up where it is needed, from nowhere.
+  const lost = await open("guest",{reducedMotion:"no-preference"},"/tr/nowhere");
+  assert.equal(await lost.page.locator("header b").count(),0);
+  const ways = await lost.page.evaluate(async () => {
+    addEventListener("click",event => event.preventDefault());
+    const go = async place => { document.querySelector("header a[data-place="+place+"]").click(); await new Promise(done => setTimeout(done,50)); const mark = document.querySelector("header b"); return [mark.closest("a").dataset.place,mark.style.getPropertyValue("--from")]; };
+    const first = await go("catalog"); dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})); const none = document.querySelectorAll("header b").length;
+    return [first,none,await go("home")];
+  });
+  assert.deepEqual(ways,[["catalog",""],0,["home",""]]);
+  await lost.ctx.close();
+  // A browser that changes pages at once: the slide is on the last page alone, and the next one has the mark in its place.
+  const plain = await open("guest",{reducedMotion:"no-preference"},"/tr/catalog");
+  await plain.page.evaluate(() => { document.adoptedStyleSheets = []; });
+  await plain.page.addInitScript(() => { CSSStyleSheet.prototype.replaceSync = () => {}; });
+  const told = await follow(plain.page);
+  const goal = await plain.page.locator("header a[data-place=research]").evaluate(node => node.getBoundingClientRect().left);
+  await plain.page.locator("header a[data-place=research]").click();
+  await plain.page.waitForURL("**/tr/research**");
+  await settled(plain.page);
+  assert.deepEqual(told,[{change:false}]);
+  assert.ok(near((await markBox(plain.page)).left,goal));
+  assert.equal(await plain.page.evaluate(() => sessionStorage.getItem("mark")),null);
+  await plain.ctx.close();
 });
 
 check("the way of the mark runs beside the page, and the letters of the menu load with it",async () => {
-  const {ctx,page} = await open("premium",{viewport:{width:1280,height:730},reducedMotion:"no-preference"},"/tr"), browser = ctx.browser(), notes = [];
+  const {ctx,page} = await open("premium",{viewport:{width:1280,height:730},reducedMotion:"no-preference"},"/tr"), browser = ctx.browser(), notes = {};
   await browser.startTracing(page,{categories:["blink.animations","devtools.timeline","blink.user_timing"]});
+  await page.evaluate(() => performance.mark("this page"));
   await page.locator("header a[data-place=catalog]").click();
   await page.waitForURL("**/tr/catalog**");
   await settled(page);
   await page.waitForTimeout(600);
   await page.evaluate(() => performance.mark("this page"));
   // Other scenarios have pages of their own in this browser.
-  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()), { pid } = traceEvents.find(event => event.name === "this page");
-  const events = traceEvents.filter(event => event.name === "Animation" && event.pid === pid), key = event => event.id2?.local ?? event.id;
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()), pids = new Set(traceEvents.filter(event => event.name === "this page").map(event => event.pid));
+  const events = traceEvents.filter(event => event.name === "Animation" && pids.has(event.pid)), key = event => event.pid+" "+(event.id2?.local ?? event.id);
   // An identity may be used again for a later animation, so only the time of this one counts.
-  for (const first of events.filter(event => event.args.data?.nodeName === "::view-transition-group(nav-mark)")) {
-    const last = events.find(event => event.ph === "e" && key(event) === key(first) && event.ts > first.ts)?.ts ?? Infinity;
-    notes.push(events.filter(event => key(event) === key(first) && event.ts >= first.ts && event.ts <= last).map(event => event.args.data?.compositeFailed).filter(Boolean));
+  for (const [name,is] of [["slide",data => /^B\b/.test(data?.nodeName) && /slide/.test(data?.displayName ?? data?.name)],["change",data => data?.nodeName === "::view-transition-group(nav-mark)"]]) {
+    const found = events.filter(event => event.ph === "b" && is(event.args.data));
+    notes[name] = found.map(first => {
+      const last = events.find(event => event.ph === "e" && key(event) === key(first) && event.ts > first.ts)?.ts ?? Infinity;
+      return events.filter(event => key(event) === key(first) && event.ts >= first.ts && event.ts <= last).map(event => event.args.data?.compositeFailed).filter(Boolean);
+    });
   }
-  assert.deepEqual(notes,[[]],"the compositor carries the mark");
+  // The last page puts its mark back as it goes. That one has nowhere to come from, and only the first slide is the one of the press.
+  assert.deepEqual([notes.slide[0],notes.change],[[],[[]]],"the compositor carries the mark");
   // A letter that comes after the first frame would move the menu. The head asks for both files, once.
   const fonts = await page.evaluate(() => performance.getEntriesByType("resource").filter(item => item.name.endsWith(".ttf")).map(item => item.initiatorType));
   assert.deepEqual(fonts,["link","link"]);
   await ctx.close();
 });
 
-check("the light follows a cancelled and a replaced navigation, and the mark stays",async () => {
+check("the light and the mark follow a cancelled and a replaced navigation",async () => {
   let release; const answer = new Promise(done => { release = done; });
   const {ctx,page} = await open("guest",{},"/tr/catalog",async (request,url) => {
     if (request.isNavigationRequest() && /research|collection|products/.test(url.pathname)) await answer;
@@ -382,8 +526,8 @@ check("the light follows a cancelled and a replaced navigation, and the mark sta
     const link = place => document.querySelector("header a[data-place="+place+"]");
     const after = async delay => {
       await new Promise(done => setTimeout(done,delay));
-      const left = document.querySelector("header [aria-current] > i").getBoundingClientRect().left;
-      return Math.abs(link("catalog").getBoundingClientRect().left-left) < 1 ? document.querySelector("header a[data-next]")?.dataset.place ?? "none" : "moved";
+      const lit = document.querySelector("header a[data-next]")?.dataset.place, left = document.querySelector("header b").getBoundingClientRect().left;
+      return Math.abs(link(lit ?? "catalog").getBoundingClientRect().left-left) < 1 ? lit ?? "none" : "astray";
     };
     const steps = [];
     link("research").click(); steps.push(await after(500));
@@ -496,7 +640,7 @@ check("documents cross-fade, also when the later stylesheet is slow, and stay st
     await page.exposeFunction("report",value => seen.push(value));
     await page.addInitScript(() => addEventListener("pagereveal",event => {
       if (!event.viewTransition) return void window.report([]);
-      event.viewTransition.ready.then(() => window.report(document.getAnimations().filter(item => item.playState === "running")
+      event.viewTransition.ready.then(() => window.report(document.getAnimations()
         .map(item => item.effect.pseudoElement).filter(name => name?.startsWith("::view-transition")).sort()),() => window.report("failed")); }));
     await page.locator("header a[data-place=research]").click();
     await page.waitForURL("**/tr/research**");

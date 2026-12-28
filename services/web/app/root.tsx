@@ -40,13 +40,21 @@ addEventListener("pagereveal", () => { document.documentElement.style.viewTransi
 `;
 
 // The browser moves the mark of the menu by its place and its width, and a changing width is drawn by the page, which is busy
-// starting. The same way as a transform alone runs beside the page.
-const smoothMark = `addEventListener("pagereveal", event => event.viewTransition?.ready.then(() => {
-  const way = document.getAnimations().find(item => item.effect.pseudoElement === "::view-transition-group(nav-mark)")?.effect;
-  if (!way) return;
-  const [from, to] = way.getKeyframes();
-  way.setKeyframes([{ offset:0, transform:from.transform + " scaleX(" + parseFloat(from.width)/parseFloat(to.width) + ")", easing:from.easing }]);
-}).catch(() => {}));
+// starting. The same way as a transform alone runs beside the page. A slide that began with the press on the last page goes on with its
+// own start and by its own clock, so the change of the page does not show in it.
+const smoothMark = `addEventListener("pagereveal", event => {
+  let last = {};
+  try { last = JSON.parse(sessionStorage.getItem("mark")) ?? last; sessionStorage.removeItem("mark"); } catch {}
+  event.viewTransition?.ready.then(() => {
+    const motion = document.getAnimations().find(item => item.effect.pseudoElement === "::view-transition-group(nav-mark)"), way = motion?.effect;
+    if (!way) return;
+    const [from, to] = way.getKeyframes();
+    way.setKeyframes([{ offset:0, easing:from.easing, transform:last.from ? to.transform + last.from : from.transform + " scaleX(" + parseFloat(from.width)/parseFloat(to.width) + ")" }]);
+    // The clock of the wall is read on both pages, as it may be set while a page is open. A start that is still to come would hold the mark back.
+    if (last.from) motion.startTime = Math.min(last.start - Date.now() + performance.now(), performance.now());
+    if (last.shape) document.querySelector("header [aria-current] b")?.animate([{ offset:0, clipPath:last.shape }], { pseudoElement:"::before", duration:300, easing:"ease-out" });
+  }).catch(() => {});
+});
 `;
 
 // Back and Forward between two places of one page are the browser's own work. The router would ask the

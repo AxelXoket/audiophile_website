@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouteLoaderData } from "react-router";
 import type { loader as documentLoader } from "./root";
 import { SelectedModel } from "./Reading";
@@ -18,7 +19,8 @@ export function useDeparture() {
     const clear = (event: Event) => {
       // A new press cancels the navigation before it, and the page is still leaving. Only a stopped attempt of its own counts.
       // A page shown again has nothing left to wait for, whatever the press was doing.
-      if (event.type === "pageshow" || !press.current || press.current.attempt?.defaultPrevented) setPending(false);
+      // Drawn at once: a page that comes back is seen, and pictured for the change of the page, before a later update would run.
+      if (event.type === "pageshow" || !press.current || press.current.attempt?.defaultPrevented) flushSync(() => setPending(false));
     };
     const navigation = (window as Window & { navigation?:EventTarget }).navigation;
     navigation?.addEventListener("navigate", attempt);

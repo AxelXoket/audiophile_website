@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { browseUrl, cardAnchor, describe, detailUrl, factName, kinds, label, lands, money, photos, radio, wired, type Product, type Field, type Listing } from "./catalogDesign";
@@ -20,6 +20,32 @@ const places = {
   home:["Ana sayfa","Home"], catalog:["Katalog","Catalog"], collection:sections.collection, research:sections.research
 } as const;
 
+/** The wave under one name of the menu, as wide as that name. A press puts it under the chosen name and it slides there from where it stood,
+ * so the next page finds it in its place. See `slide` in the styles. A page that stays puts it back at once. */
+function Mark({ last, pressed }: { last: RefObject<DOMRect | null>; pressed: boolean }) {
+  const own = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const mark = own.current!, from = last.current;
+    if (pressed && from) {
+      const to = mark.getBoundingClientRect();
+      mark.style.setProperty("--from",`translate(${from.left-to.left}px,${from.top-to.top}px) scaleX(${from.width/to.width})`);
+    }
+    // The screen goes on with the slide until the next page is there. That page takes it over by the clock, with the shape of the wave. See root.tsx.
+    const pass = () => {
+      const [slide] = mark.getAnimations(), shape = getComputedStyle(mark,"::before").clipPath;
+      try {
+        // A page can leave before the first frame of its slide, and the slide has no start yet.
+        sessionStorage.setItem("mark", JSON.stringify({ shape, from:slide && mark.style.getPropertyValue("--from"),
+          start:slide && Date.now() - performance.now() + Number(slide.startTime ?? performance.now()) }));
+      } catch { /* The mark then goes on from where it was. */ }
+    };
+    if (pressed) addEventListener("pageswap", pass);
+    // Also halfway, when another name is pressed.
+    return () => { removeEventListener("pageswap", pass); last.current = mark.getBoundingClientRect(); };
+  }, [pressed]);
+  return <i className={s.seat} aria-hidden="true"><b ref={own} className={s.mark}/></i>;
+}
+
 /** Omit `place` on the sign-in screens. They keep the wordmark, one way back, language and theme. */
 // With "elsewhere" the navigation is drawn and no item is the current one.
 export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr" : "en"), other, back, member }: {
@@ -28,6 +54,7 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
   const [night, setNight] = useState<boolean>();
   const [leaving, leave] = useDeparture();
   const [next, choose] = useState<string>();
+  const last = useRef<DOMRect>(null), marked = leaving ? next : place;
   function theme(dark: boolean) {
     setNight(dark);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -36,12 +63,14 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
     try { theme(localStorage.getItem("catalog.theme") === "dark"); } catch { theme(false); }
     return () => { delete document.documentElement.dataset.theme; };
   }, []);
-  // The pressed name lights up at once. The mark travels with the next document, in one movement.
+  // The pressed name lights up at once, and the mark leaves for it.
   function light(event: MouseEvent<HTMLElement>) {
     const link = event.target instanceof Element && event.target.closest("a[data-place]");
     if (!(link instanceof HTMLAnchorElement) || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     // A link to the open section only changes the fragment, and no document follows.
     if (link.hash && link.pathname === location.pathname && link.search === location.search) return;
+    // A page without a mark has no place for it to come from.
+    last.current = null;
     choose(link.dataset.place);
     leave();
   }
@@ -50,7 +79,7 @@ export function Masthead({ tr, place, inside = false, page = homeMarket(tr ? "tr
     "aria-current":place !== key ? undefined : inside ? "true" as const : "page" as const,
     "data-place":key === "account" && signIn ? undefined : key, "data-next":leaving && next === key ? "" : undefined
   });
-  const dot = (key: typeof place) => place === key && <i className={s.mark} aria-hidden="true"/>;
+  const dot = (key: typeof place) => marked === key && <Mark last={last} pressed={leaving}/>;
   const links = { home:"/" + page.lang, catalog:browseUrl(page,{}),
     collection:workspaceUrl("collection",page)!, research:workspaceUrl("research",page)! };
   const names = [tr ? "Hesabım" : "Account", tr ? "Giriş yap" : "Sign in"];

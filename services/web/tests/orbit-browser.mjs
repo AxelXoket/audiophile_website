@@ -318,6 +318,24 @@ const scenarios = {
       await context.close();
     }
   },
+  async "a drawing never stands square to the pixels, at rest, in a turn, stopped or chosen"() {
+    // Firefox sets a square one on whole pixels, so it stands still and hops. It takes less than 1/4096 for square. The lean is a part of a pixel from edge to edge.
+    for (const reducedMotion of ["reduce","no-preference"]) for (const width of [390,2560]) {
+      const { page, context } = await home("/en",{ reducedMotion, viewport:{ width, height:900 } }), at = reducedMotion+" "+width;
+      const lean = async state => {
+        const found = await page.locator(drum+" [data-art]").evaluateAll(list => list.map(el => { const css = getComputedStyle(el), way = new DOMMatrix().rotate(parseFloat(css.rotate) || 0).multiply(new DOMMatrix(css.transform)); return [Math.abs(way.b),el.offsetWidth]; }));
+        assert.equal(found.length,24);
+        assert.ok(found.every(([lean,width]) => lean > 1/4096 && lean*width < 0.3),at+" "+state+" "+JSON.stringify(found));
+      };
+      await lean("rest");
+      if (reducedMotion !== "reduce") {
+        await page.locator(panel+'[data-running="true"]').waitFor(); await page.waitForTimeout(300); await lean("turn");
+        await page.locator(panel).getByRole("button",{ name:"Pause rotation", exact:true }).click(); await lean("stopped");
+      }
+      await page.locator(panel+" [data-model] > button").focus(); await page.locator(drum+" [data-active]").waitFor(); await lean("chosen");
+      await context.close();
+    }
+  },
   async "pause, arrows, a drag and play go on from the place of the drum"() {
     const { page } = await home("/en",{reducedMotion:"no-preference"}), near = (a,b,off = 1.5) => Math.abs(a-b) <= off, seen = [];
     const press = name => page.locator(panel).getByRole("button",{ name, exact:true }).click(), step = async () => { seen.push(await turn(page)); return seen.at(-1); };

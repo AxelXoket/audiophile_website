@@ -210,7 +210,7 @@ The [catalog API guide](services/public-api/README.md) covers filters, search, p
 
 ## Verification
 
-The full run on 27 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
+The full run on 28 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
 
 | Suite | Result |
 | --- | --- |
