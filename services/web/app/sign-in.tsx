@@ -1,12 +1,12 @@
-import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { HumanCheck, type Challenge } from "./challenge";
 import { Refusal, authenticate, codeClock, codeGap, codeLife, lapsedCheckpoint, passwordError, registrationError, restoreCheckpoint, signInOptions,
   type Checkpoint, type Operation, type Reason } from "./access";
 import { arrival, carriedStep, entryUrl, googleSelection, mailConfirmed, rememberGoogle, workspaceUrl, type Entry, type Workspace } from "./journey";
-import { useRegistration } from "./Studio";
+import { useDeparture, useRegistration } from "./Studio";
 import { AccountError } from "./account";
 import { Icon } from "./Icons";
-import { Pending, refusals, retryIn, retryName } from "./Pending";
+import { Pending, Send, refusals, retryIn, retryName } from "./Pending";
 import c from "./studio.module.css";
 import m from "./motion.module.css";
 import { Starlight, type Playback } from "./Starlight";
@@ -24,7 +24,7 @@ function rememberStep(step?: Checkpoint, clock?: Clock) {
 
 /** Asks for a new code. It stays shut until its time and shows what is left, read from the clock on every tick, so a
  * tab that was away is right again within a second. Its name never changes, so nothing is read out each second. */
-function Again({ tr, open, shut, send }: { tr: boolean; open: number; shut: boolean; send: () => void }) {
+function Again({ tr, open, shut, sending, send }: { tr: boolean; open: number; shut: boolean; sending?: string; send: () => void }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const left = Math.ceil((open - Date.now()) / 1000), waiting = left > 0;
   useEffect(() => {
@@ -32,10 +32,10 @@ function Again({ tr, open, shut, send }: { tr: boolean; open: number; shut: bool
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [waiting, open]);
-  return <button type="button" disabled={shut || waiting} onClick={send}>
+  return <Send tr={tr} own="code" sending={sending} type="button" disabled={shut || waiting} onClick={send}>
     {tr ? "Yeni kod gönder" : "Send a new code"}
     <span aria-hidden="true">{waiting && Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")}</span>
-  </button>;
+  </Send>;
 }
 
 /** A password field with a button that shows what was typed. Only the type of the field changes: its name, its
@@ -78,7 +78,9 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   // The two steps that wait for a mailed code, and the two that live on the sign-in page without being its form.
   const mailed = step === "email" || step === "reset", aside = step === "forgot" || step === "reset";
   const [clock, setClock] = useState(() => codeClock(history.state?.check));
-  const [busy, setBusy] = useState(false);
+  // The button that was pressed last waits while its request runs and while the browser leaves for the next page.
+  const [pressed, press] = useState<"form" | "google" | "code">(), [running, run] = useState(false), [leaving, go] = useDeparture();
+  const busy = running || leaving, sending = busy ? pressed : undefined;
   const gone = tr ? "Kayıt süresi doldu. Formu yeniden gönder." : "Registration expired. Submit the form again.";
   const [notice, setNotice] = useState(() => {
     // A step that ran out of time left its mark in this history entry. The first form is back, so say why.
@@ -168,6 +170,11 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     return () => clearTimeout(timer);
   }, [mailed, clock.sent]);
 
+  /** Takes away what the last answer said and asked for. It keeps its place until the next one is there: gone with the press, it would move the
+   * button. A page that leaves takes it along, and one that was stopped on the way does not show it again. */
+  function clear() { setNotice(""); setInvalid(undefined); setCaptcha(""); setChallenge(undefined); }
+  useLayoutEffect(() => leaving ? clear : undefined, [leaving]);
+
   /** Opens a step in place and keeps it in this history entry. Without a step the page's own form comes back. */
   function move(next?: Checkpoint, times?: Clock) {
     rememberStep(next, times);
@@ -202,13 +209,12 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     const typed = field("code").replace(/\s/g, "");
     const error = registration ? registrationError(signup) : mailed && [...typed].length !== 8 ? "code" :
       step === "reset" ? passwordError(signup.password, signup.confirmation) : null;
-    setNotice("");
     if (error) {
+      setNotice("");
       setInvalid(error);
       (form.elements.namedItem(error) as HTMLInputElement).focus();
       return;
     }
-    setInvalid(undefined);
     rememberGoogle("clear");
     if (check !== "google-factor") googleSelection("clear",location);
     const proof = challenge?.action === step ? captcha : undefined;
@@ -231,8 +237,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   function again() {
     if (pending.current || busy) return;
     if (step === "reset" && !address.current) { setNotice(""); move("forgot"); return; }
-    setInvalid(undefined);
-    // The button shuts while the request runs. Focus moves first, so it never falls to the page.
+    // The button shuts for a minute once the code is out. Focus moves first, so it never falls to the page.
     first.current?.focus();
     void request(step === "reset" ? forgot() : { path:"/auth/register/resend" }, true);
   }
@@ -241,19 +246,17 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
   async function request(action: Operation, resent = false) {
     const controller = new AbortController();
     pending.current = controller;
-    setNotice("");
-    setCaptcha("");
-    setChallenge(undefined);
-    setBusy(true);
-    let navigating = false;
+    press(resent ? "code" : "form");
+    run(true);
     try {
       const result = await authenticate(fetch, action, controller.signal, true);
       if (controller.signal.aborted) return;
+      if (result.next === "member" || result.next === "login" && step !== "reset") go();
+      else clear();
       const now = Date.now(), fresh = { sent:now, open:now + codeGap };
       if (result.next === "member") {
         rememberStep();
         const destination = check === "google-factor" ? googleSelection("consume",location) : null;
-        navigating = true;
         leave();
         location.replace(arrival(destination || (legacy ? null : target.back ?? workspaceUrl(area,page,ids))));
       } else if (result.next === "login" && step === "reset") {
@@ -264,11 +267,12 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       } else if (result.next === "login") {
         rememberStep();
         mailConfirmed("save");
-        navigating = true;
         location.replace(entryUrl("login",target));
       } else if (result.next === "captcha") {
         setChallenge(result);
         setNotice(tr ? "Doğrulamayı tamamlayıp yeniden dene." : "Complete verification and submit again.");
+        // The button shuts until the check is answered. Focus moves first, so it never falls to the page.
+        live.current?.focus();
       } else if (resent) {
         // The earlier code is void. The field empties for the new one.
         move(check, fresh);
@@ -278,6 +282,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       else move(result.next, fresh);
     } catch (error) {
       if (controller.signal.aborted) return;
+      clear();
       const status = error instanceof AccountError ? error.status : 0;
       const why = error instanceof Refusal ? error.reason : undefined;
       const wait = error instanceof AccountError && error.retryAfter;
@@ -305,16 +310,18 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
       live.current?.focus();
     } finally {
       pending.current = null;
-      if (!controller.signal.aborted && !navigating) setBusy(false);
+      run(false);
     }
   }
 
   const refused = invalid && (place[invalid] ?? invalid);
   function errors(field: string) {
-    return refused === field ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
+    return refused === field && !busy ? { "aria-invalid":true, "aria-describedby":"access-error" } : {};
   }
   // The message stands with the field it is about.
-  const told = (field: string) => invalid && refused === field && <p id="access-error" role="alert">{messages[invalid]}</p>;
+  // An answer that repeats it is a new element, so it is told again.
+  const told = (field: string) => invalid && refused === field &&
+    <p key={Number(busy)} id="access-error" role="alert" data-past={busy || undefined}>{messages[invalid]}</p>;
   const enter = tr ? "E-postana gelen sekiz karakterli kodu gir." : "Enter the eight-character code from your email.";
   const [title, lead] = {
     login: [tr ? "Giriş yap" : "Sign in"], register:[tr ? "Hesap oluştur" : "Create account"],
@@ -362,7 +369,8 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
           googleSelection("save", { pathname, hash:"#"+selection, back:target.back });
         }
         rememberStep();
-        setBusy(true);
+        press("google");
+        go();
       }}>
         <input type="hidden" name="__RequestVerificationToken" value={google}/>
         <input type="hidden" name="remember" value={String(!registration && remember)}/>
@@ -370,10 +378,10 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         <input type="hidden" name={registration ? "registerLanguage" : "language"} value={page.lang}/>
         {registration && <input type="hidden" name="adult" value={String(adult)}/>}
         {challenge?.action === "google" && <input type="hidden" name="captcha" value={captcha}/>}
-        <button disabled={busy || (challenge?.action === "google" && !captcha)} className={ready ? c.google + " " + m.entryAction : c.google}>
+        <Send tr={tr} own="google" sending={sending} disabled={challenge?.action === "google" && !captcha} className={ready ? c.google + " " + m.entryAction : c.google}>
           {registration ? tr ? "Google ile hesap oluştur" : "Sign up with Google" :
             tr ? "Google ile giriş yap" : "Continue with Google"}<Icon name="expand" size={16}/>
-        </button>
+        </Send>
       </form>
       <div className={c.divider}>{tr ? "veya" : "or"}</div>
     </>}
@@ -424,16 +432,16 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
         </>}
       </>}
       {step !== "reset" && widget}
-      <button disabled={busy || loading || (challenge?.action === step && !captcha)} className={ready ? c.submit + " " + m.entryAction : c.submit} type="submit">
+      <Send tr={tr} own="form" sending={sending} disabled={loading || (challenge?.action === step && !captcha)}
+        className={ready ? c.submit + " " + m.entryAction : c.submit} type="submit">
         {tr ? "Devam et" : "Continue"} <Icon name="arrow"/>
-      </button>
+      </Send>
     </form>
-    {busy && <Pending tr={tr} compact/>}
-    <p role="status" ref={live} tabIndex={-1}>{notice}</p>
+    <p role="status" ref={live} tabIndex={-1} data-past={busy || undefined}>{notice && <span key={Number(busy)}>{notice}</span>}</p>
     {mailed && <>
       {/* In a reset the human check belongs to the new code, so it stands with that button. */}
       {step === "reset" && widget}
-      <Again tr={tr} open={clock.open} shut={busy || (!!challenge && !captcha)} send={again}/>
+      <Again tr={tr} open={clock.open} shut={!!challenge && !captcha} sending={sending} send={again}/>
     </>}
     {step === "reset" && <><a className={link} href={entryUrl("login",target)} onClick={turn("forgot")}>
       {tr ? "Adresi değiştir" : "Change address"}</a>{" "}</>}

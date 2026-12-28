@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import type { ComponentProps, FormEvent } from "react";
 import { Signal } from "./Signal";
 import c from "./studio.module.css";
 
@@ -26,8 +26,22 @@ export function refusals(tr: boolean, hint: (name: string, why: ValidityState) =
   };
 }
 
+/** The word for a wait. */
+const wait = (tr: boolean) => tr ? "Yükleniyor" : "Loading";
+
+/** A button that tells its own wait. `sending` names the button whose request runs. That one shows the wave where its words were, so nothing
+ * on the page moves. It is not disabled meanwhile, so it keeps the focus, and whoever handles its press refuses a second one. The others are
+ * shut. The line beside it is only heard. */
+export function Send({ tr, own, sending, disabled, children, ...button }: { tr: boolean; own: string; sending?: string } & ComponentProps<"button">) {
+  const working = sending === own;
+  return <>
+    <button {...button} disabled={!working && (!!sending || disabled)} aria-busy={working || undefined}>{children}{working && <Signal/>}</button>
+    <span className={c.heard} aria-live="polite">{working && wait(tr)}</span>
+  </>;
+}
+
 export function Pending({ tr, compact = false, label }: { tr: boolean; compact?: boolean; label?: string }) {
   return <span className={compact ? c.pulse : c.wait} data-loading={compact ? undefined : ""} role="status" aria-live="polite">
-    <Signal/><span>{label ?? (tr ? "Yükleniyor" : "Loading")}</span>
+    <Signal/><span>{label ?? wait(tr)}</span>
   </span>;
 }

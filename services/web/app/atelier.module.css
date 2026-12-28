@@ -170,6 +170,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --film:linear-gradient(112deg,#fff0 30%,#ffffff99 45%,#fff0 57%) 0 0/max(100%,150px) 100% padding-box,linear-gradient(104deg,#d3e9f2,#bfdfec 28%,#f6fafa 50%,#f6ecd8 70%,#d6eaf2) 0 0/max(100%,150px) 100% padding-box;
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
   --film-ink:#15262d;--film-halo:#dcebf1;--tint:#dcecf2;--glow:0 2px 8px -2px #2c5a6b52;--rim:#4f869b,#4b8a90,#558ca1,#4b8a90,#4f869b;--thin:#9cc6d5,#d8c7a0,#b5d8e4,#dccba6,#9cc6d5;
+  /* The wave on a button, dark enough for every tone of the film. */
+  --ripple:#6f5c32;--ripple-hi:#1f6078;
   --bar:#5f9ab3a6;--tip:#5f9ab353;--stars:url("./assets/stars.svg");--crest:url("./assets/mark/day/hero.webp");--dust:none;
   /* A raised button is flat. Its tone and the shadow under it lift it off the page. A notice lies on the page in a paler ice. */
   --raise:#f7fafa;--note:#ecf5f8;--warm:#f6ecd8;--lift:0 1px 2px #2c5a6b1f,0 4px 10px -4px #2c5a6b4d;
@@ -182,6 +184,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   --film:radial-gradient(90% 130% at 50% 125%,#3f5b66,#375059 55%,#2f464f) padding-box;
   --fill:var(--film),conic-gradient(from 200deg,var(--rim)) border-box var(--film-halo);
   --film-ink:#eaf7fc;--film-halo:#344b55;--tint:#2b3d46;--glow:inset 0 1px #ffffff1f,0 0 22px -4px #a9d8e880;--rim:#8dbccd,#d8c7a0,#c4e0ea,#d1bf95,#9cc6d5,#8dbccd;--thin:#8dbccd80,#ece3cf80,#c4e0ea80,#ece3cf80,#8dbccd80;
+  --ripple:var(--wave);--ripple-hi:var(--wave-hi);
   --bar:#b9e2ef2a;--tip:#b9e2ef1c;--dust:saturate(.45) brightness(2.2);
   --crest:url("./assets/mark/night/hero.webp");
   --raise:#222328;--note:#232d33;--warm:#d8c7a02b;--lift:0 1px 2px #00000080,0 6px 14px -4px #000
@@ -230,6 +233,15 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
     &::after{inset:var(--reach,0px);z-index:auto;pointer-events:auto;background:none;filter:none;animation:none}
     @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--hold:var(--rim);box-shadow:0 0 0 3px color-mix(in srgb,var(--wave-hi) 20%,#0000)}}
     &:is(:focus-visible,:has(:focus-visible)){--hold:var(--rim)}
+  }
+  /* While its request runs the wave stands where the words were. The words keep their room, so the box keeps its size, and a press does not move it. */
+  &:has(>[data-signal]){
+    --wave:var(--ripple);--wave-hi:var(--ripple-hi);
+    -webkit-text-fill-color:#0000;text-shadow:none;transform:none;cursor:default;
+    >:not([data-signal]){opacity:0}
+    >[data-signal]{position:absolute;inset:0;margin:auto;width:min(54%,178px);height:min(100%,48px)}
+    /* Forced colours paint over a clear one, but not over a colour of the system. A canvas does not know those of a dark scheme, so the still drawing shows. */
+    @media(forced-colors:active){--wave:ButtonText;--wave-hi:ButtonText;-webkit-text-fill-color:ButtonFace;>[data-signal]>canvas{display:none}}
   }
   @media(hover:hover) and (pointer:fine){&:hover:not(:disabled,[aria-disabled=true]){--sky:1;--turn:running}}
   &:focus-visible{--sky:1;--turn:running}

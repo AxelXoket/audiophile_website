@@ -1476,15 +1476,47 @@ check("a model withdrawn after the document was made leaves with the first live 
   assert.deepEqual([reads.length,await page.locator("#card-one").isVisible(),await page.evaluate(() => window.again)],[1,true,0]);
   await ctx.close();
 });
-check("the drum of the home page comes in once the page has changed",async () => {
+check("the drum of the home page comes in once the page has changed, and stands still meanwhile",async () => {
   const {ctx,page} = await open("guest",{},"/tr/collection"), seen = [];
   await page.exposeFunction("report",value => seen.push(value));
-  await page.addInitScript(() => addEventListener("pagereveal",event => event.viewTransition?.finished.then(() =>
-    window.report(Number(getComputedStyle(document.querySelector("[data-cylinder]")).opacity)))));
+  await page.addInitScript(() => addEventListener("pagereveal",event => event.viewTransition?.finished.then(() => {
+    const drum = document.querySelector("[data-cylinder]"), opacity = () => Number(getComputedStyle(drum).opacity), at = window.places = [];
+    window.report(opacity());
+    requestAnimationFrame(function look() {
+      const { left, top, width } = drum.getBoundingClientRect(); at.push([left,scrollY+top,width].map(size => size.toFixed(1)).join(" "));
+      if (opacity() < 1) requestAnimationFrame(look);
+    });
+  })));
   await page.locator("header a[data-place=home]").click();
   await page.waitForURL("**/tr"); await settled(page);
   await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-cylinder]")).opacity === "1");
   assert.ok(seen.length === 1 && seen[0] < .3,"at the end of the change "+seen);
+  const places = await page.evaluate(() => window.places);
+  assert.ok(places.length >= 10,places.length+" looks");
+  assert.equal(new Set(places).size,1);
+  await ctx.close();
+});
+check("a part of the home page below the window waits without a movement and comes in with one, scrolled to or entered by the keyboard",async () => {
+  const {ctx,page} = await open("guest",{},"/tr/collection");
+  await page.addInitScript(() => { window.moves = [];
+    addEventListener("transitionrun",event => { if (event.target.parentElement?.matches("[class*=_story_]") && !event.pseudoElement) window.moves.push([event.target,event.propertyName]); },true); });
+  await page.locator("header a[data-place=home]").click();
+  await page.waitForURL("**/tr"); await settled(page);
+  const waiting = page.locator("[class*=_story_][data-wait]");
+  await waiting.nth(1).waitFor({state:"attached"});
+  await page.waitForTimeout(200);
+  const near = await waiting.first().elementHandle(), far = await waiting.last().elementHandle();
+  const look = part => part.evaluate(box => ({ shown:[...box.children].map(child => getComputedStyle(child).opacity).join(" "),
+    moves:[...box.children].map(child => [...new Set(window.moves.filter(([node]) => node === child).map(([,name]) => name))].sort().join(" ")) }));
+  const shown = part => page.waitForFunction(box => [...box.children].every(child => getComputedStyle(child).opacity === "1"),part);
+  for (const part of [near,far]) assert.deepEqual(await look(part),{shown:"0 0",moves:["",""]},"it waits");
+  await far.evaluate(box => box.querySelector("a[href]").focus({preventScroll:true}));
+  await shown(far);
+  assert.ok(await far.evaluate(box => box.hasAttribute("data-wait")),"it is still below the window");
+  assert.deepEqual((await look(far)).moves,["opacity transform","opacity transform"],"entered by the keyboard");
+  await near.evaluate(box => box.scrollIntoView({block:"center",behavior:"instant"}));
+  await shown(near);
+  assert.deepEqual((await look(near)).moves,["opacity transform","opacity transform"],"scrolled to");
   await ctx.close();
 });
 check("a page whose scripts come late reads fifteen seconds after it was asked for, not after they came",async () => {

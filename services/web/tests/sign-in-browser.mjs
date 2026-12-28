@@ -1038,6 +1038,277 @@ for (const [width,height] of [[390,844],[320,480]])
       assert.ok(art.top < heading.top && art.left < heading.right && heading.left < art.right,"above "+all);
       assert.ok(field.bottom <= height,"first screen "+all);
     }));
+// A pressed button tells its own wait. The wave stands in it, and nothing else on the page changes.
+const working = {tr:"Yükleniyor",en:"Loading"};
+/** An answer that waits until the check lets it go. */
+const held = () => { let give; const reply = new Promise(done => { give = done; }); return {reply,give}; };
+const plain = status => ({status,headers:quiet,body:""});
+/** Answers of one address that all wait. `give` lets the last one go. */
+const queue = () => { let last; return {reply:() => (last = held()).reply,give:answer => last.give(answer)}; };
+/** The box of every part of the sheet that holds the form, and what the button shows. */
+const look = node => {
+  const sheet = node.closest("[class*=sheet]"), box = part => { const {x,y,width,height} = part.getBoundingClientRect(); return [x,y+scrollY,width,height].map(Math.round).join(" "); };
+  const waves = [...sheet.querySelectorAll("[data-signal]")], wave = node.querySelector("[data-signal]"), style = getComputedStyle(node), line = node.nextElementSibling;
+  const inside = (small,large) => small.left >= large.left && small.right <= large.right && small.top >= large.top && small.bottom <= large.bottom;
+  // The colours of the wave against the middle tone of a filled button.
+  const light = hex => [1,3,5].map(at => parseInt(hex.slice(at,at+2),16)/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4).reduce((sum,v,i) => sum+v*[.2126,.7152,.0722][i],0);
+  const contrast = names => Math.min(...names.map(name => { const [low,high] = [name,"--film-halo"].map(key => light(getComputedStyle(wave).getPropertyValue(key).trim())).sort((a,b) => a-b); return (high+.05)/(low+.05); }));
+  return {clear:!!wave && contrast(["--wave","--wave-hi"]) >= 3,boxes:[sheet,...sheet.querySelectorAll("h1,form,label,input:not([type=hidden]),button,a,p:not(:empty)")].map(box),tall:document.documentElement.scrollHeight,
+    waves:waves.length,here:!!wave && wave.getBoundingClientRect().width >= 60 && inside(wave.getBoundingClientRect(),node.getBoundingClientRect()),
+    words:style.webkitTextFillColor !== "rgba(0, 0, 0, 0)" || style.textShadow !== "none",icon:[...node.querySelectorAll(":scope > svg")].some(icon => getComputedStyle(icon).opacity !== "0"),name:node.textContent.trim(),
+    others:[...sheet.querySelectorAll("button:not([aria-label])")].filter(other => other !== node).every(other => other.disabled),
+    marked:sheet.querySelectorAll("[aria-invalid]").length,told:[...sheet.querySelectorAll("p[role]:not(:empty)")].filter(part => part.checkVisibility({opacityProperty:true}) && getComputedStyle(part.firstElementChild ?? part).visibility === "visible").length,
+    busy:node.getAttribute("aria-busy"),shut:node.disabled,faint:style.opacity,focus:document.activeElement === node ? "button" : document.activeElement.getAttribute("name"),
+    line:!!line?.matches("[aria-live=polite]") && getComputedStyle(line).display !== "none" && line.offsetWidth <= 1,said:line?.textContent};
+};
+const sight = button => button.evaluate(look);
+/** A button waits: every part of the page stands where it stood, and what the last answer said is out of sight. */
+const waiting = (before,wait,lang,label,focus = "button") => {
+  const note = label+" "+JSON.stringify({before,wait});
+  assert.deepEqual([before.waves,before.words,before.busy,before.line,before.said],[0,true,null,true,""],"before "+note);
+  assert.deepEqual([wait.waves,wait.here,wait.clear,wait.words,wait.icon,wait.name,wait.told,wait.marked],[1,true,true,false,false,before.name,0,0],note);
+  assert.deepEqual([wait.busy,wait.shut,wait.faint,wait.others,wait.said,wait.focus],["true",false,"1",true,working[lang],focus],note);
+  assert.deepEqual([wait.boxes,wait.tall],[before.boxes,before.tall],note);
+};
+/** Presses a button whose answer is held and presses it again in every way. `count` tells how many requests left. */
+const waits = async (page,button,lang,count,label,focus) => {
+  const handle = await button.elementHandle(), from = count();
+  // A press makes the button a little smaller for a moment, so its box is read once that is over.
+  const still = async () => { await page.mouse.move(2,2); await handle.evaluate(node => Promise.all(node.getAnimations().map(motion => motion.finished.catch(() => {})))); return sight(handle); };
+  const before = await still();
+  await handle.click({delay:120});
+  await page.waitForFunction(node => node.querySelector("[data-signal]"),handle);
+  waiting(before,await still(),lang,label,focus);
+  // It is out of hearing as well: hidden from a screen reader, not only clear.
+  assert.deepEqual([await page.getByRole("alert").count(),await page.locator("p[role=status][tabindex]").innerText()],[0,""],"heard "+label);
+  // A second press, held down: the button does not give way under it.
+  const at = await handle.boundingBox();
+  await page.mouse.move(at.x+at.width/2,at.y+at.height/2);
+  await page.mouse.down(); await page.waitForTimeout(300);
+  const down = await sight(handle);
+  assert.deepEqual([down.boxes,down.words],[before.boxes,false],"held down "+label);
+  await page.mouse.up();
+  await handle.evaluate(node => node.focus());
+  for (const key of ["Enter","Space"]) await page.keyboard.press(key);
+  await page.waitForTimeout(150);
+  assert.equal(count(),from+1,"one request "+label);
+  return {handle,before};
+};
+/** The button after a refusal: its words are back, it can be pressed again and the focus is on a part of the page. */
+const rests = async (page,{handle,before},label) => {
+  await page.waitForFunction(node => !node.querySelector("[data-signal]"),handle);
+  const after = await sight(handle), note = label+" "+JSON.stringify(after);
+  assert.deepEqual([after.waves,after.words,after.icon,after.busy,after.shut,after.said,after.told],[0,true,before.icon,null,false,"",1],note);
+  assert.ok(await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest("main")),"the focus "+note);
+};
+/** A page that is about to leave answers no question from outside, so it tells by itself what a button shows. */
+const reports = async (page,button) => {
+  const looks = [];
+  await page.exposeFunction("report",found => looks.push(found));
+  await page.evaluate("window.look = "+look);
+  await button.evaluate(node => { setInterval(() => window.report(window.look(node)),50); });
+  return async (count = 8) => {
+    for (const from = looks.length, end = Date.now()+8000; looks.length < from+count;) { assert.ok(Date.now() < end,"the page tells nothing"); await new Promise(done => setTimeout(done,20)); }
+    return looks.at(-1);
+  };
+};
+const dark = (page,theme) => page.evaluate(theme => { document.documentElement.dataset.theme = theme; },theme);
+const status = (page,text) => page.getByRole("status").filter({hasText:text}).waitFor();
+for (const mode of ["login","register"]) for (const [lang,width,height,theme] of [["tr",1280,800,"light"],["en",1280,1080,"dark"],["en",320,800,"light"],["tr",320,800,"dark"]])
+  check("the pressed button waits in itself and sends once, "+mode+" "+lang+" "+width+" "+theme,async () => {
+    const label = [mode,lang,width,theme].join(" "), slow = queue(), {ctx,page,sent} = await flow(lang,mode,{["/auth/"+mode]:slow.reply},false,{viewport:{width,height}});
+    await dark(page,theme);
+    await fill(page,mode);
+    const send = page.locator("button[type=submit]"), count = () => sent.length, w = said[lang];
+    let state = await waits(page,send,lang,count,"first "+label);
+    // Enter in a field is a press as well.
+    await page.locator("input[name=password]").press("Enter");
+    await page.waitForTimeout(100);
+    assert.equal(count(),1,label);
+    slow.give(plain(500));
+    await status(page,w.failed);
+    await rests(page,state,label);
+    // The next presses find the words of the last answer on the page: below the button, and above it under a field.
+    state = await waits(page,send,lang,count,"after a failure "+label);
+    const [reason,text] = mode === "login" ? ["password_wrong",w.mistyped] : ["username_taken",w.named];
+    slow.give(refusal(401,reason));
+    await page.getByRole("alert").filter({hasText:text}).waitFor();
+    await rests(page,state,label);
+    await waits(page,send,lang,count,"after a refusal "+label);
+    await ctx.close();
+  });
+for (const [lang,theme] of [["tr","light"],["en","dark"]]) {
+  const w = said[lang];
+  check("each step after the first form waits in its own button, "+lang+" "+theme,async () => {
+    const steps = ["/auth/password/forgot","/auth/password/reset","/auth/verify-email","/auth/register/resend","/auth/factor"], slow = Object.fromEntries(steps.map(path => [path,queue()]));
+    const {ctx,page,sent} = await flow(lang,"login",{...Object.fromEntries(steps.map(path => [path,slow[path].reply])),"/auth/register":202,
+      "/auth/login":{status:202,headers:quiet,json:{next:"authenticator"}}},true);
+    const send = page.locator("button[type=submit]"), wait = (path,label,button = send,focus) => waits(page,button,lang,() => sent.filter(item => item.path === path).length,label,focus);
+    const twice = async (path,label,text) => {
+      for (const time of ["first","second"]) {
+        // The same words twice are told twice: they are a new element, not the one that still stood there.
+        await page.evaluate(() => document.querySelector("p[role=status][tabindex] span")?.setAttribute("data-old",""));
+        const state = await wait(path,label+" "+time);
+        slow[path].give(plain(401));
+        await page.locator("p[role=status] span:not([data-old])").filter({hasText:text}).waitFor();
+        await rests(page,state,label);
+      }
+    };
+    await dark(page,theme);
+    await page.getByRole("link",{name:w.forgot,exact:true}).click();
+    await page.locator("input[name=email]").fill(secret.email);
+    await wait(steps[0],"forgot");
+    slow[steps[0]].give(plain(202));
+    await heading(page,w.fresh);
+    for (const [name,value] of [["code",secret.code],["password",secret.password],["confirmation",secret.password]]) await page.locator("input[name="+name+"]").fill(value);
+    await twice(steps[1],"reset",w.wrong);
+    await page.goto(address("/"+lang+"/register")); await settled(page); await dark(page,theme);
+    await fill(page,"register");
+    await send.click();
+    await heading(page,w.verify);
+    await page.locator("input[name=code]").fill(secret.code);
+    // After its minute the button for a new code is open, so the press of the form has to shut it.
+    await page.clock.fastForward(61_000);
+    const again = page.getByRole("button",{name:w.again});
+    await page.waitForFunction(node => !node.disabled,await again.elementHandle());
+    await twice(steps[2],"email",w.wrong);
+    for (const time of ["first","second"]) {
+      const state = await wait(steps[3],"new code "+time,again,"code");
+      slow[steps[3]].give(refusal(503,"mail_failed"));
+      await status(page,w.unsent);
+      await rests(page,state,"new code");
+    }
+    await page.goto(address("/"+lang+"/login")); await settled(page); await dark(page,theme);
+    await fill(page,"login");
+    await send.click();
+    await page.locator("input[name=code]").fill("123456");
+    await wait(steps[4],"authenticator");
+    await ctx.close();
+  });
+  check("the Google button waits in itself while the browser leaves, "+lang+" "+theme,async () => {
+    // The second way in is the one that has to be verified first.
+    for (const search of ["","?verify=google"]) {
+      const slow = held(), {ctx,page,sent} = await flow(lang,"login",{"/auth/google":() => slow.reply});
+      await page.route("https://challenges.cloudflare.com/**",route => route.fulfill({contentType:"text/javascript",body:widget}));
+      if (search) { await page.goto(address("/"+lang+"/login"+search)); await settled(page); }
+      await dark(page,theme);
+      const button = page.locator("form[action='/auth/google'] button");
+      await page.waitForFunction(node => !node.disabled,await button.elementHandle());
+      const next = await reports(page,button), box = await button.boundingBox(), press = () => page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      const before = await next();
+      await press(); await page.mouse.move(2,2);
+      waiting(before,await next(),lang,"google "+search);
+      await press(); await page.keyboard.press("Enter"); await page.keyboard.press("Space");
+      assert.equal((await next()).busy,"true");
+      assert.equal(sent.length,1);
+      slow.give({status:200,headers:quiet,contentType:"text/html",body:"<title>elsewhere</title><style>@view-transition{navigation:auto}</style>"});
+      await page.waitForFunction(() => document.title === "elsewhere");
+      assert.equal(sent.length,1);
+      await ctx.close();
+    }
+  });
+  check("the button waits on after a sign-in until the next page is there, "+lang+" "+theme,async () => {
+    const {ctx,page} = await flow(lang,"login",{"/auth/login":204}), slow = held();
+    await dark(page,theme);
+    await fill(page,"login");
+    const next = await reports(page,page.locator("button[type=submit]")), before = await next();
+    await page.route("**/*",async route => { if (route.request().isNavigationRequest()) await slow.reply; await route.fallback(); });
+    await page.locator("input[name=password]").focus();
+    await page.keyboard.press("Enter");
+    waiting(before,await next(12),lang,"leaving","password");
+    slow.give();
+    await page.waitForURL(address("/"+lang));
+    await ctx.close();
+  });
+  check("the human check ends the wait of the button and keeps its room, "+lang+" "+theme,async () => {
+    const slow = queue(), {ctx,page,sent} = await flow(lang,"login",{"/auth/login":slow.reply}), send = page.locator("button[type=submit]");
+    await page.route("https://challenges.cloudflare.com/**",route => route.fulfill({contentType:"text/javascript",
+      body:"window.turnstile={render(node,options){node.style.height='65px';window.answer=()=>options.callback('synthetic');return '0'},remove(){}}"}));
+    await dark(page,theme);
+    await fill(page,"login");
+    await waits(page,send,lang,() => sent.length,"before the check");
+    slow.give({...human,body:JSON.stringify({code:"captcha_required",action:"login",siteKey:"test"})});
+    await status(page,words[lang].ask);
+    await page.waitForFunction(() => window.answer);
+    const {waves,words:shown,busy,shut,said:heard,focus} = await sight(send);
+    assert.deepEqual([waves,shown,busy,shut,heard,focus],[0,true,null,true,"",null]);
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role")),"status","the line that says what to do has the focus");
+    await page.evaluate(() => window.answer());
+    await page.waitForFunction(node => !node.disabled,await send.elementHandle());
+    const state = await waits(page,send,lang,() => sent.length,"with the check on the page");
+    assert.equal(JSON.parse(sent[1].body).captcha,"synthetic");
+    slow.give(plain(500));
+    await status(page,w.failed);
+    await rests(page,state,"after the check");
+    await ctx.close();
+  });
+}
+check("a button stops waiting when the reader stops the page or opens a link beside it",async () => {
+  const slow = held(), logins = [500,204], {ctx,page} = await flow("tr","login",{"/auth/google":() => slow.reply,"/auth/login":() => logins.shift() ?? slow.reply}), w = said.tr;
+  const google = page.locator("form[action='/auth/google'] button"), send = page.locator("button[type=submit]").last(), open = button => sight(button).then(({waves,words,shut}) => [waves,words,shut]);
+  // The stop button of the browser. The page presses it by itself once it leaves, because it answers nothing from then on.
+  const stopped = [];
+  await page.exposeFunction("report",found => stopped.push(found));
+  await page.evaluate(() => navigation.addEventListener("navigate",event => { if (!event.destination.sameDocument) setTimeout(() => {
+    const waited = !!document.querySelector("main button [data-signal]"); window.stop(); setTimeout(() => window.report(waited),100);
+  },200); }));
+  const over = async count => { for (const end = Date.now()+8000; stopped.length < count;) { assert.ok(Date.now() < end,"never stopped"); await new Promise(done => setTimeout(done,20)); } };
+  const box = await google.boundingBox();
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  await over(1);
+  assert.deepEqual([stopped,await open(google),await open(send)],[[true],[0,true,false],[0,true,false]]);
+  // A sign-in that worked after one that failed. The words of the failure do not come back with the page.
+  await fill(page,"login");
+  await send.click();
+  await status(page,w.failed);
+  await page.route("**/*",async route => { if (route.request().isNavigationRequest()) await slow.reply; await route.fallback(); });
+  await page.locator("input[name=password]").focus();
+  await page.keyboard.press("Enter");
+  await over(2);
+  assert.deepEqual([stopped,await open(google),await open(send),await page.locator("p[role=status][tabindex]").innerText()],[[true,true],[0,true,false],[0,true,false],""]);
+  await page.unroute("**/*");
+  // The link to a new account in another tab gives the request up. This page stays.
+  await fill(page,"login");
+  await send.click();
+  await page.locator("main button [data-signal]").waitFor();
+  const [other] = await Promise.all([ctx.waitForEvent("page"),page.locator("main").getByRole("link",{name:w.create,exact:true}).click({modifiers:["ControlOrMeta"]})]);
+  await other.close();
+  await page.waitForFunction(() => !document.querySelector("main button [data-signal]"));
+  assert.deepEqual([await open(google),await open(send)],[[0,true,false],[0,true,false]]);
+  await ctx.close();
+});
+check("the wave in a button stands still for a reader who asked for less motion",async () => {
+  const seen = {};
+  for (const reducedMotion of ["no-preference","reduce"]) {
+    const {ctx,page} = await flow("tr","login",{"/auth/login":() => new Promise(() => {})},false,{reducedMotion});
+    await fill(page,"login");
+    await page.locator("button[type=submit]").click();
+    const wave = page.locator("button[type=submit] canvas[data-painted]"), picture = () => wave.evaluate(node => node.toDataURL());
+    await wave.waitFor();
+    // The wave is drawn twice as it appears, the second time by the watcher of its size. Both are over after two frames.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const first = await picture();
+    await page.waitForTimeout(250);
+    seen[reducedMotion] = first === await picture();
+    await ctx.close();
+  }
+  assert.deepEqual(seen,{"no-preference":false,reduce:true});
+});
+for (const colorScheme of ["light","dark"]) check("forced colours show the wave alone and in the colour of the system, "+colorScheme,async () => {
+  const {ctx,page} = await flow("tr","login",{"/auth/login":() => new Promise(() => {})},false,{forcedColors:"active",colorScheme,reducedMotion:"reduce"});
+  await fill(page,"login");
+  await page.locator("button[type=submit]").click();
+  await page.locator("button[type=submit] [data-signal] svg").waitFor();
+  const {face,fill:letters,ink,drawn} = await page.locator("button[type=submit]").evaluate(node => {
+    const probe = document.createElement("i"), wave = node.querySelector("[data-signal]"), shown = [...wave.children].filter(part => part.checkVisibility({visibilityProperty:true})).map(part => part.localName);
+    probe.style.cssText = "color:ButtonText;background:ButtonFace"; node.append(probe);
+    const system = getComputedStyle(probe), found = {face:system.backgroundColor,fill:getComputedStyle(node).webkitTextFillColor,ink:system.color}; probe.remove();
+    return {...found,drawn:[...shown,...new Set([...wave.querySelectorAll("stop")].map(stop => getComputedStyle(stop).stopColor))].join(" ")};
+  });
+  assert.deepEqual([letters,drawn],[face,"svg "+ink]);
+  assert.notEqual(face,ink);
+  await ctx.close();
+});
 try {
   const only = process.env.SIGN_ONLY && new RegExp(process.env.SIGN_ONLY);
   const results = await parallel(checks.filter(item => !only || only.test(item.name)),8,async ({name,run}) => {

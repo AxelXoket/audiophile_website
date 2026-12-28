@@ -37,7 +37,7 @@ a.switchEntry,.plans a{color:var(--signal)}
 .desk{display:grid;grid-template-columns:minmax(185px,20%) minmax(0,1fr);gap:6%;padding-block:clamp(24px,3vw,60px);align-items:start}
 /* A visitor may turn out to be a guest or a member. Show neither layout before the answer. */
 .unsettled{padding-block:clamp(24px,3vw,60px)}
-.unsettled h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.unsettled h1,.heard{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The link onward waits out an ordinary redirect. It shows when the next page is slow or was stopped. */
 .unsettled a{display:flex;align-items:center;width:max-content;min-height:44px;margin-top:12px;animation:late 1.5s step-end both}
 @keyframes late{from{visibility:hidden}}
@@ -80,6 +80,8 @@ a.switchEntry,.plans a{color:var(--signal)}
   padding:12px 16px;border:1px solid var(--brink,color-mix(in srgb,var(--wave-hi) 30%,#0000));border-radius:var(--corner);color:var(--ink);
   background:linear-gradient(104deg,#0000 42%,color-mix(in srgb,var(--warm) 60%,#0000)) padding-box,var(--note)
 }
+/* The last answer leaves with the next press, but its room stays until the new one is there. The line itself can still take the focus. */
+.auth [data-past]{opacity:0}.auth :is([role=alert][data-past],[data-past]>span){visibility:hidden}
 /* A refusal is told by its rim. The danger color never tints a face, because it turns brown on a dark ground. */
 :is(.auth,.block,.product) [role=alert]{--brink:color-mix(in srgb,var(--danger) 72%,#0000)}
 .product [role=alert]{margin-top:12px}

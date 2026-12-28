@@ -188,13 +188,15 @@
 @keyframes settle{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes emerge{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
- .drum{animation:settle 1.35s var(--rise)}
+ /* It fades in where it stands. A rise beside the fade gave more long frames in a headless Firefox. */
+ .drum{animation:emerge 1.35s var(--rise)}
  /* It comes in once the page has changed. Fading beside the change, its 24 drawings would hold up every frame of the mark in the menu. */
  :global(:root:active-view-transition) .drum{animation-play-state:paused}
  .panel,.modelName{animation:emerge .65s var(--rise)}
  .lead{animation:settle .82s var(--rise)}
  :is(.piece,.print)[data-state="ready"] img{animation:emerge .56s ease both}
- .story>*,.print img{transition:opacity .75s,transform .95s var(--rise)}
+ /* A part below the window takes its waiting place at once. Nobody would see that movement, and it would run beside the drum. */
+ .story:is(:not([data-wait]),:focus-within)>*,.print img{transition:opacity .75s,transform .95s var(--rise)}
  .story[data-wait]:not(:focus-within)>*{opacity:0;transform:translateY(26px)}
  .story[data-wait]:not(:focus-within)>.print{transform:translateY(42px)}
  :global(html:has(.landing)){scroll-behavior:smooth}
