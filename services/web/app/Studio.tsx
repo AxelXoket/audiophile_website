@@ -44,9 +44,9 @@ export function useDeparture() {
   }] as const;
 }
 
-/** Read the session and the collection while the page is visible, and again after a change in another tab. What was read leaves a hidden page,
- * unless it `stays`: then a return to the tab, or a save in another one, changes only what the new answer changes. */
-export function useAccount(show: (view: Panel) => void, stays = false) {
+/** Reads the session once for the page, and beside it the collection unless `parts` is 0. A return to the tab and a save in another one read
+ * again and change only what the new answer changes. Another login and a page that the browser freezes take everything away. */
+export function useAccount(show: (view: Panel) => void, parts: 0 | 1 = 1) {
   const controller = useRef<ReturnType<typeof createAccount> | null>(null);
   const saved = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
@@ -60,12 +60,12 @@ export function useAccount(show: (view: Panel) => void, stays = false) {
     const reset = () => {
       clear();
       if (document.hidden) return;
-      const next = createAccount(fetch, view => { if (next === controller.current) show(view); }, true);
+      const next = createAccount(fetch, view => { if (next === controller.current) show(view); }, parts);
       controller.current = next;
       void next.refresh();
     };
     const again = () => {
-      if (!stays || !controller.current) reset();
+      if (!controller.current) reset();
       else if (!document.hidden) void controller.current.renew();
     };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
@@ -94,13 +94,14 @@ export function useRegistration() {
   return useRouteLoaderData<typeof documentLoader>("root")?.registration !== false;
 }
 
+/** Whether the reader is a member, as far as the last answer goes. A guest has nothing to hide, so that answer holds during the next read. */
+export const memberIn = (view: Panel, last?: boolean) =>
+  view.kind === "member" || (view.kind === "signed-out" || view.kind === "loading" && last === false ? false : undefined);
+
 /** The home page needs only the session and the number of saved models. A missing value means no answer. */
-export function useMember() {
+export function useMember(parts?: 0 | 1) {
   const [state, show] = useState<{ member?: boolean; saved?: number }>({});
-  useAccount(view => show(last =>
-    // A guest has nothing to hide, so that offer stays in place during the next read.
-    view.kind === "loading" ? last.member ? {} : last :
-    view.kind === "member" ? { member:true, saved:view.collection?.length } : { member:view.kind === "signed-out" ? false : undefined }));
+  useAccount(view => show(last => ({ member:memberIn(view,last.member), saved:view.kind === "member" ? view.collection?.length : undefined })), parts);
   return state;
 }
 

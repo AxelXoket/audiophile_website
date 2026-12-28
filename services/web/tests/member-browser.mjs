@@ -34,11 +34,15 @@ const watch = page => page.evaluate(() => {
   const all = () => document.querySelectorAll("button,input,select,header a,nav a"), state = node => [node.disabled,node.getAttribute("aria-busy"),node.textContent].join();
   const known = new Map([...all()].map(node => [node,[node.textContent.trim(),state(node)]]));
   window.noted = new Map(); window.waits = 0; window.frames = 0;
+  // A return shows its wave after 0.4 seconds. Its clock stands still here, so a busy machine brings none and a wave without that delay shows.
+  const still = new CSSStyleSheet();
+  still.replaceSync("[class*=_back_]{animation-play-state:paused!important}");
+  document.adoptedStyleSheets.push(still);
   (function look() {
     frames++;
     for (const [node,[name,was]] of known) if (!node.isConnected || state(node) !== was) noted.set(node,name);
     for (const node of all()) if (!known.has(node)) noted.set(node,"new "+node.textContent.trim());
-    if ([...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility())) waits++;
+    if ([...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility({visibilityProperty:true}))) waits++;
     requestAnimationFrame(look);
   })();
 });
@@ -55,6 +59,29 @@ async function waiting(page,button,shut = 0) {
   assert.deepEqual(await button.evaluate(node => [node.getAttribute("aria-busy"),node.disabled,node === document.activeElement]),["true",false,true]);
   assert.equal(await page.locator("button:disabled").count(),shut);
 }
+/** The reader leaves the tab, or comes back to it. */
+const turn = (page,state) => page.evaluate(state => {
+  Object.defineProperty(document,"visibilityState",{configurable:true,get:() => state});
+  Object.defineProperty(document,"hidden",{configurable:true,get:() => state === "hidden"});
+  document.dispatchEvent(new Event("visibilitychange"));
+},state);
+const glance = async page => { await turn(page,"hidden"); await turn(page,"visible"); };
+/** The private part of the page is back in sight. */
+const unveiled = page => page.waitForFunction(() => !document.querySelector("[data-away]"));
+/** The next answer to this path. */
+const answered = (page,path) => page.waitForResponse("**/api/v1/"+path);
+/** Long enough for the page to draw what an answer brought. */
+const pause = page => page.waitForTimeout(150);
+/** Waits until these words can, or can no longer, be read on the page. */
+const legible = (page,words,on = true) => page.waitForFunction(([words,on]) => document.body.innerText.includes(words) === on,[words,on]);
+/** Where everything stands now, and where it stands once the page has arrived. */
+const tops = page => page.locator("h1,h2,main button,main input,main code").evaluateAll(all => all.map(node => Math.round(node.getBoundingClientRect().top)).join(" "));
+async function places(page) {
+  await page.waitForFunction(() => document.getAnimations().every(one => one.playState !== "running" || one.effect.getTiming().iterations === Infinity));
+  return tops(page);
+}
+/** What a return to the tab asks for. */
+const again = ["GET collection","GET me","GET membership","GET membership/sales","GET preferences/chat-history"];
 const box = button => button.evaluate(node => { const {width,height} = node.getBoundingClientRect(); return [width,height]; });
 const checks = [];
 for (const lang of ["tr","en"]) {
@@ -68,6 +95,11 @@ for (const lang of ["tr","en"]) {
     // No check reaches the desktop's clipboard. Every page gets a stand-in that keeps what it is handed.
     await ctx.addInitScript(() => { if (navigator.clipboard) { window.copied = []; navigator.clipboard.writeText = async text => { window.copied.push(text); }; } });
     const page = await ctx.newPage();
+    // A scenario that fails before it comes to such a wait leaves it behind. That must not end the run of the others.
+    for (const name of ["waitForEvent","waitForRequest","waitForResponse"]) {
+      const wait = page[name].bind(page);
+      page[name] = (...args) => { const next = wait(...args); next.catch(() => {}); return next; };
+    }
     page.on("dialog",dialog => dialog.accept());
     await page.goto(address("/"+lang+path));
     await settled(page);
@@ -1109,7 +1141,7 @@ for (const lang of ["tr","en"]) {
     assert.equal(await page.locator("[data-enrollment],input[name=code]").count(),0);
   },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? asks.count++ ? {status:503,headers,body:""} : enrol : undefined);
   const proof = {code:gate(),page:gate()};
-  check("the way out waits for the recovery codes, and a hidden page forgets them","free","/security",async ({page,button}) => {
+  check("the way out waits for the recovery codes, and a hidden page shows them again on its return","free","/security",async ({page,button}) => {
     await button(w.setup).click();
     await page.locator("input[name=code]").fill("123456");
     await button(tr ? "Hesabı sil" : "Delete account").click();
@@ -1128,9 +1160,11 @@ for (const lang of ["tr","en"]) {
     await last;
     await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
     assert.equal(await page.getByText(w.current).count(),1);
-    await page.evaluate(() => { Object.defineProperty(document,"visibilityState",{configurable:true,get:() => "hidden"}); document.dispatchEvent(new Event("visibilitychange")); });
-    await page.waitForFunction(() => !document.querySelector("[data-recovery]"));
-    assert.equal(await page.getByText(w.current).count(),0);
+    await turn(page,"hidden");
+    for (const words of ["7".repeat(32),tr ? "Bu oturum" : "Current session"]) await legible(page,words,false);
+    // They are shown only once, so a look at another tab must not cost the reader these codes.
+    await turn(page,"visible");
+    for (let i = 0; i < 8; i++) await legible(page,String(i).repeat(32));
   },async (request,url) => {
     if (url.pathname === "/api/v1/authenticator/setup") return enrol;
     if (url.pathname === "/api/v1/authenticator/confirm") { await proof.code.shut; return {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}}; }
@@ -1205,8 +1239,10 @@ for (const lang of ["tr","en"]) {
     assert.deepEqual(await rows.evaluateAll(list => list.map(row => /500/.test(row.textContent))),[true,false]);
     assert.equal(await price.inputValue(),"500");
     assert.deepEqual(await noted(page),["new "+w.remove,resume,w.remove,w.remove,w.save].sort());
-    // The new row asks for the name of its model, and nothing reads the list again.
-    assert.deepEqual(calls.slice(before),["POST watchlist","DELETE watchlist/"+uuid(8),"POST watchlist","GET products/one"]);
+    // Both rows name the same model. Its name is on the page already, so the new row asks for nothing, and nothing reads the list again.
+    const names = await rows.locator("a").allInnerTexts();
+    assert.ok(names.length === 2 && names.every(name => name === modelName("one")),JSON.stringify(names));
+    assert.deepEqual(calls.slice(before),["POST watchlist","DELETE watchlist/"+uuid(8),"POST watchlist"]);
   },async (request,url) => {
     if (!url.pathname.startsWith("/api/v1/watchlist")) return;
     if (request.method() === "DELETE") { await listed.two.shut; return {status:204,headers,body:""}; }
@@ -1411,15 +1447,15 @@ for (const lang of ["tr","en"]) {
     // The advice brings its own button. Nothing else on the page changes.
     assert.deepEqual(await noted(page),["new "+w.out,w.erase].sort());
   },(request,url) => request.method() === "DELETE" ? {status:403,headers,body:""} : url.pathname === "/api/v1/export" ? requests(2) : undefined);
-  const plan = {reads:0,told:0};
+  const plan = {reads:0,told:0,free:false};
   check("Premium that goes and comes back closes the open report and leaves no wait","premium","/history",async ({page,button}) => {
     const lose = async () => { await button(w.history).click(); await button(w.library).or(button(read)).first().waitFor({state:"detached"}); };
     await button(read).nth(1).click();
     await standing(page).waitFor();
-    // The refused export reads the account again, and that read does not get the membership.
+    // The refused export reads the account again, and that read names the free plan.
     await lose();
     assert.equal(await standing(page).count(),0);
-    await button(w.refresh).click();
+    await glance(page);
     await button(read).nth(1).waitFor();
     // Nothing follows that report any more, so it does not come back by itself.
     assert.equal(await standing(page).count(),0);
@@ -1428,7 +1464,8 @@ for (const lang of ["tr","en"]) {
     await lose();
     await page.waitForFunction(() => ![...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
   },async (request,url) => {
-    if (url.pathname === "/api/v1/membership") return plan.reads++ % 2 ? {status:503,headers,body:""} : undefined;
+    if (url.pathname === "/api/v1/me") { plan.free = plan.reads++ % 2 > 0; return plan.free ? {headers,json:{csrfToken:"synthetic",plan:"free"}} : undefined; }
+    if (url.pathname === "/api/v1/membership") return plan.free ? {headers,json:{plan:"free",state:"none",paidUntil:null,cadence:null}} : undefined;
     if (url.pathname === "/api/v1/notifications") return plan.told++ ? never : undefined;
     if (url.pathname === "/api/v1/export") return {status:403,headers,body:""};
     if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
@@ -1457,43 +1494,830 @@ for (const lang of ["tr","en"]) {
       cost:{state:"Settled",spentMicros:12,ceilingMicros:100},report:null}};
   });
   const held = [gate(),gate()];
-  check("a hidden page keeps nothing private, and a press that was running does not stay","premium","/collection",async ({page,button,calls}) => {
-    const turn = state => page.evaluate(state => { Object.defineProperty(document,"visibilityState",{configurable:true,get:() => state}); document.dispatchEvent(new Event("visibilitychange")); },state);
+  check("a hidden page shows nothing private, and a press that was running goes on until another tab signs in","premium","/collection",async ({page,button,calls}) => {
+    const shown = count => page.waitForFunction(count => [...document.querySelectorAll("main li,h1 span")].filter(node => node.checkVisibility({visibilityProperty:true})).length === count,count);
+    await shown(3);
     await button(drop).first().click();
     await waiting(page,button(drop).first());
-    await turn("hidden");
-    await page.waitForFunction(() => !document.querySelector("li"));
-    await turn("visible");
-    await button(drop).nth(1).waitFor();
-    assert.equal(await page.locator("button[aria-busy=true],main button:disabled").count(),0);
-    // Another tab signs in while a press runs here. The page starts anew, and no button stays shut.
-    await button(drop).first().click();
+    await turn(page,"hidden");
+    await shown(0);
+    await turn(page,"visible");
+    await shown(3);
     await waiting(page,button(drop).first());
-    // The answer to the press before the return comes now. It ends nothing that began after it.
-    const answered = page.waitForResponse("**/api/v1/collection/one");
     held[0].open();
-    await answered;
-    await page.waitForTimeout(100);
-    await waiting(page,button(drop).first());
+    await shown(2);
+    // Another tab signs in while a press runs here. The page starts anew, and no button stays shut.
+    await button(drop).click();
+    await waiting(page,button(drop));
     await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
     await button(drop).nth(1).waitFor();
     await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
-    const last = page.waitForResponse("**/api/v1/collection/one");
+    const last = page.waitForResponse("**/api/v1/collection/two");
     held[1].open();
     await last;
     await page.waitForTimeout(100);
     // The refusal belongs to the page before, so this one says nothing about it.
     assert.equal(await page.getByRole("status").filter({hasText:/./}).count()+await page.locator("button[aria-busy=true]").count(),0);
     assert.equal(await page.locator("li").count(),2);
-    assert.equal(calls.filter(call => call === "DELETE collection/one").length,2);
-  },async (request,url,calls) => {
+    assert.deepEqual(calls.filter(call => call.startsWith("DELETE")),["DELETE collection/one","DELETE collection/two"]);
+  },async (request,url) => {
     if (url.pathname === "/api/v1/collection") return {headers,json:["one","two"].map(variantId => ({variantId,available:true}))};
-    if (url.pathname === "/api/v1/collection/one") {
-      const second = calls.filter(call => call === "DELETE collection/one").length > 1;
-      await held[+second].shut;
-      return {status:second ? 503 : 204,headers,body:""};
-    }
+    const n = ["one","two"].indexOf(url.pathname.slice(19));
+    if (n < 0) return;
+    await held[n].shut;
+    return {status:n ? 503 : 204,headers,body:""};
   });
+  const key = "A".repeat(32), code = page => page.locator("input[name=code]");
+  /** Opens a setup, types half a code and looks at another tab. */
+  async function away(page,button) {
+    await button(w.setup).click();
+    await code(page).fill("123");
+    await legible(page,key);
+    await page.getByText(w.current).waitFor();
+    await turn(page,"hidden");
+    await legible(page,key,false);
+  }
+  /** The setup stands as it was left, with the focus in its field. */
+  async function back(page) {
+    await legible(page,key);
+    await page.waitForFunction(() => document.activeElement?.name === "code");
+    assert.equal(await code(page).inputValue(),"123");
+  }
+  const door = gate(), met = {count:0};
+  check("a reader who looks at another tab comes back to the same setup in the same place","free","/security",async ({page,button,calls}) => {
+    await button(w.setup).click();
+    await code(page).fill("123");
+    await page.getByText(w.current).waitFor();
+    const stood = await places(page), asked = calls.length;
+    await watch(page);
+    await turn(page,"hidden");
+    await legible(page,key,false);
+    const [text,name] = [await page.evaluate(() => document.body.innerText),tr ? "Güvenlik" : "Security"];
+    assert.ok(text.includes(name) && !w.current.test(text),text);
+    const read = page.waitForRequest("**/api/v1/me");
+    await turn(page,"visible");
+    await read;
+    await page.waitForTimeout(100);
+    // Nothing comes back before the server has named the same sign-in.
+    await legible(page,key,false);
+    assert.equal(await tops(page),stood);
+    door.open();
+    await back(page);
+    assert.equal(await tops(page),stood);
+    assert.deepEqual(await noted(page),[]);
+    // The lists that another tab may have changed are read behind the page.
+    assert.deepEqual(calls.slice(asked).sort(),[...again,"GET authenticator","GET sessions"].sort());
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (url.pathname === "/api/v1/me" && met.count++) await door.shut;
+  });
+  const mute = {on:false,lost:false,count:0,...gate()};
+  check("a return without an answer says so and brings everything back on another try","free","/security",async ({page,button,text}) => {
+    mute.on = true;
+    await away(page,button);
+    await turn(page,"visible");
+    // A slow answer shows the wave.
+    await page.locator("[role=status] [data-signal]").waitFor();
+    mute.lost = true;
+    mute.open();
+    await text(w.lost).waitFor();
+    await legible(page,key,false);
+    // Another look away and back asks once more and fails once more.
+    assert.equal(mute.count,1);
+    const second = answered(page,"me");
+    await glance(page);
+    await second;
+    await text(w.lost).waitFor();
+    assert.equal(mute.count,2);
+    mute.lost = false;
+    await button(w.refresh).click();
+    await back(page);
+    assert.equal(await text(w.lost).count(),0);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (url.pathname !== "/api/v1/me" || !mute.on) return;
+    mute.count++;
+    await mute.shut;
+    if (mute.lost) return {status:503,headers,body:""};
+  });
+  const other = {in:false}, stranger = {...headers,"X-Session-Scope":"E".repeat(64)};
+  check("a return under another sign-in shows nothing of the one before","free","/security",async ({page,button,calls}) => {
+    await away(page,button);
+    // From here on every drawn frame is read.
+    await page.evaluate(key => { window.leaked = 0; (function look() { if (document.body.innerText.includes(key)) leaked++; requestAnimationFrame(look); })(); },key);
+    other.in = true;
+    await turn(page,"visible");
+    await page.waitForFunction(() => !document.querySelector("[data-enrollment]"));
+    await page.getByText(w.current).waitFor();
+    assert.equal(await page.evaluate(() => window.leaked)+await code(page).count(),0);
+    assert.equal(calls.filter(call => call === "GET sessions").length,2);
+  },(request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (other.in && url.pathname === "/api/v1/me") return {headers:stranger,json:{csrfToken:"synthetic",plan:"free"}};
+  });
+  check("a return keeps the page of the collection","premium","/collection",async ({page,button}) => {
+    await button(tr ? "Sonraki" : "Next").click();
+    const names = () => page.locator("li [data-gone]").evaluateAll(all => all.map(node => node.textContent.trim()));
+    const listed = await names();
+    assert.equal(listed.length,2);
+    await watch(page);
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await page.waitForFunction(() => !document.querySelector("[data-away]"));
+    assert.deepEqual([await names(),await noted(page)],[listed,[]]);
+  },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:Array.from({length:8},(_,n) => ({variantId:"gone-"+n,available:false}))} : undefined);
+  const fetched = [];
+  check("a return keeps the next page of a download","premium","/privacy",async ({page,button}) => {
+    /** The page may close only once the file is written. */
+    const load = async name => {
+      const file = page.waitForEvent("download");
+      await button(name).click();
+      assert.equal(await (await file).failure(),null);
+    };
+    await load(firstPage);
+    await button(nextPage).waitFor();
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await page.waitForFunction(() => !document.querySelector("[data-away]"));
+    await load(nextPage);
+    await button(firstPage).waitFor();
+    assert.deepEqual(fetched,[undefined,uuid(9)]);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return fetched.push(request.postDataJSON().after) === 1 ? {...page,json:{...page.json,next:uuid(9)}} : page;
+  });
+  const listing = {rows:["one","two"]};
+  check("a model saved or removed in another tab changes its row alone","premium","/collection",async ({page,button,calls}) => {
+    await button(drop).nth(1).waitFor();
+    const asked = calls.length, tell = () => page.evaluate(() => new BroadcastChannel("catalog-saved").postMessage("refresh"));
+    await page.evaluate(() => { window.told = 0; window.ear = new BroadcastChannel("catalog-saved"); ear.onmessage = () => told++; });
+    await watch(page);
+    listing.rows = ["one","two","three"];
+    await tell();
+    await button(drop).nth(2).waitFor();
+    assert.deepEqual(await noted(page),["new "+drop]);
+    // The new row also asks for the name of its model. The names are read together, so the others may be asked for beside it.
+    const names = call => call.startsWith("GET products/"), sent = calls.slice(asked).sort();
+    assert.deepEqual([sent.filter(call => !names(call)),sent.filter(names).includes("GET products/three")],[again,true]);
+    // This page tells the others as well, once.
+    await button(drop).first().click();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 2 && told === 2);
+    // Out of sight it waits for its return.
+    await turn(page,"hidden");
+    listing.rows = ["two"];
+    const quiet = calls.length;
+    await tell();
+    await page.waitForFunction(() => told === 3);
+    await page.waitForTimeout(100);
+    assert.equal(calls.length,quiet);
+    await turn(page,"visible");
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 1);
+  },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:listing.rows.map(variantId => ({variantId,available:true}))} :
+    url.pathname === "/api/v1/collection/one" ? {status:204,headers,body:""} : undefined);
+  const watched = {paused:false,saved:false};
+  check("a return keeps the typed price and brings what another tab did to a watch saved here","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button}) => {
+    const price = page.locator("input[name=maximum]");
+    await price.fill("500");
+    await button(w.save).click();
+    await button(w.remove).waitFor();
+    await price.fill("99.5");
+    await watch(page);
+    watched.paused = true;
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await button(tr ? "Devam ettir" : "Resume").waitFor();
+    assert.equal(await price.inputValue(),"99.5");
+    assert.deepEqual(await noted(page),["new "+(tr ? "Devam ettir" : "Resume")]);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") { watched.saved = true; return {status:200,headers,json:{id:uuid(6)}}; }
+    return {headers,json:watched.saved ? [{id:uuid(6),variantId:"one",topic:"price",maximum:500,alternative:null,seller:null,destination:place,paused:watched.paused}] : []};
+  });
+  const post = {count:1,refused:false};
+  check("a return brings new notifications, and a read that fails leaves the old ones","premium","/notifications",async ({page,button}) => {
+    const unread = page.locator("nav[aria-label] a[aria-current=page] span");
+    await button(w.read).waitFor();
+    post.refused = true;
+    const lost = page.waitForResponse("**/api/v1/notifications");
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await lost;
+    await page.waitForTimeout(100);
+    assert.deepEqual([await button(w.read).count(),await button(w.inbox).count(),await page.getByRole("status").filter({hasText:/./}).count()],[1,0,0]);
+    Object.assign(post,{count:2,refused:false});
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await button(w.read).nth(1).waitFor();
+    assert.equal(await unread.innerText(),"2");
+  },(request,url) => url.pathname !== "/api/v1/notifications" ? undefined : post.refused ? {status:503,headers,body:""} :
+    {headers,json:Array.from({length:post.count},(_,i) => news(i+1,false))});
+  for (const path of ["/collection","/premium"]) check("a guest who comes back finds the page as it was on "+path,"guest",path,async ({page,text,calls}) => {
+    await text(w.invite).waitFor();
+    const stood = await places(page), asked = calls.length;
+    await watch(page);
+    const read = answered(page,"me");
+    await turn(page,"hidden");
+    // A guest has nothing to hide.
+    await page.waitForTimeout(100);
+    await legible(page,w.invite);
+    await turn(page,"visible");
+    await read;
+    await page.waitForTimeout(100);
+    assert.deepEqual([calls.slice(asked),await noted(page),await places(page)],[["GET me"],[],stood]);
+  });
+  const late = {on:false,asked:0,turns:[gate(),gate()],refusal:gate()};
+  const more = tr ? "Sonraki oturumlar" : "Next sessions";
+  check("an answer that comes while the tab is out of sight brings nothing back","free","/security",async ({page,button}) => {
+    await away(page,button);
+    late.on = true;
+    const early = page.waitForRequest("**/api/v1/me");
+    await turn(page,"visible");
+    await early;
+    await turn(page,"hidden");
+    const whole = answered(page,"preferences/chat-history");
+    late.turns[0].open();
+    await whole;
+    await pause(page);
+    await legible(page,key,false);
+    // The sign-in has to be named anew for this return.
+    const next = page.waitForRequest("**/api/v1/me");
+    await turn(page,"visible");
+    await next;
+    await pause(page);
+    await legible(page,key,false);
+    late.turns[1].open();
+    await back(page);
+    // A refused step reads the account by itself. That is no return either.
+    await button(more).click();
+    await turn(page,"hidden");
+    const own = answered(page,"preferences/chat-history");
+    late.refusal.open();
+    await own;
+    await pause(page);
+    await legible(page,key,false);
+    await turn(page,"visible");
+    await legible(page,key);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (url.pathname === "/api/v1/sessions" && url.searchParams.get("page") === "2") { await late.refusal.shut; return {status:403,headers,body:""}; }
+    if (url.pathname === "/api/v1/sessions") return {headers,json:{hasMore:true,items:[{current:true,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]}};
+    if (late.on && url.pathname === "/api/v1/me") await late.turns[late.asked++]?.shut;
+  });
+  const opener = {held:false,...gate()};
+  check("a look away before the first answer asks for nothing more, and the return starts anew","premium","/collection",async ({page,calls,text}) => {
+    opener.held = true;
+    const read = page.waitForRequest("**/api/v1/me");
+    await page.reload();
+    await read;
+    await turn(page,"hidden");
+    const asked = calls.length;
+    opener.held = false;
+    opener.open();
+    await pause(page);
+    assert.deepEqual(calls.slice(asked),[]);
+    await turn(page,"visible");
+    await text(tr ? "Katalogdan ekle" : "Add from catalog").waitFor();
+    assert.deepEqual(calls.slice(asked).filter(call => again.includes(call)).sort(),again);
+  },async (request,url) => { if (opener.held && url.pathname === "/api/v1/me") await opener.shut; });
+  const parting = {on:false}, onward = tr ? "İstekler: sonraki sayfayı indir." : "Download the next page of requests.";
+  check("what the page said goes with the sign-in, and the reason for its end stays","premium","/privacy",async ({page,button}) => {
+    const file = page.waitForEvent("download");
+    await button(firstPage).click();
+    assert.equal(await (await file).failure(),null);
+    await legible(page,onward);
+    parting.on = true;
+    await glance(page);
+    await page.getByText(over).waitFor();
+    assert.equal(await page.getByText(onward).count(),0);
+    const read = answered(page,"me");
+    await glance(page);
+    await read;
+    await pause(page);
+    assert.equal(await page.getByText(over).count(),1);
+  },(request,url) => {
+    if (parting.on && url.pathname === "/api/v1/me") return {status:401,headers,body:""};
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return {...page,json:{...page.json,next:uuid(9)}};
+  });
+  const long = {count:14,other:false}, names = page => page.locator("li [data-gone]").evaluateAll(all => all.map(node => /gone-\d+/.exec(node.textContent)[0]));
+  check("a return opens a shorter collection on its last page and another one on its first","premium","/collection",async ({page,button}) => {
+    const next = button(tr ? "Sonraki" : "Next"), before = button(tr ? "Önceki" : "Previous");
+    await next.click();
+    await next.click();
+    assert.deepEqual(await names(page),["gone-12","gone-13"]);
+    long.count = 3;
+    await glance(page);
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 3);
+    assert.equal(await before.count(),0);
+    long.count = 14;
+    await glance(page);
+    await next.click();
+    assert.equal(await before.count(),1);
+    long.other = true;
+    await glance(page);
+    await before.waitFor({state:"detached"});
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 6);
+    assert.equal((await names(page))[0],"gone-0");
+  },(request,url) => {
+    if (long.other && url.pathname === "/api/v1/me") return {headers:stranger,json:{csrfToken:"synthetic",plan:"premium"}};
+    if (url.pathname === "/api/v1/collection") return {headers,json:Array.from({length:long.count},(_,n) => ({variantId:"gone-"+n,available:false}))};
+  });
+  const beside = {on:false,asked:0,first:gate(),refusal:gate()};
+  check("a refused download beside a return does not call the service silent","premium","/privacy",async ({page,button,text}) => {
+    await button(firstPage).click();
+    beside.on = true;
+    const read = page.waitForRequest("**/api/v1/me");
+    await glance(page);
+    await read;
+    const newer = answered(page,"preferences/chat-history");
+    beside.refusal.open();
+    // The refusal has the account read as well, and that answer comes first.
+    await newer;
+    beside.first.open();
+    await unveiled(page);
+    assert.equal(await text(w.lost).count(),0);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/export") { await beside.refusal.shut; return {status:403,headers,body:""}; }
+    if (beside.on && url.pathname === "/api/v1/me" && !beside.asked++) await beside.first.shut;
+  });
+  const bell = {count:1,lost:false};
+  check("another try after a silent return brings the lists as well, and a step's advice stays","premium","/notifications",async ({page,button,text}) => {
+    const advice = tr ? "Çıkış yapıp yeniden giriş yap. Bu işlem yeni giriş ister." : "Sign out, then sign in again. This step needs a fresh sign-in.";
+    await button(w.read).click();
+    await text(advice).waitFor();
+    Object.assign(bell,{count:2,lost:true});
+    await glance(page);
+    await text(w.lost).waitFor();
+    bell.lost = false;
+    await button(w.refresh).click();
+    await button(w.read).nth(1).waitFor();
+    assert.deepEqual([await text(advice).count(),await button(w.out).count()],[1,1]);
+  },(request,url) => url.pathname === "/api/v1/me" && bell.lost ? {status:503,headers,body:""} : url.pathname === "/api/v1/notifications" ?
+    {headers,json:Array.from({length:bell.count},(_,i) => news(i+1,false))} : url.pathname.startsWith("/api/v1/notifications/") ? {status:403,headers,body:""} : undefined);
+  const lapse = {lost:false};
+  check("a membership that cannot be read on the return keeps Premium and the typed price","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page}) => {
+    const price = page.locator("input[name=maximum]");
+    await price.fill("99.5");
+    await watch(page);
+    lapse.lost = true;
+    const read = answered(page,"preferences/chat-history");
+    await glance(page);
+    await read;
+    await unveiled(page);
+    await pause(page);
+    assert.deepEqual([await price.inputValue(),await page.getByText(w.gate).count(),await noted(page)],["99.5",0,[]]);
+  },(request,url) => lapse.lost && ["membership","preferences/chat-history"].includes(url.pathname.slice(8)) ? {status:503,headers,body:""} : undefined);
+  const term = {end:null,over:false};
+  check("a Premium that ends while the tab is out of sight ends on the return","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button,calls}) => {
+    await page.clock.install();
+    term.end = new Date(Date.now()+180000).toISOString();
+    await page.reload();
+    await button(w.save).waitFor();
+    await turn(page,"hidden");
+    const asked = calls.length;
+    await page.clock.fastForward(200000);
+    await pause(page);
+    assert.deepEqual(calls.slice(asked),[]);
+    term.over = true;
+    await turn(page,"visible");
+    await page.getByText(w.gate).waitFor();
+    assert.equal(await button(w.save).count(),0);
+  },(request,url) => {
+    if (!term.end) return;
+    if (url.pathname === "/api/v1/me" && term.over) return {headers,json:{csrfToken:"synthetic",plan:"free"}};
+    if (url.pathname === "/api/v1/membership") return {headers,json:term.over ? {plan:"free",state:"expired",paidUntil:term.end,cadence:"monthly"} : {plan:"premium",state:"active",paidUntil:term.end,cadence:"monthly"}};
+  });
+  for (const slept of [false,true]) check("a tab out of sight for more than five minutes forgets the account"+(slept ? ", also on a machine that slept" : ""),"free","/security",async ({page,button,calls}) => {
+    await page.clock.install();
+    await page.reload();
+    await button(w.setup).click();
+    await code(page).fill("123");
+    await legible(page,key);
+    await page.getByText(w.current).waitFor();
+    await turn(page,"hidden");
+    const holds = () => page.evaluate(() => !!document.querySelector("[data-enrollment]")), asked = calls.length;
+    if (slept) await page.clock.setSystemTime(Date.now()+360000);
+    else {
+      await page.clock.fastForward(290000);
+      assert.equal(await holds(),true);
+      await page.clock.fastForward(20000);
+    }
+    assert.equal(await holds(),slept);
+    assert.equal(calls.length,asked);
+    // From here on every drawn frame is read.
+    await page.evaluate(key => { window.leaked = 0; (function look() { if (document.body.innerText.includes(key)) leaked++; requestAnimationFrame(look); })(); },key);
+    await turn(page,"visible");
+    await page.getByText(w.current).waitFor();
+    assert.deepEqual([await holds(),await code(page).count(),await page.evaluate(() => window.leaked)],[false,0,0]);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol : undefined);
+  const older = {on:false,...gate()};
+  check("a notification marked here stays read when an older list arrives","premium","/notifications",async ({page,button}) => {
+    const unread = page.locator("nav[aria-label] a[aria-current=page] span");
+    await button(w.read).waitFor();
+    older.on = true;
+    const read = page.waitForRequest("**/api/v1/notifications");
+    await turn(page,"hidden");
+    // The number beside the section is private as well.
+    await unread.waitFor({state:"hidden"});
+    await turn(page,"visible");
+    await read;
+    await button(w.read).click();
+    await button(w.read).waitFor({state:"detached"});
+    const list = answered(page,"notifications");
+    older.open();
+    await list;
+    await pause(page);
+    assert.deepEqual([await button(w.read).count(),await unread.innerText()],[0,"0"]);
+  },async (request,url) => {
+    if (url.pathname.startsWith("/api/v1/notifications/")) return {status:204,headers,body:""};
+    if (url.pathname !== "/api/v1/notifications") return;
+    if (older.on) await older.shut;
+    return {headers,json:[news(1,false)]};
+  });
+  const shelf = {asked:0,saved:false,...gate()};
+  check("a watch saved here stays when an older list arrives last","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button}) => {
+    await page.getByText(w.unwatched).waitFor();
+    const read = page.waitForRequest("**/api/v1/watchlist");
+    await glance(page);
+    await read;
+    await page.locator("input[name=maximum]").fill("500");
+    await button(w.save).click();
+    await button(w.remove).waitFor();
+    const newer = answered(page,"watchlist");
+    await glance(page);
+    await newer;
+    await unveiled(page);
+    const last = answered(page,"watchlist");
+    shelf.open();
+    await last;
+    await pause(page);
+    assert.equal(await button(w.remove).count(),1);
+  },async (request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") { shelf.saved = true; return {status:200,headers,json:{id:uuid(6)}}; }
+    const rows = shelf.saved ? [{id:uuid(6),variantId:"one",topic:"price",maximum:500,alternative:null,seller:null,destination:place,paused:false}] : [];
+    if (++shelf.asked === 2) await shelf.shut;
+    return {headers,json:rows};
+  });
+  const elsewhere = {on:false};
+  check("a return brings the sessions and the two steps of another tab","free","/security",async ({page,button,text}) => {
+    await text(tr ? "Kapalı" : "Off").waitFor();
+    elsewhere.on = true;
+    await glance(page);
+    await text(tr ? "Açık" : "On").waitFor();
+    await page.getByText(tr ? /^Diğer oturum/ : /^Other session/).waitFor();
+    assert.equal(await button(w.setup).count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator" ? {headers,json:{enabled:elsewhere.on}} : url.pathname === "/api/v1/sessions" ?
+    {headers,json:{hasMore:false,items:[true,...elsewhere.on ? [false] : []].map(current => ({current,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}))}} : undefined);
+  const report = {done:false};
+  check("a return brings the state of a report that ran","premium","/history",async ({page}) => {
+    await page.getByText(tr ? "Çalışıyor" : "Running").waitFor();
+    report.done = true;
+    await glance(page);
+    await page.getByText(tr ? "Tamamlandı" : "Completed").waitFor();
+    assert.equal(await page.getByText(tr ? "Çalışıyor" : "Running").count(),0);
+  },(request,url) => url.pathname === "/api/v1/research" ?
+    {headers,json:{next:null,allowance:null,items:[{id:uuid(1),operation:"research",state:report.done ? "Completed" : "Running",createdAt:"2026-12-20T12:00:00Z"}]}} : undefined);
+  const tally = {count:0};
+  check("a return counts the unread beside another section, and a page that starts anew reads each list once","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button,calls}) => {
+    const unread = page.locator("nav[aria-label] a[href*=notifications] span"), lists = from => calls.slice(from).filter(call => /notifications|watchlist/.test(call)).sort();
+    const says = count => page.waitForFunction(count => document.querySelector("nav[aria-label] a[href*=notifications] span")?.textContent === count,count);
+    await says("0");
+    tally.count = 1;
+    const asked = calls.length;
+    await glance(page);
+    await says("1");
+    await pause(page);
+    assert.deepEqual(lists(asked),["GET notifications","GET watchlist"]);
+    const fresh = calls.length;
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await page.waitForFunction(() => !document.querySelector("nav[aria-label] a[href*=notifications] span"));
+    await says("1");
+    await button(w.save).waitFor();
+    await pause(page);
+    assert.deepEqual(lists(fresh),["GET notifications","GET watchlist"]);
+  },(request,url) => url.pathname === "/api/v1/notifications" ? {headers,json:tally.count ? [news(1,false)] : []} : undefined);
+  for (const width of [390,1440]) {
+    const own = {on:false,lost:false,...gate()};
+    check("the wait of a return and its reason stand in the window of a reader who scrolled, "+width,"free","/security",async ({page,button,text}) => {
+      const inside = async node => {
+        const [top,bottom,height,reached] = await node.evaluate(node => { const r = node.getBoundingClientRect(); return [r.top,r.bottom,innerHeight,node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]; });
+        assert.ok(top > 0 && bottom < height,[top,bottom,height].join());
+        return reached;
+      };
+      await page.getByText(w.current).waitFor();
+      await page.evaluate(() => scrollTo(0,document.body.scrollHeight));
+      const stood = await page.evaluate(() => [scrollY,document.documentElement.scrollHeight]);
+      assert.ok(stood[0] > 200,"the page scrolls "+stood);
+      own.on = true;
+      await glance(page);
+      const wave = page.locator("[class*=_back_] [data-signal]");
+      await wave.waitFor();
+      await inside(wave);
+      own.lost = true;
+      own.open();
+      await text(w.lost).waitFor();
+      await inside(text(w.lost));
+      assert.ok(await inside(button(w.refresh)),"nothing lies over the button");
+      assert.deepEqual(await page.evaluate(() => [scrollY,document.documentElement.scrollHeight]),stood);
+      own.lost = false;
+      await button(w.refresh).click();
+      await unveiled(page);
+    },async (request,url) => {
+      if (url.pathname !== "/api/v1/me" || !own.on) return;
+      await own.shut;
+      if (own.lost) return {status:503,headers,body:""};
+    },{viewport:{width,height:600}});
+  }
+  for (const [what,path,name,call] of [["a download","/privacy",firstPage,"export"],["a removal","/collection",drop,"collection/one"],["a refused step","/security",w.setup,"authenticator/setup"]]) {
+    const run = {on:false,...gate()}, refused = what === "a refused step";
+    check(what+" that still runs says nothing to the next reader","free",path,async ({page,button}) => {
+      await button(name).first().click();
+      run.on = true;
+      if (!refused) await glance(page);
+      const place = page.getByText(what === "a download" ? over : tr ? "Kapalı" : "Off",{exact:what !== "a download"});
+      if (what === "a removal") await page.waitForFunction(() => document.querySelectorAll("li").length === 2);
+      else await place.waitFor();
+      const read = refused && answered(page,"preferences/chat-history");
+      run.open();
+      await read;
+      await pause(page);
+      // Only the reason for the end of the session stands there.
+      assert.deepEqual(await page.locator("p[role=status]").allInnerTexts().then(all => all.filter(Boolean)),what === "a download" ? [over] : []);
+      assert.equal(await page.locator("button[aria-busy=true]").count(),0);
+    },async (request,url) => {
+      if (url.pathname === "/api/v1/me" && run.on) return what === "a download" ? {status:401,headers,body:""} : {headers:stranger,json:{csrfToken:"synthetic",plan:"free"}};
+      if (url.pathname === "/api/v1/authenticator") return {headers,json:{enabled:false}};
+      if (url.pathname === "/api/v1/collection") return {headers,json:["one",...run.on ? ["two"] : []].map(variantId => ({variantId,available:true}))};
+      if (url.pathname !== "/api/v1/"+call) return;
+      await run.shut;
+      return {status:refused ? 403 : 503,headers,body:""};
+    });
+  }
+  for (const [path,call,label,shows] of [["/notifications","notifications",w.inbox,w.read],["/watches","watchlist",w.alerts,w.remove],
+      ["/history","research",w.library,tr ? "Araştırmayı aç" : "Read research"]]) {
+    const old = {count:0,...gate()};
+    check("a first list from before a look away never replaces a newer one on "+path,"premium",path,async ({page,button}) => {
+      const read = page.waitForRequest("**/api/v1/"+call);
+      await page.reload({waitUntil:"commit"});
+      await read;
+      await page.waitForFunction(() => document.querySelector("main,[class*=_body_]") && !document.querySelector("[data-away]"));
+      await glance(page);
+      await button(shows).nth(1).waitFor();
+      const late = answered(page,call);
+      old.open();
+      await late;
+      await pause(page);
+      assert.deepEqual([old.count,await button(shows).count(),await button(label).count()],[3,2,0]);
+    },async (request,url) => {
+      if (url.pathname !== "/api/v1/"+call) return;
+      const turn = ++old.count;
+      if (turn === 2) await old.shut;
+      const items = Array.from({length:turn === 3 ? 2 : 1},(_,i) => call === "notifications" ? news(i+1,false) :
+        call === "research" ? {id:uuid(i+1),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"} :
+        {id:uuid(6+i),variantId:"one",topic:"price",maximum:500+i,alternative:null,seller:null,destination:place,paused:false});
+      return {headers,json:call === "research" ? {allowance:null,next:null,items} : items};
+    });
+  }
+  for (const [path,call,label,shows] of [["/notifications","notifications",w.inbox,w.read],["/watches","watchlist",w.alerts,w.remove]]) {
+    const slow = {count:0,...gate()};
+    check("a first list that is slow comes through a look away on "+path,"premium",path,async ({page,button}) => {
+      const read = page.waitForRequest("**/api/v1/"+call);
+      await page.reload({waitUntil:"commit"});
+      await read;
+      await page.waitForFunction(() => document.querySelector("main,[class*=_body_]") && !document.querySelector("[data-away]"));
+      const whole = answered(page,"preferences/chat-history");
+      await glance(page);
+      await whole;
+      await pause(page);
+      slow.open();
+      await button(shows).waitFor();
+      assert.deepEqual([slow.count,await button(label).count()],[3,0]);
+    },async (request,url) => {
+      if (url.pathname !== "/api/v1/"+call) return;
+      // The first opening of the page is answered at once, and the read of the return fails.
+      if (++slow.count === 3) return {status:503,headers,body:""};
+      if (slow.count === 2) await slow.shut;
+      return {headers,json:call === "notifications" ? [news(1,false)] : [{id:uuid(6),variantId:"one",topic:"price",maximum:500,alternative:null,seller:null,destination:place,paused:false}]};
+    });
+  }
+  for (const [path,call,name] of [["/security","sessions",more],["/history","research",tr ? "Sonraki araştırmalar" : "Next research page"]]) {
+    const next = {asked:0,...gate()}, second = url => url.searchParams.get("page") === "2" || url.searchParams.has("before");
+    check("a return leaves the next page of a list to the press that asked for it on "+path,"premium",path,async ({page,button,calls}) => {
+      await button(name).click();
+      await glance(page);
+      await unveiled(page);
+      await pause(page);
+      next.open();
+      // The last page has no button for another one.
+      await button(name).waitFor({state:"detached"});
+      const asked = calls.filter(one => one === "GET "+call).length, whole = answered(page,"notifications");
+      await glance(page);
+      await whole;
+      await pause(page);
+      assert.deepEqual([await button(name).count(),calls.filter(one => one === "GET "+call).length],[0,asked]);
+    },async (request,url) => {
+      if (url.pathname !== "/api/v1/"+call) return;
+      if (second(url)) await next.shut;
+      return {headers,json:call === "sessions" ? {hasMore:!second(url),items:[{current:!second(url),issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]} :
+        {allowance:null,next:second(url) ? null : uuid(2),items:[{id:uuid(second(url) ? 1 : 2),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"}]}};
+    });
+  }
+  const owed = {slots:0,...gate()};
+  check("a page of reports from before a deletion brings no old balance back","premium","/history",async ({page,button}) => {
+    const slots = page.locator("dl dd").last(), further = tr ? "Sonraki araştırmalar" : "Next research page";
+    await button(w.history).click();
+    await button(w.erase).nth(1).waitFor();
+    const asked = page.waitForRequest(request => request.url().includes("/research?") && request.url().includes("before="));
+    await button(further).click();
+    await asked;
+    await button(w.erase).nth(1).click();
+    await page.waitForFunction(() => [...document.querySelectorAll("dl dd")].at(-1).innerText === "1");
+    owed.open();
+    // The last page has no button for another one.
+    await button(further).waitFor({state:"detached"});
+    assert.equal(await slots.innerText(),"1");
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") {
+      const old = url.searchParams.has("before"), openSlots = owed.slots;
+      if (old) await owed.shut;
+      return {headers,json:{next:old ? null : uuid(2),allowance:{asOf:new Date().toISOString(),researchCeilingMicros:1000000,dailyRemainingMicros:5000000,monthlyRemainingMicros:9000000,openSlots},
+        items:[{id:uuid(old ? 1 : 2),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"}]}};
+    }
+    if (request.method() === "DELETE" && url.pathname.startsWith("/api/v1/history/")) { owed.slots = 1; return {status:204,headers,body:""}; }
+    if (url.pathname === "/api/v1/export") return requests(2);
+  });
+  const waits = [gate(),gate()], tier = {free:false};
+  check("the wait of a new read outlives an older one","premium","/security",async ({page}) => {
+    const told = () => page.waitForRequest("**/api/v1/notifications");
+    const waves = () => [...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility());
+    waits.asked = 0;
+    const first = told();
+    await page.reload({waitUntil:"commit"});
+    await first;
+    await page.waitForFunction(waves);
+    // Premium goes while the notifications are still read, and comes back before that read has ended.
+    tier.free = true;
+    await glance(page);
+    await unveiled(page);
+    await page.waitForFunction(() => ![...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
+    tier.free = false;
+    const second = told();
+    await glance(page);
+    await second;
+    await unveiled(page);
+    const answer = answered(page,"notifications");
+    waits[0].open();
+    await answer;
+    await pause(page);
+    assert.equal(await page.evaluate(waves),true);
+    waits[1].open();
+    await page.waitForFunction(() => ![...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/me" && tier.free) return {headers,json:{csrfToken:"synthetic",plan:"free"}};
+    if (url.pathname === "/api/v1/membership" && tier.free) return {headers,json:{plan:"free",state:"none",paidUntil:null,cadence:null}};
+    // The first opening of the page is answered at once.
+    if (url.pathname === "/api/v1/notifications" && waits.asked !== undefined) await waits[Math.min(waits.asked++,1)].shut;
+  });
+  const steps = {on:false,...gate()};
+  check("two steps confirmed here stay on when an older answer arrives","free","/security",async ({page,button,text}) => {
+    await button(w.setup).click();
+    await code(page).fill("123456");
+    steps.on = true;
+    const read = page.waitForRequest("**/api/v1/authenticator");
+    await glance(page);
+    await read;
+    await button(w.confirm).click();
+    await page.locator("[data-recovery]").nth(7).waitFor();
+    const older = answered(page,"authenticator");
+    steps.open();
+    await older;
+    await pause(page);
+    assert.deepEqual([await text(tr ? "Açık" : "On").count(),await button(w.setup).count()],[1,0]);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (url.pathname === "/api/v1/authenticator/confirm") return {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}};
+    if (url.pathname !== "/api/v1/authenticator") return;
+    if (steps.on) await steps.shut;
+    return {headers,json:{enabled:false}};
+  });
+  const ending = {done:false};
+  check("a return asks what became of the open request","premium","/history",async ({page,button}) => {
+    await button(read).first().click();
+    await page.getByText(tr ? /^İstek durumu · Çalışıyor$/ : /^Request status · Running$/).waitFor();
+    ending.done = true;
+    await glance(page);
+    await page.getByText(tr ? /^İstek durumu · Başarısız$/ : /^Request status · Failed$/).waitFor();
+    await page.waitForFunction(() => ![...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
+    if (url.pathname.endsWith("/events")) return never;
+    if (url.pathname === "/api/v1/research/"+uuid(1)) return sheet(1,ending.done ? "Failed" : "Running");
+  });
+  const events = {lost:false,done:false,...gate()};
+  check("a return without an answer leaves the open request to its events","premium","/history",async ({page,button}) => {
+    await button(read).first().click();
+    const runs = page.getByText(tr ? /^İstek durumu · Çalışıyor$/ : /^Request status · Running$/);
+    await runs.waitFor();
+    events.lost = true;
+    const answer = answered(page,"research/"+uuid(1));
+    await glance(page);
+    assert.equal((await answer).status(),503);
+    await unveiled(page);
+    await pause(page);
+    assert.deepEqual([await runs.count(),await page.locator("p[role=status]").allInnerTexts().then(all => all.filter(Boolean).length)],[1,0]);
+    Object.assign(events,{lost:false,done:true});
+    events.open();
+    await page.getByText(tr ? /^İstek durumu · Başarısız$/ : /^Request status · Failed$/).waitFor();
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
+    // The service then tells the page to read the state itself.
+    if (url.pathname.endsWith("/events")) { await events.shut; return {status:410,headers,body:""}; }
+    if (url.pathname === "/api/v1/research/"+uuid(1)) return events.lost ? {status:503,headers,body:""} : sheet(1,events.done ? "Failed" : "Running");
+  });
+  check("the clock of a hidden page stops when the page starts anew","free","/security",async ({page,button}) => {
+    await page.clock.install();
+    await page.reload();
+    await page.getByText(w.current).waitFor();
+    await turn(page,"hidden");
+    // Another tab signs in or out, so the page starts anew on the return.
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await page.getByText(w.current).waitFor({state:"detached"});
+    await page.clock.fastForward(60000);
+    await turn(page,"visible");
+    await page.getByText(w.current).waitFor();
+    await button(w.setup).click();
+    await legible(page,key);
+    await page.clock.fastForward(290000);
+    await pause(page);
+    assert.ok(await page.evaluate(key => document.body.innerText.includes(key),key));
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? enrol : undefined);
+  const closing = {on:false,...gate()};
+  check("a session that ends out of sight still says so after five minutes","free","/privacy",async ({page,button}) => {
+    await page.clock.install();
+    await page.reload();
+    await button(firstPage).click();
+    closing.on = true;
+    await turn(page,"hidden");
+    const answer = answered(page,"export");
+    closing.open();
+    await answer;
+    await page.clock.fastForward(310000);
+    await turn(page,"visible");
+    await page.getByText(over).waitFor();
+    await pause(page);
+    assert.equal(await page.getByText(over).count(),1);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/me" && closing.on) return {status:401,headers,body:""};
+    if (url.pathname === "/api/v1/export") { await closing.shut; return {status:401,headers,body:""}; }
+  });
+  const coming = {lost:true,...gate()};
+  check("an account that arrives out of sight is forgotten after five minutes as well","lost","/security",async ({page,button}) => {
+    await page.clock.install();
+    await button(w.refresh).click();
+    coming.lost = false;
+    await turn(page,"hidden");
+    coming.open();
+    const holds = () => page.evaluate(current => new RegExp(current).test(document.body.textContent),w.current.source);
+    await page.waitForFunction(current => new RegExp(current).test(document.body.textContent),w.current.source);
+    await page.clock.fastForward(310000);
+    assert.equal(await holds(),false);
+  },async (request,url) => {
+    const own = url.pathname.slice(8);
+    if (own === "me") {
+      if (coming.lost && !coming.asked) { coming.asked = true; return {status:503,headers,body:""}; }
+      await coming.shut;
+      return {headers,json:{csrfToken:"synthetic",plan:"free"}};
+    }
+    return {membership:{headers,json:{plan:"free",state:"none",paidUntil:null,cadence:null}},collection:{headers,json:[]},authenticator:{headers,json:{enabled:false}},
+      sessions:{headers,json:{hasMore:false,items:[{current:true,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]}}}[own];
+  });
+  const plans = {on:false,...gate()};
+  check("the wait of a return never covers the plans","free","/premium",async ({page}) => {
+    await page.evaluate(() => scrollTo(0,document.body.scrollHeight));
+    plans.on = true;
+    await glance(page);
+    const wave = page.locator("[class*=_back_] [data-signal]");
+    await wave.waitFor();
+    const [low,top] = [await wave,page.locator("[class*=_plans_]").first()].map(node => node.evaluate(node => { const r = node.getBoundingClientRect(); return [r.bottom+scrollY,r.top+scrollY]; }));
+    assert.ok((await low)[0] <= (await top)[1],[await low,await top].join(" | "));
+    plans.open();
+    await unveiled(page);
+  },async (request,url) => { if (plans.on && url.pathname === "/api/v1/me") await plans.shut; },{viewport:{width:390,height:600}});
+  const dead = {on:false};
+  check("what a guest typed stays when the account cannot be read on the return","guest","/register",async ({page,text}) => {
+    const name = page.locator("input[name=username]");
+    await name.fill("reader");
+    dead.on = true;
+    const read = answered(page,"me");
+    await turn(page,"hidden");
+    await turn(page,"visible");
+    await read;
+    await page.waitForTimeout(100);
+    assert.deepEqual([await name.inputValue(),await text(w.lost).count()],["reader",0]);
+  },(request,url) => dead.on && url.pathname === "/api/v1/me" ? {status:503,headers,body:""} : undefined);
   check("a guest who never signed in sees no ended session","guest","/account",async ({page}) => {
     await page.locator("input[name=password]").waitFor();
     assert.equal(await page.getByText(over).count(),0);

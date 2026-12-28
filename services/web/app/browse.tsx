@@ -1,16 +1,16 @@
 import { Pending, retryName } from "./Pending";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { data, redirect, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/browse";
-import { useCatalog } from "./useCatalog";
+import { keep as keepHere, kept, useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket, keepList } from "./journey";
 import { distinguishTab } from "./selection";
-import { catalog, CatalogError, displayTime, optionalSection, parsePage, publicQuery, readOrigin, type Page } from "./catalog";
+import { catalog, CatalogError, displayTime, optionalSection, parsePage, snapshotOf, publicQuery, readOrigin, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, type Field } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
-import { CardInside, Compare, Connections, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Save, useChosen, useLibrary } from "./CatalogViews";
+import { CardInside, Compare, Connections, Full, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Saved, Shared, useChosen, useLibrary } from "./CatalogViews";
 import { Icon } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
 import { SelectedModel } from "./Reading";
@@ -40,8 +40,8 @@ async function readBrowse(origin: string, url: URL, params: { lang?: string }, s
       facts: facts(fields,query.lang === "tr",variant.form),
       fields: checked(fields?.filter(f => isConnection(f.value.kind))) }));
   const { market, shipTo, currency } = query;
-  return { ok: true as const, items, remaining, destination: { market, shipTo, currency }, facets: filters?.data ?? null,
-    versions: { rightsVersion: page.rightsVersion, publicationVersion: page.publicationVersion },
+  return { ok: true as const, items, remaining, asked: reader.asked, snapshot: snapshotOf(page), partial: !filters,
+    destination: { market, shipTo, currency }, facets: filters?.data ?? null,
     selection: { ...query, after: undefined }, paged: query.after !== undefined || query.page !== undefined, synthetic: page.synthetic, total: page.total,
     // Without a count the cursor tells whether one more page follows. A page behind a cursor has no number and leads on by the next cursor.
     last: query.after !== undefined ? 0 : page.total != null ? Math.ceil(page.total / (query.limit ?? shown)) : (query.page ?? 1) + (page.nextCursor ? 1 : 0),
@@ -110,19 +110,20 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 }
 
-/** A group that no model can answer is left out. A choice that the address already carries stays, so it can be taken back. */
-function Filters({ query, brands, forms, offered, close }: {query: Page; brands: string[]; forms: string[]; offered: string[]; close: () => void}) {
-  const tr = query.lang === "tr";
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
+/** A group that no model can answer is left out. A choice that the address already carries stays, so it can be taken back.
+    `marked` hears of every mark, so the form can open again as it was. */
+function Filters({ query:given, brands, forms, offered, close, marked }: {query: Page; brands: string[]; forms: string[]; offered: string[]; close: () => void; marked: (query: Page) => void}) {
+  // Once the form stands, its marks belong to the reader.
+  const [query] = useState(given), tr = query.lang === "tr";
+  function read(form: HTMLFormElement) {
     const { market, shipTo, currency, lang, sort, q, limit } = query;
     const params = new URLSearchParams(publicQuery({ market, shipTo, currency, lang, sort, q, limit }));
-    for (const [key, value] of values) if (String(value).trim()) params.append(key, String(value).trim());
-    location.assign(browseUrl(parsePage(lang, params), {}));
+    for (const [key, value] of new FormData(form)) if (String(value).trim()) params.append(key, String(value).trim());
+    return parsePage(lang, params);
   }
   return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} close={close}>
-    <form className={s.panel} onSubmit={apply}>
+    <form className={s.panel} onChange={event => { try { marked(read(event.currentTarget)); } catch { /* A number that is not whole yet. */ } }}
+      onSubmit={event => { event.preventDefault(); location.assign(browseUrl(read(event.currentTarget), {})); }}>
       <h2>{tr ? "Filtreler" : "Filters"}</h2>
       {(offered.includes("inStock") || query.inStock) && <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>}
       {(["brand","form","driver","enclosure"] as const).map((key,i) => {
@@ -142,23 +143,96 @@ function Filters({ query, brands, forms, offered, close }: {query: Page; brands:
   </Modal>;
 }
 
+type Item = Awaited<ReturnType<typeof readBrowse>>["items"][number];
+/** What the buttons of a card ask of the page. */
+type Press = { view: (id: string) => void; fold: (id: string) => void; unfold: (id: string) => void; toggle: (id: string) => void };
+// A page where no model has a price says so once, above the list. Its cards then carry no price line.
+const delivered = (item: Item) => item.lowestOffer && item.lowestTotal != null;
+
+/** One model of the list. It is drawn again when it changes itself, and not for the sake of another one. */
+const Card = memo(function Card({ item, query, list, priced, picked, inside, waits, depths, back, press }: {
+  item: Item; query: Page; list: boolean; priced: boolean; picked: boolean; inside: boolean; waits: boolean; depths: Map<string, number>; back: boolean; press: RefObject<Press>;
+}) {
+  const { id, brand, model, form } = item.variant, tr = query.lang === "tr", name = brand + " " + model;
+  const save = <Saved id={id} name={model} query={query}/>;
+  // Escape closes the open card from its story and from the buttons under it alike.
+  return <li id={cardAnchor(id)} aria-label={name}
+    onKeyDown={event => { if (inside && event.key === "Escape") { event.preventDefault(); press.current.fold(id); } }}><article className={s.tile}>
+    <CardInside key={String(back)} id={id} name={name} query={query} open={inside} depths={depths}
+      change={now => now ? press.current.unfold(id) : press.current.fold(id)} expand={() => { press.current.fold(id); press.current.view(id); }}>
+    <a className={s.title} href={detailUrl(query,id)}>
+      <span className={s.brand} lang="en">{brand}</span><h2 className={s.model}>{model}</h2>
+      <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
+    </a>
+    <div className={s.photo}>
+      {item.photo ? <Photograph photo={item.photo} model={model} tr={tr} compare waits={waits}/> : <NoPhoto tr={tr} id={id}/>}
+      <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => press.current.view(id)}/>
+    </div>
+    <div className={s.facts}>
+      {priced && <Lowest item={item} tr={tr}/>}
+      <Connections item={item} tr={tr}/>
+      {/* A delivered price stands alone. Any other card tells the maker's price or why there is none. The source of the model takes
+          the place of that line, and the story of a card names it as well. A row of the list has no story, so it shows both. */}
+      {/* What a model is takes the place of a price that nobody lists. */}
+      {!delivered(item) && (item.listPrice || !item.facts?.length ? <ListPrice price={item.listPrice} tr={tr}/> :
+        <small className={s.listed}>{item.facts.map(line => <span key={line}>{line}</span>)}</small>)}
+      {(list || delivered(item)) && <ModelSources sources={item.identitySources} tr={tr}/>}
+    </div>
+    {!list && save}
+    </CardInside>
+    <div className={s.meta}>
+      {list ? <button type="button" onClick={() => press.current.view(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button> :
+        <button type="button" aria-expanded={inside} aria-controls={"story-" + id}
+          aria-label={(inside ? tr ? "Kapat " : "Close " : tr ? "Devamı " : "More ") + name}
+          onClick={() => inside ? press.current.fold(id) : press.current.unfold(id)}>
+          {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
+      <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => press.current.toggle(id)}
+        aria-label={pickLabel(model,tr)}/>
+        <Icon name={picked ? "check" : "compare"} size={17}/><span data-other={pickName(!picked,tr)}>{pickName(picked,tr)}</span>
+      </label>
+    </div>
+    {/* A list row ends with the bookmark, so the keyboard reaches it last as the eye does. */}
+    {list && save}
+  </article><i className={s.glow}/><i className={s.rim}/></li>;
+});
+
 export default function Browse({ params }: Route.ComponentProps) {
   const loaded = useLoaderData<typeof loader>(), place = useLocation();
   const { page, hidden, restart, error } = useCatalog(loaded, params, readBrowse);
   const tr = params.lang === "tr";
-  const { ids: chosen, keep, toggle: flip } = useChosen();
+  const { ids: chosen, keep, full, toggle: flip } = useChosen();
   const [replacement, setReplacement] = useState("");
   const [tray, showTray] = useState(false);
   const [list, setList] = useState(false);
   const [filters, setFilters] = useState(false);
   const [current, view] = useState("");
   const [opened, open] = useState<string[]>([]);
-  // How far each open card was read. A page that hides takes its cards away and brings them back.
+  // How far each open card was read. A page can take its cards away and bring them back.
   const depths = useRef(new Map<string, number>());
+  // The cards of a visit that Back or a reload returns to. They come back open where they were read, and ask for nothing.
+  const [visited, revisit] = useState<string[]>([]);
+  // What was typed and marked but not sent. Content that leaves for a while takes the fields with it.
+  const typed = useRef<string>(undefined), marks = useRef<Page>(undefined);
   const drafts = useDrafts();
   const grid = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const library = useLibrary();
+  const cards = useRef(opened);
+  cards.current = opened;
+  useEffect(() => {
+    const before = Object.entries(kept<Record<string, number>>("catalog.cards") ?? {});
+    if (before.length) {
+      depths.current = new Map(before);
+      const ids = before.map(([id]) => id);
+      open(ids);
+      revisit(ids);
+    }
+    const leave = () => {
+      if (cards.current.length || before.length) keepHere("catalog.cards", Object.fromEntries(cards.current.map(id => [id, depths.current.get(id) ?? 0])));
+    };
+    window.addEventListener("pagehide",leave);
+    return () => window.removeEventListener("pagehide",leave);
+  }, []);
   // A page that the browser brings back whole may meet another choice. A replacement asked for before it left no longer fits.
   useEffect(() => setReplacement(""), [chosen]);
   useEffect(() => {
@@ -228,9 +302,10 @@ export default function Browse({ params }: Route.ComponentProps) {
   }
   // A sixth model finds no room. The tray then asks which model it replaces.
   function toggle(id: string) {
-    if (flip(id)) setReplacement("");
-    else { view(""); setReplacement(id); }
+    setReplacement(flip(id) ? "" : id);
   }
+  const press = useRef<Press>(null!);
+  press.current = { view, fold, unfold, toggle };
   const member = library.signedIn;
   if (!page) {
     const here = place.pathname + place.search;
@@ -251,8 +326,7 @@ export default function Browse({ params }: Route.ComponentProps) {
       </div>}</div>;
   }
   const { items, selection: query, destination } = page;
-  // A page where no model has a price says so once, above the list. Its cards then carry no price line.
-  const delivered = (item: typeof items[number]) => item.lowestOffer && item.lowestTotal != null, priced = items.some(delivered);
+  const priced = items.some(delivered);
   // The page may read a first price after its document was made.
   const offered = [...loaded.ok ? loaded.offered : [], ...priced ? ["inStock", "maxTotal"] : []];
   const base = { ...destination, lang: query.lang };
@@ -278,11 +352,10 @@ export default function Browse({ params }: Route.ComponentProps) {
     if (key === "q" && emptyReset && singleReset) return false;
     return key !== "form" || !fits.some(fit => fit.href === first);
   });
-  const save = (id: string, name: string) => <Save library={library} id={id} name={name} page={query} tr={tr}/>;
   return <div className={s.site}>
     <Masthead tr={tr} place="catalog" page={base} other={browseUrl(query,{lang:tr ? "en" : "tr", page:query.page})} member={member}/>
     {hidden && <Pending tr={tr}/>}
-    <div className={s.rise} hidden={hidden}>
+    <Shared value={{ library, drafts, snapshot:page.snapshot }}><div className={s.rise} hidden={hidden}>
     <div className={s.banner}><div className={s.wrap}>
       <div className={s.intro}>
         <h1>{tr ? "Kulaklıklar" : "Headphones"}</h1>
@@ -291,7 +364,7 @@ export default function Browse({ params }: Route.ComponentProps) {
           location.assign(browseUrl(query, { q: input.current?.value.trim() || undefined }));
         }}>
           <button type="submit" aria-label={tr ? "Ara" : "Search"}><Icon name="search"/></button>
-          <input ref={input} name="q" maxLength={100} type="search" defaultValue={query.q}
+          <input ref={input} name="q" maxLength={100} type="search" defaultValue={typed.current ?? query.q} onInput={event => { typed.current = event.currentTarget.value; }}
             aria-label={tr ? "Model veya marka ara" : "Search model or brand"}
             placeholder={tr ? "Model veya marka ara" : "Search model or brand"}/>
           <kbd aria-hidden="true">/</kbd>
@@ -347,47 +420,9 @@ export default function Browse({ params }: Route.ComponentProps) {
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
       <LibraryAlert library={library} tr={tr}/>
       <ul ref={grid} id="list" className={s.grid} data-list={list}>{items.map(item => {
-        const {id,brand,model,form} = item.variant;
-        const picked = chosen.includes(id), inside = !list && opened.includes(id);
-        // Escape closes the open card from its story and from the buttons under it alike.
-        return <li key={id} id={cardAnchor(id)} aria-label={brand + " " + model}
-          onKeyDown={event => { if (inside && event.key === "Escape") { event.preventDefault(); fold(id); } }}><article className={s.tile}>
-          <CardInside id={id} name={brand + " " + model} query={query} versions={page.versions} drafts={drafts} open={inside} depths={depths.current}
-            change={now => now ? unfold(id) : fold(id)} expand={() => { fold(id); view(id); }}>
-          <a className={s.title} href={detailUrl(query,id)}>
-            <span className={s.brand} lang="en">{brand}</span><h2 className={s.model}>{model}</h2>
-            <span className={s.info}>{label("form",form,tr)}</span><Icon name="expand" size={18}/>
-          </a>
-          <div className={s.photo}>
-            {item.photo ? <Photograph photo={item.photo} model={model} tr={tr} compare waits={hidden}/> : <NoPhoto tr={tr} id={id}/>}
-            <button type="button" aria-label={(tr ? "Hızlı incele " : "Quick view ") + model} onClick={() => view(id)}/>
-          </div>
-          <div className={s.facts}>
-            {priced && <Lowest item={item} tr={tr}/>}
-            <Connections item={item} tr={tr}/>
-            {/* A delivered price stands alone. Any other card tells the maker's price or why there is none. The source of the model takes
-                the place of that line, and the story of a card names it as well. A row of the list has no story, so it shows both. */}
-            {/* What a model is takes the place of a price that nobody lists. */}
-            {!delivered(item) && (item.listPrice || !item.facts?.length ? <ListPrice price={item.listPrice} tr={tr}/> :
-              <small className={s.listed}>{item.facts.map(line => <span key={line}>{line}</span>)}</small>)}
-            {(list || delivered(item)) && <ModelSources sources={item.identitySources} tr={tr}/>}
-          </div>
-          {!list && save(id,model)}
-          </CardInside>
-          <div className={s.meta}>
-            {list ? <button type="button" onClick={() => view(id)}>{tr ? "Hızlı bak" : "Quick view"}<Icon name="arrow" size={15}/></button> :
-              <button type="button" aria-expanded={inside} aria-controls={"story-" + id}
-                aria-label={(inside ? tr ? "Kapat " : "Close " : tr ? "Devamı " : "More ") + brand + " " + model}
-                onClick={() => inside ? fold(id) : unfold(id)}>
-                {inside ? tr ? "Kapat" : "Close" : tr ? "Devamı" : "More"}<Icon name={inside ? "close" : "down"} size={15}/></button>}
-            <label className={s.pick}><input type="checkbox" checked={picked} onChange={() => toggle(id)}
-              aria-label={pickLabel(model,tr)}/>
-              <Icon name={picked ? "check" : "compare"} size={17}/><span data-other={pickName(!picked,tr)}>{pickName(picked,tr)}</span>
-            </label>
-          </div>
-          {/* A list row ends with the bookmark, so the keyboard reaches it last as the eye does. */}
-          {list && save(id,model)}
-        </article></li>;
+        const { id } = item.variant;
+        return <Card key={id} item={item} query={query} list={list} priced={priced} picked={chosen.includes(id)} inside={!list && opened.includes(id)}
+          waits={hidden && !!item.photo} depths={depths.current} back={visited.includes(id)} press={press}/>;
       })}</ul>
       {/* The page is past the end of the list, nothing matches a filter or a search, or the catalog itself holds no model. Each has its own way on. */}
       {!items.length && <div className={s.empty}>
@@ -420,12 +455,14 @@ export default function Browse({ params }: Route.ComponentProps) {
         <button className={s.primary} disabled={chosen.length < 2}>
           {chosen.length < 2 ? oneMore(tr) : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
-    {filters && page.facets && <Filters query={query} {...page.facets} offered={offered} close={() => setFilters(false)}/>}
+    {filters && page.facets && <Filters query={marks.current ?? query} {...page.facets} offered={offered} close={() => { marks.current = undefined; setFilters(false); }}
+      marked={now => { marks.current = now; }}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => view("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
-        <QuickView key={current} versions={page.versions} drafts={drafts} id={current} query={query} href={detailUrl(query,current)}>
-          {save(current,items[index].variant.model)}
-          <Compare picked={chosen.includes(current)} toggle={() => toggle(current)} tr={tr} name={items[index].variant.model}/>
+        <QuickView key={current} id={current} query={query} href={detailUrl(query,current)}>
+          <Saved id={current} name={items[index].variant.model} query={query}/>
+          <Compare picked={chosen.includes(current)} full={full(current)} toggle={() => toggle(current)} tr={tr} name={items[index].variant.model}/>
+          {full(current) && <Full page={query} ids={chosen} tr={tr}/>}
         </QuickView>
         {items.length > 1 && <div className={s.pager}>
           <button aria-label={tr ? "Önceki model" : "Previous model"} onClick={() => change(-1)}><Icon name="back"/></button>
@@ -434,6 +471,6 @@ export default function Browse({ params }: Route.ComponentProps) {
         </div>}
       </div>
     </Modal>}
-    </div>
+    </div></Shared>
   </div>;
 }

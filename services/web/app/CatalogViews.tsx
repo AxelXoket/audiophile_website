@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useId, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Icon, Crest } from "./Icons";
 import { ModelSources, NoPhoto, Photograph } from "./Photograph";
-import { browseUrl, cardAnchor, describe, detailUrl, factName, kinds, label, lands, money, photos, radio, wired, type Product, type Field, type Listing } from "./catalogDesign";
+import { browseUrl, cardAnchor, compareUrl, describe, detailUrl, factName, kinds, label, lands, money, photos, radio, wired, type Product, type Field, type Listing } from "./catalogDesign";
 import { entryUrl, homeMarket, sections, workspaceUrl } from "./journey";
-import { useAccount, useDeparture } from "./Studio";
+import { memberIn, useAccount, useDeparture } from "./Studio";
 import type { Panel } from "./account";
 import { capacity, selection } from "./selection";
 import { Signal } from "./Signal";
@@ -11,8 +11,8 @@ import { Pending, retryName } from "./Pending";
 import { Comments, type useDrafts } from "./Comments";
 import { Story, VideoReview } from "./Story";
 import { LocalTime } from "./Reading";
-import { catalog, CatalogError, displayTime, type Page } from "./catalog";
-import { watchDisplay } from "./display";
+import { catalog, CatalogError, displayTime, snapshotOf, type Page } from "./catalog";
+import { hold, watchDisplay } from "./display";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
 
@@ -253,21 +253,23 @@ export function ListPrice({ price, tr, block }: { price: Product["listPrice"]; t
 type Wish = { saved: boolean; page: Page; early?: true; refused?: true };
 
 /** The member's collection, read once for a page. A card, the quick view and a product page save through it. Each press is the matter of its
- * own mark: the others, the top bar and the list they came from stay as they are. */
-export function useLibrary() {
+ * own mark: the others, the top bar and the list they came from stay as they are. The top bar and the comments take their session from here
+ * too. A page without `marks` reads nothing else. */
+export function useLibrary(marks = true) {
   const [panel, show] = useState<Panel>({ kind:"loading" });
   const [, redraw] = useState(0);
-  const { current:wishes } = useRef(new Map<string, Wish>()), news = useRef(0);
+  const { current:wishes } = useRef(new Map<string, Wish>()), news = useRef(0), member = useRef<boolean>(undefined);
   const { controller, saved } = useAccount(view => {
     // The account is read anew: another login, or a page on its way out. The marks of the last one go with it.
     if (view.kind === "loading") wishes.clear();
+    member.current = memberIn(view,member.current);
     show(view);
     for (const [id,{ early, saved, page }] of [...wishes]) if (early) {
       wishes.delete(id);
       if (view.kind === "member" && view.collection) void send(id,saved,page);
       else if (view.kind === "signed-out") enter(id,page);
     }
-  },true);
+  },marks ? 1 : 0);
   const collection = panel.kind === "member" ? panel.collection : null, guest = panel.kind === "signed-out";
   const ids = new Set(collection?.map(item => item.variantId));
   const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
@@ -301,8 +303,11 @@ export function useLibrary() {
     if (panel.kind === "loading") return keep(id,wishes.has(id) ? undefined : { saved:true, page, early:true });
     void send(id,!has(id),page);
   }
-  // The top bar asks who is here. Nobody knows until the account answers.
-  return { has, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, failed:refused.length && news.current, signedIn:collection ? true : guest ? false : undefined,
+  // Nobody knows who is here until the account answers. A guest has no login, and that is known as well.
+  return { has, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, failed:refused.length && news.current, signedIn:member.current,
+    login:guest ? null : panel.kind === "member" ? controller.current?.login() : undefined,
+    /** Asks again who reads. What is on the page stays until another login answers. */
+    renew() { void controller.current?.renew(); },
     retry() {
       if (offline) void controller.current?.refresh();
       else for (const [id,{ saved, page }] of refused) if (guest) enter(id,page); else void send(id,saved,page);
@@ -370,6 +375,10 @@ export function useChosen() {
 /** What a single chosen model asks for, in the tray of the catalog and on a product page. */
 export const oneMore = (tr: boolean) => tr ? "Bir model daha seç" : "Choose one more";
 
+/** The way on for a reader who has chosen as many models as fit, in the quick view and on a product page. */
+export const Full = ({ page, ids, tr }: { page: Page; ids: string[]; tr: boolean }) =>
+  <a href={compareUrl(page,ids)}>{tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison"}</a>;
+
 /** What the comparison choice of a model says on a card, in the quick view and on a product page: its action, or that the model is chosen. */
 export const pickName = (picked: boolean, tr: boolean) => picked ? tr ? "Seçildi" : "Selected" : tr ? "Karşılaştır" : "Compare";
 
@@ -412,41 +421,51 @@ export function Modal({ title, children, close, tr, move }: {
   </dialog>;
 }
 
-type Snapshot = { rightsVersion: number; publicationVersion: number };
-type Detail = { id: string; query: Page; versions: Snapshot; drafts: ReturnType<typeof useDrafts> };
-const outdated = new Error("Catalog snapshot changed");
+type Detail = { id: string; query: Page };
+/** What a page of cards has once for all of them. Only the part of a card that shows it is drawn again with it. `snapshot` names the state of the
+ * catalog that the list came from. */
+export const Shared = createContext<{ library: Library; drafts: ReturnType<typeof useDrafts>; snapshot: string }>(null!);
 
-// A detail request has its own display deadline. Never retain the previous product or snapshot while switching.
-function useProduct(id: string, { lang, market, shipTo, currency }: Page, { rightsVersion, publicationVersion }: Snapshot) {
-  const snapshot = rightsVersion + ":" + publicationVersion;
-  const [answer, setAnswer] = useState<{ snapshot: string; record?: Product | null; missing?: boolean }>();
+/** The bookmark of a model of such a page. */
+export const Saved = ({ id, name, query }: Detail & { name: string }) =>
+  <Save library={use(Shared).library} id={id} name={name} page={query} tr={query.lang === "tr"}/>;
+
+/** A product with a display deadline of its own. Another one never takes over the place of this one: each has its own card and its own view.
+ * `room` is the part that stays while the product is read again. It fills the place of what left, so the reader keeps the place. */
+function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: RefObject<HTMLElement | null>) {
+  const { snapshot } = use(Shared);
+  const [answer, setAnswer] = useState<{ record?: Product | null; missing?: boolean }>({});
   const [enter, start] = useState(true);
   const [attempt, again] = useState(0);
+  const watch = useRef<ReturnType<typeof watchDisplay>>(null), last = useRef(snapshot), own = useRef<string>(undefined);
   useEffect(() => {
     let ready = false;
-    const client = catalog(location.origin);
-    const stop = watchDisplay(async signal => {
-      const current = await client.product({ lang, market, shipTo, currency }, id, signal);
-      if (current.rightsVersion !== rightsVersion || current.publicationVersion !== publicationVersion) throw outdated;
-      return { data: current.data!, remaining: displayTime(current) };
+    const stop = watch.current = watchDisplay(async signal => {
+      const client = catalog(location.origin), current = await client.product({ lang, market, shipTo, currency }, id, signal);
+      return { data: current.data!, snapshot: snapshotOf(current), remaining: displayTime(current), asked: client.asked };
     }, (page, error) => {
+      own.current = page?.snapshot;
       if (page) ready = true;
-      // The list follows a newer snapshot within one refresh. Until then this is a wait, not a failure.
-      setAnswer({ snapshot, record:page ? page.data : error && error !== outdated ? null : undefined,
-        missing:error instanceof CatalogError && error.status === 404 });
+      setAnswer({ record:page ? page.data : error ? null : undefined, missing:error instanceof CatalogError && error.status === 404 });
       if (error || !ready && !page) start(false);
     });
     const timer = setTimeout(() => start(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 540);
     return () => { clearTimeout(timer); stop(); };
-  }, [id, lang, market, shipTo, currency, rightsVersion, publicationVersion, snapshot, attempt]);
+  }, [id, lang, market, shipTo, currency, attempt]);
+  // The list has seen another state of the catalog than this answer, and something may have been taken back. What stands here leaves in the
+  // same frame and is read again.
+  useLayoutEffect(() => {
+    if (last.current !== snapshot && own.current !== snapshot) { hold(room.current,true,room.current?.parentElement!.scrollHeight); watch.current?.drop(); }
+    last.current = snapshot;
+  }, [snapshot]);
+  useLayoutEffect(() => { if (answer.record !== undefined) hold(room.current,false); }, [answer]);
   // Asking again stays where the reader is. It waits like a first request.
-  const retry = () => { setAnswer(undefined); again(count => count + 1); };
-  const now = answer?.snapshot === snapshot ? answer : undefined;
-  return { record:now?.record, missing:!!now?.missing, enter, retry };
+  const retry = () => { setAnswer({}); again(count => count + 1); };
+  return { ...answer, enter, retry };
 }
 
 /** Why a product has nothing to show here. One that left the catalog cannot be asked for again. */
-function Unavailable({ missing, retry, tr }: { missing: boolean; retry: () => void; tr: boolean }) {
+function Unavailable({ missing, retry, tr }: { missing?: boolean; retry: () => void; tr: boolean }) {
   return missing ? <>{tr ? "Bu ürün katalogda yok." : "This product is not in the catalog."}</> :
     <>{tr ? "Ürün bilgisi alınamadı." : "Product unavailable."} <button type="button" onClick={retry}>{retryName(tr)}</button></>;
 }
@@ -496,7 +515,7 @@ function putBack(box: HTMLElement, story: HTMLElement, depths: Map<string, numbe
  * The part of a catalog card above its buttons. The front fills it and the story follows below, where it cannot change the outer size.
  * A wheel or a trackpad opens the story by scrolling. The button opens it for a finger and the keyboard.
  */
-export function CardInside({ id, name, query, versions, drafts, open, depths, change, expand, children }: Detail & {
+export function CardInside({ id, query, name, open, depths, change, expand, children }: Detail & {
   name: string; open: boolean; depths: Map<string, number>; change: (open: boolean) => void; expand: () => void; children: ReactNode;
 }) {
   const inside = useRef<HTMLDivElement>(null), start = useRef<HTMLDivElement>(null), last = useRef<EventTarget | null>(null), back = useRef(open);
@@ -540,13 +559,13 @@ export function CardInside({ id, name, query, versions, drafts, open, depths, ch
       if (open && !used) change(false);
     }}>
     {children}
-    <div ref={start} className={s.story} {...(open && { tabIndex:-1, role:"region", "aria-label":name })}>{open && <CardStory id={id} name={name} query={query} versions={versions} drafts={drafts} expand={expand}/>}</div>
+    <div ref={start} className={s.story} {...(open && { tabIndex:-1, role:"region", "aria-label":name })}>{open && <CardStory id={id} query={query} name={name} expand={expand}/>}</div>
   </div>;
 }
 
-function CardStory({ id, name, query, versions, drafts, expand }: Detail & { name: string; expand: () => void }) {
-  const tr = query.lang === "tr", href = detailUrl(query,id);
-  const { record, missing, retry } = useProduct(id,query,versions);
+function CardStory({ id, name, query, expand }: Detail & { name: string; expand: () => void }) {
+  const tr = query.lang === "tr", href = detailUrl(query,id), { library, drafts } = use(Shared);
+  const room = useRef<HTMLDivElement>(null), { record, missing, retry } = useProduct(id,query,room);
   // The conversation comes after the first answer. Earlier, the browser would hold it in place and scroll past the story.
   const [met, meet] = useState(false);
   if (record !== undefined && !met) meet(true);
@@ -558,19 +577,19 @@ function CardStory({ id, name, query, versions, drafts, expand }: Detail & { nam
         {photos(record).length > 1 && <Gallery product={record} tr={tr}/>}
         <Specs product={record} tr={tr}/>
       </>}
-    {met && <div className={c.folds}>
+    {met && <div ref={room} className={c.folds}>
       {record && <><Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} tr={tr} watch={href}/></>}
-      <Comments product={id} drafts={drafts} tr={tr}/>
+      <Comments product={id} drafts={drafts} reader={library} tr={tr}/>
     </div>}
   </>;
 }
 
-export function QuickView({ id, query, href, children, versions, drafts }: Detail & { href: string; children: ReactNode }) {
-  const tr = query.lang === "tr";
-  const { record, missing, enter, retry } = useProduct(id,query,versions);
-  const panel = useRef<HTMLDivElement>(null);
+export function QuickView({ id, query, href, children }: Detail & { href: string; children: ReactNode }) {
+  const tr = query.lang === "tr", { library, drafts } = use(Shared);
+  const panel = useRef<HTMLDivElement>(null), room = useRef<HTMLDivElement>(null);
+  const { record, missing, enter, retry } = useProduct(id,query,room);
   const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
-  // A new snapshot replaces the product. The conversation next to it stays, with its draft.
+  // The product can leave for a while. The conversation next to it stays, with its draft.
   const [met, meet] = useState(false);
   useLayoutEffect(() => {
     const content = panel.current;
@@ -594,9 +613,9 @@ export function QuickView({ id, query, href, children, versions, drafts }: Detai
         <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
           {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div></>}
-      <div className={c.folds}>
+      <div ref={room} className={c.folds}>
         {product && <><Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}
-        <Comments product={id} drafts={drafts} tr={tr}/>
+        <Comments product={id} drafts={drafts} reader={library} tr={tr}/>
       </div>
     </div>}
   </div>;

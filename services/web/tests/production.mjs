@@ -675,9 +675,9 @@ try {
   };
   await plugSources(page.locator("article").filter({has:open}),true,true);
   const cardLight = () => open.evaluate(button =>
-    ["::before","::after"].map(layer => Number(getComputedStyle(button.closest("li"),layer).opacity)));
+    [...button.closest("li").querySelectorAll(":scope > i")].map(layer => Number(getComputedStyle(layer).visibility === "visible")));
   await open.hover();
-  assert.ok((await cardLight()).every(opacity => opacity > 0));
+  assert.ok((await cardLight()).join() === "1,1");
   await open.click();
   const view = page.getByRole("dialog");
   await view.locator("canvas").first().waitFor();
@@ -689,11 +689,11 @@ try {
   assert.equal(await view.count(), 0);
   assert.equal(await open.evaluate(button => button === document.activeElement), true);
   await open.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.ok((await cardLight()).every(opacity => opacity > 0));
+  assert.ok((await cardLight()).join() === "1,1");
   await page.mouse.move(1,1);
   assert.deepEqual(await cardLight(), [0,0]);
   await open.hover();
-  assert.ok((await cardLight()).every(opacity => opacity > 0));
+  assert.ok((await cardLight()).join() === "1,1");
   await page.mouse.move(1,1);
   passed("card glow follows hover only outside an open quick view");
   passed("catalog navigation, typefaces, quick view, delivered total and keyboard return");
@@ -847,9 +847,18 @@ try {
     const article = tab.locator("article");
     const before = await measureFrame(article,"ready");
     await article.getByRole("link",{name:original.credit}).waitFor();
-    const refresh = tab.waitForResponse(origin + "/api/v1/search?*");
-    await tab.clock.fastForward(15_100);
-    await refresh;
+    const refresh = async () => {
+      const answer = tab.waitForResponse(origin + "/api/v1/search?*");
+      await tab.clock.fastForward(15_100);
+      await answer;
+    };
+    // The same picture again is no news. It is not painted a second time, and its credit stays.
+    await refresh();
+    await tab.waitForTimeout(300);
+    assert.equal(await tab.evaluate(() => typeof window.allowPaint),"undefined");
+    await article.getByRole("link",{name:original.credit}).waitFor();
+    original.mask.contours = [[120,70,1800,70,1800,1010,120,1010]];
+    await refresh();
     await tab.waitForFunction(() => typeof window.allowPaint === "function");
     assert.equal(await article.locator("figcaption").count(),0);
     sameSize(before,await measureFrame(article,"pending"));
@@ -858,7 +867,7 @@ try {
     assert.equal(await article.locator("canvas").evaluate(c =>
       c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data[3]),255);
     assert.equal(await article.getByRole("link",{name:original.credit}).getAttribute("href"),original.source);
-    passed("masked image credit follows the current canvas after a repeated snapshot");
+    passed("a masked image is painted again only when its mask changed, and its credit follows the canvas");
   } finally {
     await preview.close();
   }

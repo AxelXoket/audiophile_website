@@ -12,6 +12,8 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
   plugins:[{name:"test-mount",transform(code,id) {
     if (!id.replaceAll("\\","/").endsWith("/app/Reading.tsx")) return;
     return code + '\nimport { createRoot } from "react-dom/client";\nimport { createElement } from "react";' +
+      '\nfunction Later() { const [id, set] = useState(); useEffect(() => { window.later = set; }, []);' +
+        ' return id && createElement("li",{id:"later"},createElement(ProductLink,{id,page,resolve:true})); }' +
       '\nconst page = { lang:location.hash.slice(1), market:"DE", shipTo:"FR", currency:"EUR" };' +
       '\ncreateRoot(document.body).render(createElement("ul",null,' +
       'createElement("li",{id:"gone"},createElement(ProductLink,{id:"lost-model",page,resolve:true,gone:true})),' +
@@ -19,6 +21,7 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
       'createElement("li",{id:"told"},createElement(ProductLink,{id:"told-model",page,resolve:true,about:true})),' +
       'createElement("li",{id:"plain"},createElement(ProductLink,{id:"told-model",page,resolve:true})),' +
       'createElement("li",{id:"slow"},createElement(ProductLink,{id:"slow-model",page,resolve:true})),' +
+      'createElement(Later),' +
       'createElement("li",{id:"code"},createElement(ProductLink,{id:"kept-model",page})),' +
       'createElement("li",{id:"picked"},createElement(SelectedModel,{id:"told-model",page})),' +
       'createElement("li",{id:"unread"},createElement(SelectedModel,{id:"kept-model",page})),' +
@@ -37,7 +40,7 @@ try {
   const profile = await browser.newContext({serviceWorkers:"block"});
   for (const [lang,words] of [["en","No longer in the catalog"],["tr","Artık katalogda yok"]]) {
     const page = await profile.newPage(), asked = [], errors = [];
-    let answer, revived = false;
+    let answer, revived = false, held;
     const slow = new Promise(done => { answer = done; });
     await page.clock.install();
     page.on("pageerror",error => errors.push(error.message));
@@ -48,14 +51,14 @@ try {
         return route.fulfill({contentType:"text/html",body:'<!doctype html><html lang="'+lang+'"><head><style>:root{--wave:#777;--wave-hi:#ccc}</style></head><body></body></html>'});
       asked.push(url.pathname);
       // Two models are in the catalog, one with a weight and one that answers late. Every other question stays without an answer.
-      const known = { "told-model":"Told", "slow-model":"Slow", "kept-model":revived && "Kept" }[url.pathname.replace("/api/v1/products/","")];
+      const known = { "told-model":"Told", "slow-model":"Slow", "other-model":"Other", "kept-model":revived && "Kept" }[url.pathname.replace("/api/v1/products/","")];
       if (!known) return route.abort();
       const reply = () => route.fulfill({headers:{"Cache-Control":"private, no-store"},json:{
         asOf:"2026-12-23T12:00:00Z",displayUntil:"2026-12-23T12:04:00Z",synthetic:true,rightsVersion:1,publicationVersion:1,
         context:{market:"DE",shipTo:"FR",currency:"EUR",lang},
         data:{variant:{id:known.toLowerCase()+"-model",brand:"Example",model:known,form:"wireless-in-ear"},lowestTotal:null,fields:[{value:{kind:"weight",number:5.5,unit:"g"},
           proofs:[{source:"Bench",digest:"0".repeat(64),license:"Fixture",url:"https://example.org/weight",expiresAt:"2026-12-23T12:04:00Z"}]}]}}});
-      return known === "Slow" ? slow.then(reply) : reply();
+      return known === "Slow" ? slow.then(reply) : known === "Told" && held ? held.promise.then(reply) : reply();
     });
     page.setDefaultTimeout(4000);
     await page.goto(origin+"/#"+lang);
@@ -86,7 +89,23 @@ try {
     assert.equal(await late.innerText(),lang === "tr" ? "Model okunuyor" : "Reading the model");
     assert.equal(await late.getAttribute("aria-busy"),"true");
     assert.match(await late.getAttribute("href"),new RegExp("^/"+lang+"/products/slow-model\\?"));
+    // A second row of a model that is being read waits with the first one.
+    const before = asked.length;
+    await page.evaluate(() => window.later("slow-model"));
+    await page.locator("#later a[aria-busy]").waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(asked.length,before,"nothing is asked twice: "+asked.slice(before));
+    // A name that came before the slow one has an end of its own, also when the reader looks at another tab meanwhile.
+    held = Promise.withResolvers();
+    const conceal = hidden => page.evaluate(hidden => { Object.defineProperty(document,"hidden",{ configurable:true, value:hidden }); document.dispatchEvent(new Event("visibilitychange")); },hidden);
+    await conceal(true);
+    await page.clock.fastForward(3_600_000);
+    await conceal(false);
+    await page.locator("#told a[aria-busy]").waitFor();
+    held.resolve();
+    await told.getByRole("link",{name:"Example Told"}).waitFor();
     answer();
+    await page.locator("#later").getByRole("link",{name:"Example Slow",exact:true}).waitFor();
     await page.locator("#slow").getByRole("link",{name:"Example Slow",exact:true}).waitFor();
     assert.equal(await late.getAttribute("aria-busy"),null);
     // A model that cannot be read keeps its code and says why there is no name. A link that asks for no name is a code and nothing else.
@@ -103,6 +122,21 @@ try {
     await page.locator("#unread").getByText("Example Kept",{exact:true}).waitFor();
     assert.equal(await page.getByText(failed).count(),0);
     assert.equal((await page.locator("#code").innerText()).trim(),"kept-model");
+    // A row that leaves and returns while the others are read again keeps the name it comes back for.
+    const later = id => page.evaluate(id => window.later(id),id), other = page.locator("#later").getByRole("link",{name:"Example Other",exact:true});
+    await later("other-model");
+    await other.waitFor();
+    await later();
+    const again = page.waitForRequest(request => request.url().includes("told-model"));
+    held = Promise.withResolvers();
+    await page.clock.fastForward(15100);
+    await again;
+    await later("other-model");
+    await page.waitForTimeout(200);
+    held.resolve();
+    await other.waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await other.count(),1,"the name of a row that returned stays");
     assert.deepEqual(errors,[]);
     console.log("PASS saved model",lang,asked.length);
     await page.close();

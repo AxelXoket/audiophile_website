@@ -13,7 +13,7 @@ const result = await build({ configFile:false, publicDir:false, envFile:false,
     if (!id.replaceAll("\\","/").endsWith("/app/Comments.tsx")) return;
     return code + '\nimport { createRoot } from "react-dom/client";\nimport { createElement } from "react";' +
       '\nimport theme from "./atelier.module.css";' +
-      '\nfunction Fixture() { return createElement(Comments,{product:"fixture",drafts:useDrafts()}); }' +
+      '\nfunction Fixture() { const [login,enter]=useState(); window.enter=enter; return createElement(Comments,{product:"fixture",drafts:useDrafts(),reader:{login,offline:false,retry(){}}}); }' +
       '\ncreateRoot(document.body).render(createElement("div",{className:theme.site},createElement(Fixture)));\n';
   }}]
 });
@@ -44,8 +44,6 @@ try {
       let reads = 0;
       const headers = { "cache-control":"private, no-store", "X-Session-Scope":"D".repeat(64) };
       const pending = Promise.withResolvers();
-      const initial = Promise.withResolvers();
-      window.allowSession = () => initial.resolve();
       window.logout = false;
       const thread = () => Response.json({items:[{
         id:"019f2868-2100-7001-9000-0123456789ab",text:"Product impression",
@@ -55,10 +53,8 @@ try {
       const old = thread();
       window.finishOldPoll = code => pending.resolve(code === 200 ? old : new Response(null,{status:code,headers}));
       window.fetch = async (url, init) => {
-        await initial.promise;
-        if (window.logout) return url.endsWith("/me") ? new Response(null,{status:401,headers}) :
+        if (window.logout) return url.includes("member-") ? new Response(null,{status:401,headers}) :
           Response.json({items:[],next:null},{headers});
-        if (url.endsWith("/me")) return Response.json({plan:"Free",csrfToken:"test"},{headers});
         if (init.method === "PUT") {
           liked = true;
           return new Response(null,{status:204,headers});
@@ -73,7 +69,8 @@ try {
     const colors=await signal.evaluate(node=>["--wave","--wave-hi"].map(name=>getComputedStyle(node).getPropertyValue(name).trim()));
     assert.ok(colors.every(color=>color.length>0) && colors[0]!==colors[1]);
     console.log("discussion palette",status,colors);
-    await page.evaluate(()=>window.allowSession());
+    // The page itself reads who is here, and tells the conversation.
+    await page.evaluate(()=>window.enter({csrf:"test",tag:"D".repeat(64)}));
     await signal.waitFor({state:"detached"});
     const input = page.getByLabel("Comment",{exact:true});
     await input.fill("Sentence 41");
@@ -88,6 +85,10 @@ try {
       await page.getByText("Likes 1",{exact:true}).waitFor();
       await page.evaluate(() => { window.logout = true; });
       await page.clock.fastForward(60001);
+      await page.getByText("Your session ended.").waitFor();
+      assert.equal(await input.count(),0);
+      assert.doesNotMatch(await page.content(),/Sentence 41|Product impression|Posting as Reader/);
+      await page.evaluate(() => window.enter(null));
       await page.getByText("Sign in to comment").waitFor();
       assert.equal(await input.count(),0);
       assert.doesNotMatch(await page.content(),/Sentence 41|Product impression|Posting as Reader/);

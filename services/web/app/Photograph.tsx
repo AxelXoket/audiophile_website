@@ -52,22 +52,26 @@ export function Photograph(props: PhotoProps) {
 }
 
 function Exposure({ photo, model, tr = false, dark, compare = false, waits = false }: PhotoProps) {
-  const [failed, setFailed] = useState<ImageRecord>();
-  const [loaded, setLoaded] = useState<ImageRecord | "original">();
-  // A fresh mask render clears the canvas even when the JPEG is cached.
-  const ready = photo.mask ? loaded === photo : loaded === "original";
+  // Another file, mask or ground is another exposure. A new word about the same picture, such as its license, draws nothing again.
+  const [unavailable, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const surface = useRef<HTMLCanvasElement>(null);
   const original = useRef<HTMLImageElement>(null);
-  const framed = !!photo.mask;
-  const unavailable = failed === photo;
+  const framed = !!photo.mask, tries = useRef(0);
   useEffect(() => {
-    if (unavailable || waits) return;
+    if (waits) return;
+    if (unavailable) {
+      // The server refuses a file while too many are on their way. It is asked for again after a while, but a file that is broken not for ever.
+      if (++tries.current > 4) return;
+      const again = setTimeout(() => setFailed(false), 15000);
+      return () => clearTimeout(again);
+    }
     if (!framed) {
       // A server-rendered image may already have loaded before hydration.
       const image = original.current;
       if (image?.complete) {
-        if (image.naturalWidth) setLoaded("original");
-        else setFailed(photo);
+        if (image.naturalWidth) setReady(true);
+        else setFailed(true);
       }
       return;
     }
@@ -82,8 +86,8 @@ function Exposure({ photo, model, tr = false, dark, compare = false, waits = fal
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error();
         frame(ctx, image, photo, dark ?? (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : theme.matches));
-        setLoaded(photo);
-      } catch { setFailed(photo); }
+        setReady(true);
+      } catch { setFailed(true); }
     };
     const observer = new MutationObserver(paint);
     image.onload = () => {
@@ -92,7 +96,7 @@ function Exposure({ photo, model, tr = false, dark, compare = false, waits = fal
       theme.addEventListener("change",paint);
       observer.observe(document.documentElement, { attributes:true, attributeFilter:["data-theme"] });
     };
-    image.onerror = () => { if (active) setFailed(photo); };
+    image.onerror = () => { if (active) setFailed(true); };
     image.src = photo.url + "?purpose=frame";
     return () => {
       active = false;
@@ -101,14 +105,14 @@ function Exposure({ photo, model, tr = false, dark, compare = false, waits = fal
       image.onload = image.onerror = null;
       canvas.getContext("2d")?.clearRect(0,0,frameSize,frameSize);
     };
-  },[photo,framed,dark,unavailable,waits]);
+  },[framed,unavailable,waits]);
   if (unavailable) return <NoPhoto tr={tr} unavailable/>;
   return <figure className={media.mount}>
     <div className={media.frame} data-artwork={ready ? "ready" : "pending"} aria-busy={!ready}>
       {!ready && !waits && <span className={media.wait}><Signal/></span>}
       {waits ? null : framed ? <canvas ref={surface} width={frameSize} height={frameSize} role="img" aria-label={model} /> :
-        <img ref={original} loading={compare ? "lazy" : "eager"} decoding="async" onLoad={() => setLoaded("original")}
-          onError={() => { setLoaded(undefined); setFailed(photo); }} src={photo.url} alt={model}
+        <img ref={original} loading={compare ? "lazy" : "eager"} decoding="async" onLoad={() => setReady(true)}
+          onError={() => { setReady(false); setFailed(true); }} src={photo.url} alt={model}
           width={photo.width} height={photo.height} />}
     </div>
     {ready ? <figcaption className={media.caption}>

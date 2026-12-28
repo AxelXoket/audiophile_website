@@ -38,6 +38,9 @@ function millisecondsLeft(end: string, start: string) {
 /** The first moment of a day in UTC, or nothing when the value names no day. */
 const dawn = (day: unknown) => typeof day === "string" && validDate(day + "T00:00:00Z") && day + "T00:00:00Z";
 
+/** The state of the catalog that an answer comes from. It changes with every publication and with every right that ends. */
+export const snapshotOf = (page: Envelope) => page.rightsVersion + ":" + page.publicationVersion;
+
 export function displayTime(primary: Envelope, ...parts: (Envelope | null)[]) {
   let time = millisecondsLeft(primary.displayUntil, primary.asOf);
   for (const part of parts) {
@@ -300,13 +303,36 @@ function products(rows: unknown, envelope: Envelope, ids?: string[]) {
 /** Where the renderer reads the catalog: the reader beside it, or the public address of the site. */
 export const readOrigin = () => process.env.CATALOG_ORIGIN || process.env.BFF_ORIGIN || "";
 
+/** The requests of one read. Each has the tag of its answer, or none when it brought no answer. A comparison also names its models. */
+export type Asked = { path: string; tag: string | null; body?: string }[];
+const plain = { credentials: "omit", redirect: "error", cache: "no-store" } as const;
+const within = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+
+/** Whether the catalog would give the same answers now. Undefined when the tags cannot tell. The questions are short, and so are the answers to them. */
+export async function unchanged(asked: Asked, signal: AbortSignal, send: typeof fetch = fetch) {
+  if (!asked.length || asked.some(({ tag }) => !tag)) return undefined;
+  const answers = await Promise.all(asked.map(async ({ path, tag, body }) => {
+    const { status, body: rest } = await send(path, { ...plain, signal: within(signal), body, method: body ? "POST" : "GET",
+      headers: { "If-None-Match": tag!, ...body && { "Content-Type": "application/json" } } });
+    void rest?.cancel().catch(() => {});
+    // A busy server says nothing of the content.
+    if (status >= 500 || status === 429) throw new Interrupted(status);
+    // A question that is no plain read hears "not met" in place of "not modified".
+    return status === (body ? 412 : 304);
+  }));
+  return answers.every(Boolean);
+}
+
 export function catalog(origin: string, send: typeof fetch = fetch) {
-  const url = new URL(origin);
+  const url = new URL(origin), asked: Asked = [];
   // The renderer may read the catalog on its own computer. Everything else travels over HTTPS.
   check((url.protocol === "https:" || url.hostname === "127.0.0.1") && url.origin === origin, 503);
   const client = createClient<paths>({ baseUrl: url.origin + "/api/v1",
-    credentials: "omit", redirect: "error", cache: "no-store",
+    ...plain,
     fetch: async request => {
+      const { pathname, search } = new URL(request.url), post = request.method === "POST";
+      const one: Asked[number] = { path: pathname + search, tag: null, ...post && { body: await request.clone().text() } };
+      asked.push(one);
       const response = await send(request);
       // Classify the status before openapi-fetch tries to consume an error body.
       if (response.status !== 200) {
@@ -314,6 +340,7 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
         if ([500, 502, 503, 504].includes(response.status)) throw new Interrupted(response.status);
         throw new CatalogError(response.status);
       }
+      one.tag = response.headers.get("etag");
       return response;
     } });
 
@@ -343,13 +370,15 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
     return data;
   }
 
-  const options = (signal: AbortSignal) => ({ signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+  const options = (signal: AbortSignal) => ({ signal: within(signal) });
   function base(query: Page | Context): Context {
     const { market, shipTo, lang, currency } = query;
     check(lang === "tr" || lang === "en", 400);
     return { market, shipTo, lang, currency };
   }
   return {
+    /** Every request made here so far, for a later question whether its answer still holds. */
+    asked,
     async browse(query: Page, signal: AbortSignal) {
       const request = query.q
         ? client.GET("/search", { ...options(signal), params: { query: { ...query, q: query.q } } })

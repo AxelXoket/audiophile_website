@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { createRequestHandler } from "react-router";
@@ -27,7 +27,7 @@ export const modelName = id => { const {brand,model} = products.find(row => row.
 /** The catalog's answer for one synthetic model that no catalog page lists. */
 export const productReply = (url,variant) => ({headers,json:{...catalogReply(url),data:{variant,formLabel:"Over-ear",lowestTotal:null}}});
 
-function catalogReply(url,compared = []) {
+export function catalogReply(url,compared = []) {
   const route = url.pathname.split("/").slice(3);
   const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency","sourceCurrency"].includes(key)));
   const all = [...products,drawnModel], asked = compared.map(id => all.find(item => item.variant.id === id));
@@ -192,4 +192,43 @@ export async function parallel(jobs,size,run) {
     }
   }));
   return results;
+}
+
+export const wait = ms => new Promise(done => setTimeout(done,ms));
+export async function until(what,said) { for (let i = 0; i < 160; i++) { if (await what()) return; await wait(50); } assert.fail("still waiting: "+said); }
+/** Another tab comes before this one, or this one comes back. */
+export const conceal = (page,value) => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
+/** Writes down every change of the document and when it came, in the page itself. */
+export const observe = () => {
+  const seen = window.changes = [], told = node => (node.nodeType === 1 ? node : node.parentElement);
+  addEventListener("click",() => { window.pressed = performance.now(); },true);
+  new MutationObserver(records => { const first = new Map(); for (const { target, attributeName:name, oldValue } of records) {
+    // The pointer itself leaves this mark on the list. An attribute that is written again with its old value has not changed.
+    if (name) {
+      const names = first.get(target) ?? first.set(target,new Set()).get(target), again = names.has(name); names.add(name);
+      if (name === "data-pointer" || again || target.getAttribute(name) === oldValue) continue;
+    }
+    const place = told(target), mark = place?.closest("button[class*=_save_]");
+    seen.push({ at:performance.now(), mark:mark?.getAttribute("aria-label").split(" · ")[0], name, value:name && place.getAttribute(name), place:mark ? "" : place?.outerHTML.slice(0,160) });
+  } }).observe(document,{ subtree:true, childList:true, attributes:true, attributeOldValue:true, characterData:true });
+};
+export const taken = page => page.evaluate(() => window.changes.splice(0));
+
+/** Runs the scenarios of a suite, three at a time, and tells each one's outcome. `only` picks some of them by their names. */
+export async function runScenarios(site,file,scenarios,only) {
+  const names = Object.keys(scenarios).filter(key => !only || only.test(key)), outcomes = [];
+  assert.ok(names.length);
+  try {
+    if (process.env.WEB_CAPTURE) await mkdir(process.env.WEB_CAPTURE,{ recursive:true });
+    await parallel(names,3,async key => {
+      const started = Date.now();
+      try { await scenarios[key](); outcomes.push({ key, ok:true, ms:Date.now()-started }); }
+      catch (error) { outcomes.push({ key, ok:false, ms:Date.now()-started, error:String(error.message).slice(0,900), line:error.stack?.match(new RegExp(file+"\\.mjs:(\\d+)"))?.[1] }); }
+    });
+    assert.deepEqual([site.rejected,site.errors],[[],[]]);
+  } finally {
+    await site.close();
+    for (const row of outcomes) console.log((row.ok ? "ok   " : "FAIL ")+row.key+" ("+row.ms+" ms)"+(row.ok ? "" : "\n     line "+row.line+" "+row.error));
+  }
+  assert.ok(outcomes.length === names.length && outcomes.every(row => row.ok),"Scenarios failed");
 }

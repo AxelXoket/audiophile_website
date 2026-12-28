@@ -194,7 +194,7 @@ test("Catalog bookmarks isolate collection failures and fetch no other member da
     if (path === "/api/v1/me") return Response.json({plan:"free",csrfToken:"session"},{headers});
     if (path === "/api/v1/collection/test") return new Response(null,{status:204, headers});
     return available ? Response.json([],{headers}) : new Response(null,{status:503,headers});
-  },state=>panels.push(state),true);
+  },state=>panels.push(state),1);
   assert.equal(await api.refresh(),false);
   assert.equal(panels.at(-1).kind,"member");
   assert.equal(panels.at(-1).collection,null);

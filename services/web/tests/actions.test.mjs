@@ -39,7 +39,7 @@ async function session(...replies) {
     const reply = replies.shift();
     assert.ok(reply, "unexpected request");
     return typeof reply === "function" ? reply(item) : reply;
-  }, state => history.push(state), false, accountMemory());
+  }, state => history.push(state), 4, accountMemory());
   assert.equal(await controller.refresh(), true);
   return { api:actions(controller.session()), calls, controller, history, server };
 }
@@ -245,7 +245,7 @@ for (const operation of ["stream", "submission", "watch"]) {
         return json({},403);
       }
       return json({});
-    }, view => views.push(view), false, accountMemory());
+    }, view => views.push(view), 4, accountMemory());
     await controller.refresh();
     const api = actions(controller.session());
     const result = operation === "stream" ? api.follow(id, assert.fail) :

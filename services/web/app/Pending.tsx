@@ -50,6 +50,8 @@ export function useBusy(tr: boolean) {
   return {
     leaving:!!busy.exit, reading:Object.values(busy).some(one => one.own === "read"),
     send:(thing: string, own: string) => ({ tr, own, sending:busy[thing]?.own, disabled:thing === "exit" ? busy.factor?.own === "confirm" : !!busy.exit }),
+    /** Whether a press on this thing still waits. A read behind the page then stands back. The first read of the page is no press. */
+    runs:(thing: string) => (now.current[thing]?.own ?? "read") !== "read",
     /** Another sign-in, or a return to the page, starts without waits. A request that still runs clears nothing that began after it. */
     clear:() => put({}),
     async hold(thing: string, own: string, work: () => Promise<void>) {

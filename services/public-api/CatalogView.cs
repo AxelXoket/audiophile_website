@@ -19,6 +19,12 @@ public sealed class CatalogView(Snapshot snapshot, CatalogQuery context, DateTim
     internal static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
     // Only evidence used by this request may shorten the display window.
     internal DateTimeOffset DisplayUntil { get; private set; } = now.AddMinutes(5);
+    /// <summary>
+    /// The deadline that evidence sets. Without one the window has its usual length, which moves with every read, and the database counts the
+    /// window of a list by its own clock. So a deadline counts once it is nearer by more than the time between two checks of a page. A page
+    /// that hears of none until then shows nothing past it: its own deadline is at least one check older.
+    /// </summary>
+    internal DateTimeOffset? EvidenceUntil => DisplayUntil < now.AddMinutes(5).AddSeconds(-15) ? DisplayUntil : null;
 
     internal void LimitDisplay(DateTimeOffset end)
     {

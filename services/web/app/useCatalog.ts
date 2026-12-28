@@ -1,7 +1,8 @@
-import { startTransition, useEffect, useLayoutEffect, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CatalogError } from "./catalog";
-import { watchDisplay } from "./display";
+import type { Asked } from "./catalog";
+import { hold, watchDisplay } from "./display";
 
 type Route = { lang?: string; id?: string };
 
@@ -17,12 +18,12 @@ function visit(): string {
 function visits<T>(name: string): [string, T][] {
   try { return JSON.parse(sessionStorage.getItem(name) ?? "[]"); } catch { return []; }
 }
-const kept = <T,>(name: string) => visits<T>(name).find(([id]) => id === visit())?.[1];
-function keep<T>(name: string, value: T) {
+export const kept = <T,>(name: string) => visits<T>(name).find(([id]) => id === visit())?.[1];
+export function keep<T>(name: string, value: T) {
   try { sessionStorage.setItem(name, JSON.stringify([...visits<T>(name).filter(([id]) => id !== visit()), [visit(), value]].slice(-50))); }
   catch { /* A restricted tab starts each page at its top, with its panels as they come. */ }
 }
-/** The panels that opened or closed on this page, by their names. They come back as they were with the content that a hidden page drops. */
+/** The panels that opened or closed on this page, by their names. They come back as they were with content that left for a while. */
 let panels: Record<string, boolean> | undefined;
 export const turned = () => panels ??= kept<Record<string, boolean>>("catalog.panels") ?? {};
 export function turn(name: string, open: boolean) {
@@ -46,7 +47,7 @@ function spent() {
   return asked === undefined ? undefined : Math.max(performance.now(), Date.now() - Number(asked));
 }
 
-export function useCatalog<T extends { ok: true; remaining: number }>(
+export function useCatalog<T extends { ok: true; remaining: number; asked: Asked; snapshot: string; partial: boolean }>(
   initial: NoInfer<T> | { ok: false; restart?: string },
   params: Route,
   read: (origin: string, url: URL, params: Route, signal: AbortSignal) => Promise<T>
@@ -54,7 +55,7 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
   const restart = initial.ok ? undefined : initial.restart;
   const [state, setState] = useState<{ page: T | null; hidden: boolean; restart?: string; error?: unknown }>(
     { page: initial.ok ? initial : null, hidden: initial.ok, restart });
-  const { lang, id } = params;
+  const { lang, id } = params, watch = useRef<ReturnType<typeof watchDisplay<T>>>(null), place = useRef("");
   // The page shows its content itself from here on. The word of the head stays: without it every part of the page would get its style again.
   useLayoutEffect(() => {
     if (!state.hidden && spent() !== undefined) document.documentElement.dataset.opened = "";
@@ -68,8 +69,8 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
     // Its own memory would only hold the top of that empty page, and it may come back to it after the content.
     history.scrollRestoration = "manual";
     let shown = false, top = kept<number>("catalog.places"), way: AbortSignal | undefined;
-    const since = spent();
-    return watchDisplay(signal => read(location.origin, new URL(location.href), { lang, id }, signal),
+    const since = spent(), site = document.querySelector<HTMLElement>("main > *");
+    const stop = watch.current = watchDisplay(signal => read(location.origin, new URL(location.href), { lang, id }, signal),
       (page, error) => {
         // What came with the document stands on the screen already. The page takes it over beside its other work.
         if (page === initial) { shown = true; return startTransition(() => setState({ page, hidden: false })); }
@@ -81,7 +82,10 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
         const url = new URL(location.href);
         const expired = error instanceof CatalogError && error.status === 409 && url.searchParams.has("after");
         url.searchParams.delete("after");
+        // Content that is read again keeps its room, so the reader stays in place. Words in its place stand at the top.
+        if (!page && !error && shown) hold(site,true);
         flushSync(() => setState({ page, hidden: !page && !error, restart: expired ? url.href : undefined, error: page ? undefined : error }));
+        if (page || error) hold(site,false);
         // The top of a page is a place too, also when its address names a card or the list.
         if (page && !shown && top !== undefined) way = goTo(top);
         shown = !!page;
@@ -93,6 +97,20 @@ export function useCatalog<T extends { ok: true; remaining: number }>(
         }
         if (expired) location.replace(url.href);
       }, since === undefined ? undefined : { page: initial, spent: since });
+    // Back and Forward between two places of this page. The router does not hear of them. See root.tsx.
+    place.current = location.search;
+    const step = () => { if (location.search !== place.current) { place.current = location.search; stop.again(true); } };
+    addEventListener("place", step);
+    return () => { removeEventListener("place", step); stop(); };
   }, [initial.ok, restart, id, lang, read]);
-  return state;
+  return { ...state,
+    /** Goes to another place of this page, which stays: `known` is what is known of the new place already, and the catalog tells the rest. */
+    go(href: string, known: T) {
+      // The tags belong to the place before. Without them the catalog is read for this one.
+      const page = { ...known, asked:[] };
+      history.pushState({ ...history.state, visit: crypto.randomUUID() }, "", href);
+      place.current = location.search;
+      flushSync(() => setState({ page, hidden: false }));
+      watch.current?.again(false, page);
+    } };
 }

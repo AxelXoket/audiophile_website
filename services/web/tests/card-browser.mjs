@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { drawnModel, address, clocked, openSite, parallel, settled } from "./local-site.mjs";
+import { drawnModel, address, clocked, conceal, openSite, parallel, settled } from "./local-site.mjs";
 import { money } from "../app/catalogDesign.ts";
 
 // The opened catalog card scrolls inside its own size. Replies stay under the comment they answer.
@@ -179,6 +179,8 @@ async function talkPage(rows,options) {
 }
 /** Let the page live through one refresh without waiting for it. */
 async function refresh(page) { await page.clock.fastForward(15100); await settle(page); }
+/** One failed check keeps the content. The words of an outage come when the time of the content ends. */
+async function outlast(page,words) { for (let i = 0; i < 6 && !await page.getByText(words,{ exact:true }).count(); i++) await refresh(page); await page.getByText(words,{ exact:true }).waitFor(); }
 /** The next list leaves the member five seconds, and every later one the usual time. The answer itself is awaited: a slow
     machine reads the list long after the pause of a refresh, and would then be told the usual time. */
 async function shorten(page,talk) {
@@ -406,21 +408,26 @@ const scenarios = {
   },
   async "a page that hides and returns shows its panels and its place as the reader left them"() {
     for (const where of Object.keys(places)) {
-      const { page, place } = await placed(where,{ talk:conversation(Array.from({length:9},(_,i) => ["Reader "+i])) }), left = [["Description",false],["Forum opinions",true],["Video review",false],["Comments",true]];
-      for (const name of ["Description","Forum opinions","Comments"]) await panel(place,name).locator("summary").click();
+      const talk = () => conversation(Array.from({length:9},(_,i) => ["Reader "+i])), { page, place } = await placed(where,{ clock:true, talk:talk() });
+      const left = [["Description",false],["Forum opinions",true],["Video review",false],["Comments",true]], turn = async place => { for (const name of ["Description","Forum opinions","Comments"]) await panel(place,name).locator("summary").click(); };
+      await turn(place);
       await note(page,4).last().scrollIntoViewIfNeeded();
       await settle(page);
       const state = async () => (await panels(place)).map(([name,,open]) => [name,open]), at = async () => Math.round((await note(page,4).last().boundingBox()).y);
       assert.deepEqual(await state(),left,where);
-      const before = await at(), hide = value => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
-      await hide(true);
+      const before = await at();
+      // The time of the content runs out behind another tab.
+      await conceal(page,true); await page.clock.runFor(61_000);
       await note(page,4).first().waitFor({ state:"detached" });
-      await hide(false);
+      await conceal(page,false);
       await note(page,4).last().waitFor();
       await settle(page);
       assert.deepEqual(await state(),left,where+" after a return");
       if (where !== "quick") assert.ok(Math.abs(await at()-before) <= 1,where+" place "+before+" "+await at());
+      await page.context().close();
       if (where === "product") {
+        const { page, place } = await placed(where,{ talk:talk() }), state = async () => (await panels(place)).map(([name,,open]) => [name,open]);
+        await turn(place);
         await page.reload();
         await note(page,4).waitFor();
         assert.deepEqual(await state(),left,"after a reload");
@@ -428,8 +435,8 @@ const scenarios = {
         await page.goto(address("/en/products/one"));
         await panel(place,"Comments").waitFor();
         assert.deepEqual((await state()).map(row => row[1]),[true,false,false,false],"a new visit");
+        await page.context().close();
       }
-      await page.context().close();
     }
   },
   async "the first document holds every panel, and one that a reader opens before the page starts stays open"() {
@@ -512,7 +519,7 @@ const scenarios = {
       assert.deepEqual([await front(),await sizes(page)],[parts,before],at+" moves nothing");
       // The ring under a pointer goes around the whole card.
       await card.locator("article").hover();
-      assert.deepEqual(await card.evaluate(li => { const css = getComputedStyle(li,"::after"), box = li.getBoundingClientRect(), tile = li.firstElementChild.getBoundingClientRect();
+      assert.deepEqual(await card.evaluate(li => { const css = getComputedStyle(li.lastElementChild), box = li.getBoundingClientRect(), tile = li.firstElementChild.getBoundingClientRect();
         return [box.left+parseFloat(css.left)-tile.left,tile.right-box.right+parseFloat(css.right)].map(Math.round); }),[-1,-1],at+" ring");
       // A field in use keeps the card open at its front. The front takes one column, so the neighbour shows again until the story returns.
       await inside.getByRole("textbox").first().focus();
@@ -1025,8 +1032,7 @@ const scenarios = {
       assert.deepEqual([...await both(),await depth(inside)],[1,1,read],"after a quick view at "+width);
       // So does an outage. The cards come back open, and none of them takes the keyboard or moves the page.
       talk.unlisted = true;
-      await refresh(page);
-      await page.getByText("Catalog unavailable.").waitFor();
+      await outlast(page,"Catalog unavailable.");
       talk.unlisted = false;
       await refresh(page);
       await other.waitFor();
@@ -1074,8 +1080,7 @@ const scenarios = {
     const away = async () => {
       talk.wait = new Promise(done => { free = done; });
       talk.unlisted = true;
-      await refresh(page);
-      await page.getByText("Catalog unavailable.").waitFor();
+      await outlast(page,"Catalog unavailable.");
       talk.unlisted = false;
       await refresh(page);
       await inside.waitFor();
@@ -1112,12 +1117,11 @@ const scenarios = {
   },
   async "a window that opens while a comment is on its way reads nothing as a guest"() {
     const { page, talk } = await visit("/en/catalog",{ talk:conversation([["Ada"]]) }), inside = await openCard(page), dialog = page.getByRole("dialog"), warning = "It may be saved. Check the list before trying again.";
-    let answer, free;
+    let answer;
     Object.assign(talk,{ lost:true, hold:new Promise(done => { answer = done; }) });
     await inside.getByLabel("Comment",{ exact:true }).fill("On its way");
     await Promise.all([page.waitForRequest(request => request.method() === "POST"),inside.getByRole("button",{ name:"Post comment" }).click()]);
-    // The window over the card shows the same model and still asks who reads when the answer to the card is lost.
-    talk.me = new Promise(done => { free = done; });
+    // The window over the card shows the same model in the name of the same login when the answer to the card is lost.
     await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
     await dialog.getByRole("button",{ name:"Previous model" }).click();
     await dialog.getByRole("heading",{ name:"Reference 01" }).waitFor();
@@ -1125,13 +1129,11 @@ const scenarios = {
     const before = talk.calls.length, reads = () => talk.calls.slice(before).filter(call => call.method === "GET");
     answer();
     await inside.getByText(warning).waitFor();
-    await page.waitForTimeout(300);
-    free();
     await dialog.getByText(warning).waitFor();
     assert.equal(await dialog.getByLabel("Comment",{ exact:true }).inputValue(),"On its way");
-    // One read of the card and two of the window: the warning asks the reader to check the list, so the second one follows at once.
-    for (let i = 0; i < 40 && reads().length < 3; i++) await page.waitForTimeout(100);
-    assert.deepEqual(reads().map(call => call.member),[true,true,true]);
+    // One read of the card and one of the window: the warning asks the reader to check the list, so both follow at once.
+    for (let i = 0; i < 40 && reads().length < 2; i++) await page.waitForTimeout(100);
+    assert.deepEqual(reads().map(call => call.member),[true,true]);
   },
   async "two open cards in one row of a narrow window show one after the other"() {
     const { page } = await visit("/en/catalog",{ talk:conversation(chain) });
@@ -1233,6 +1235,80 @@ const scenarios = {
         await settle(page);
         assert.ok(await line() >= await strip()-1,key+" brings the line out below the name at "+width+": "+await line()+" for "+await strip());
       }
+      await page.context().close();
+    }
+  },
+  async "the light around a box under the pointer is turned by the screen, and the page paints nothing for it"() {
+    const { page } = await visit("/en/catalog",{ reducedMotion:"no-preference", hasTouch:false }), { browser } = site;
+    const looks = box => box.evaluate(box => [...box.children].filter(part => part.localName === "i").map(part => {
+      const css = getComputedStyle(part), light = getComputedStyle(part,"::before"), own = part.getBoundingClientRect(), side = parseFloat(light.width);
+      return { seen:css.visibility === "visible" && Number(light.opacity) > 0, angle:light.rotate, whole:side >= Math.hypot(own.width,own.height) && parseFloat(light.height) >= side-1 };
+    }));
+    for (const [where,path,box] of [["grid","/en/catalog","li[id^=card-]"],["list","/en/catalog","li[id^=card-]"],["home","/en","[class*=_paths_] a"]]) {
+      if (where === "list") await page.getByRole("button",{ name:"List", exact:true }).click();
+      else { await page.goto(address(path)); await settled(page); }
+      const one = page.locator(box).first();
+      await one.scrollIntoViewIfNeeded();
+      await page.mouse.move(2,2);
+      await page.waitForTimeout(500);
+      assert.deepEqual((await looks(one)).map(part => part.seen),[false,false],where+" at rest");
+      const { x, y, height } = await one.boundingBox();
+      // The middle of the box keeps its colour, and the words beside the box keep the drawing of their letters.
+      const words = where === "grid" && await page.locator(box).nth(1).locator("[class*=_facts_]").boundingBox();
+      const still = () => Promise.all([{ x:x+5, y:y+height*.7, width:8, height:20 }, ...words ? [{ ...words, x:words.x+10, width:words.width-20 }] : []]
+        .map(async clip => (await page.screenshot({ clip })).toString("base64")));
+      const resting = await still();
+      await browser.startTracing(page,{ categories:["blink.user_timing","devtools.timeline","blink.animations"] });
+      await page.mouse.move(x+30,y+8);
+      // The card has risen and its picture has grown. From here on only the light moves.
+      await page.waitForTimeout(900);
+      const before = await looks(one);
+      await page.evaluate(() => performance.mark("only the light"));
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => performance.mark("end of the light"));
+      const after = await looks(one), { traceEvents } = JSON.parse((await browser.stopTracing()).toString());
+      assert.deepEqual([...before,...after].map(part => part.seen && part.whole),[true,true,true,true],where+" "+JSON.stringify([before,after]));
+      assert.ok(before.every((part,i) => part.angle !== after[i].angle),where+" the light goes on "+JSON.stringify([before,after]));
+      const mark = name => traceEvents.find(event => event.name === name), from = mark("only the light"), to = mark("end of the light").ts;
+      const work = name => traceEvents.filter(event => event.pid === from.pid && event.name === name && event.ts > from.ts && event.ts < to).length;
+      // A light painted by the page would come up in every frame, about sixty times.
+      assert.ok(work("Paint") < 12,where+" "+work("Paint")+" paints in a second");
+      if (where === "grid") {
+        // An open window takes the light away. It comes back to the card that is still under the pointer.
+        await one.getByRole("button",{ name:/^Quick view / }).focus();
+        await page.keyboard.press("Enter");
+        await page.locator("dialog[open]").waitFor();
+        assert.deepEqual((await looks(one)).map(part => part.seen),[false,false],"under an open window");
+        await page.keyboard.press("Escape");
+        await page.locator("dialog[open]").waitFor({ state:"detached" });
+        await page.waitForTimeout(500);
+        assert.deepEqual((await looks(one)).map(part => part.seen),[true,true],"after the window");
+      }
+      if (where !== "list") for (const quarter of [0,1,2,3]) {
+        await page.evaluate(at => { for (const turn of document.getAnimations()) if (turn.animationName?.includes("run")) { turn.pause(); turn.currentTime = at; } },quarter*900);
+        assert.ok((await still()).every((part,i) => part === resting[i]),where+" the light stays outside at "+quarter);
+      }
+    }
+    await page.context().close();
+  },
+  async "the light covers a tall row and a card over two columns, and stands still with less motion"() {
+    for (const [width,layout] of [[390,"Grid"],[320,"List"]]) {
+      const { page } = await visit("/en/catalog",{ viewport:{ width, height:900 }, hasTouch:false }), card = page.locator("#card-one");
+      // A row that long facts have stretched is taller than wide.
+      if (layout === "List") { await page.getByRole("button",{ name:"List", exact:true }).click(); await card.locator("article").evaluate(tile => { tile.style.minHeight = "520px"; }); }
+      else await card.getByRole("button",{ name:/^More / }).click();
+      await page.waitForTimeout(400);
+      await card.locator("article").hover({ position:{ x:6, y:6 } });
+      const look = () => card.evaluate(card => { const tile = card.querySelector("article").getBoundingClientRect();
+        return [...card.children].filter(part => part.localName === "i").map(part => {
+          const frame = part.getBoundingClientRect(), light = getComputedStyle(part,"::before"), across = Math.hypot(frame.width,frame.height);
+          return [getComputedStyle(part).visibility,frame.left <= tile.left && frame.right >= tile.right && frame.top <= tile.top && frame.bottom >= tile.bottom,
+            parseFloat(light.width) >= across && parseFloat(light.height) >= across,light.rotate];
+        }); });
+      const expected = Array(2).fill(["visible",true,true,"none"]);
+      assert.deepEqual(await look(),expected,layout+" "+width);
+      await page.waitForTimeout(300);
+      assert.deepEqual(await look(),expected,layout+" "+width+" later");
       await page.context().close();
     }
   },
@@ -1517,8 +1593,7 @@ const scenarios = {
       assert.equal(await field(await openCard(page)).inputValue(),words,name);
     }
     talk.unlisted = true;
-    await refresh(page);
-    await page.getByText("Catalog unavailable.").waitFor();
+    await outlast(page,"Catalog unavailable.");
     talk.unlisted = false;
     await refresh(page);
     assert.equal(await field(inside).inputValue(),words,"outage");
@@ -1632,7 +1707,11 @@ const scenarios = {
     talk.ahead = 0;
     await refresh(page);
     await dialog.getByText(describe).waitFor();
+    // One failed check says nothing. After a change of the catalog the failure is told.
     talk.gone = true;
+    await refresh(page);
+    assert.deepEqual([await dialog.getByText(describe).count(),await dialog.getByRole("alert").count()],[1,0]);
+    talk.version = 4;
     await refresh(page);
     await dialog.getByRole("alert").waitFor();
     assert.equal(await dialog.getByText(describe).count(),0);
@@ -2273,20 +2352,20 @@ const scenarios = {
     await top.fill("Private words");
     await press(note(page,1),"Reply");
     await answer.fill("A private answer");
-    // The session ends on the server. The page learns it when the member deadline makes it ask again.
-    talk.left = true;
-    talk.remaining = 5000;
+    // The session ends on the server. The comments learn it with their next check.
+    Object.assign(talk,{ left:true, out:true });
     await refresh(page);
-    await page.clock.fastForward(5100);
+    await page.getByText("Your session ended.",{exact:true}).waitFor();
+    assert.equal(await top.count(),0);
+    // The button asks who reads now, and the comments open for a guest.
+    await page.getByRole("button",{name:"Reopen comments"}).click();
+    await note(page,1).waitFor();
     await page.getByRole("link",{name:"Sign in to comment",exact:true}).waitFor();
     assert.equal(await top.count(),0);
     // The same page meets a member again without any sign of another account. The words are gone all the same.
-    talk.down = true;
-    for (let i = 0; i < 4; i++) await refresh(page);
-    await page.getByText("Comments unavailable. Reopen this discussion.").waitFor();
-    Object.assign(talk,{ down:false, left:false, remaining:55000 });
-    await page.getByRole("button",{name:"Reopen comments"}).click();
-    await note(page,1).waitFor();
+    Object.assign(talk,{ left:false, out:false });
+    for (const hidden of [true,false]) await conceal(page,hidden);
+    await top.waitFor();
     assert.equal(await top.inputValue(),"");
     assert.equal(await answer.count(),0);
     await press(note(page,1),"Reply");
@@ -2302,13 +2381,12 @@ const scenarios = {
     await page.getByRole("button",{name:"Post comment"}).click();
     await page.getByText("It may be saved. Check the list before trying again.").waitFor();
     talk.refuse = undefined;
-    // The cookie changes hands and no page says so. The member deadline makes this page ask who reads.
-    await freeze(page);
-    await shorten(page,talk);
+    // The cookie changes hands and no page says so. The reader comes back to the tab, and the page asks who reads.
+    await conceal(page,true);
     talk.other = true;
     let release;
     talk.pause = new Promise(done => { release = done; });
-    await page.clock.fastForward(5100);
+    await conceal(page,false);
     await note(page,1).waitFor({state:"detached"});
     release();
     await note(page,1).waitFor();
@@ -2319,17 +2397,15 @@ const scenarios = {
     await press(note(page,1),"Reply");
     assert.equal(await answer.inputValue(),"");
   },
-  async "hiding the tab takes the unsent words along"() {
+  async "a look at another tab keeps the unsent words, and a page that the browser freezes drops them"() {
     const { page } = await talkPage([["Ada"]]);
     const top = page.getByLabel("Comment",{exact:true});
     await top.fill("Private words");
-    const turn = hidden => page.evaluate(value => {
-      Object.defineProperty(document,"hidden",{ value, configurable:true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    },hidden);
-    await turn(true);
+    for (const hidden of [true,false]) { await conceal(page,hidden); await page.waitForTimeout(200); assert.equal(await top.inputValue(),"Private words","hidden "+hidden); }
+    const turn = type => page.evaluate(type => { dispatchEvent(new PageTransitionEvent(type,{ persisted:true })); },type);
+    await turn("pagehide");
     assert.equal(await top.count(),0);
-    await turn(false);
+    await turn("pageshow");
     await note(page,1).waitFor();
     assert.equal(await top.inputValue(),"");
   },
@@ -2659,8 +2735,7 @@ const scenarios = {
     const again = page.getByRole("button",{name:"Retry",exact:true}), back = page.getByRole("link",{name:"Back to catalog",exact:true});
     // An outage may pass, so the page offers another try.
     talk.gone = true;
-    await refresh(page);
-    await page.getByText("Product data unavailable.",{exact:true}).waitFor();
+    await outlast(page,"Product data unavailable.");
     assert.deepEqual([await again.count(),await back.count()],[1,1]);
     talk.missing = true;
     await refresh(page);
@@ -3227,12 +3302,17 @@ const scenarios = {
       await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("catalog.compare") ?? "[]").length === 1).catch(() => {});
       assert.deepEqual([await heard(),await chosen(page)],[[say.compare+" Monitor 02"],["one"]],fail("second model taken out"));
       await page.keyboard.press("Escape");
-      // A sixth model finds no room: the quick view closes and the tray asks which model it replaces.
+      // A sixth model finds no room: the quick view says so and leads to the comparison, and a press on the card makes the tray ask which model it replaces.
       const five = ["two","three","four","five","six"], asks = page.getByRole("button",{ name:tr ? "Beş model seçili · Vazgeç" : "Five selected · Cancel", exact:true });
       await restore(five);
-      await look();
+      await page.getByRole("button",{ name:say.quick+" Reference 01", exact:true }).click().catch(() => {});
+      const way = page.getByRole("dialog").getByRole("link",{ name:tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison", exact:true });
+      await shown(way);
+      assert.deepEqual([await way.count(),await page.getByRole("dialog").locator("button[aria-labelledby]").isDisabled().catch(() => null)],[1,true],fail("the quick view at five"));
+      await page.keyboard.press("Escape");
+      await page.locator("li[id=card-one]").getByRole("checkbox").click({ force:true }).catch(() => {});
       await shown(asks);
-      assert.deepEqual([await asks.count(),await page.getByRole("dialog").count(),await chosen(page)],[1,0,five],fail("replacement at five"));
+      assert.deepEqual([await asks.count(),await chosen(page)],[1,five],fail("replacement at five"));
       // Brought back with another choice, the catalog forgets the replacement that it asked for.
       await restore(["two"]);
       await asks.waitFor({ state:"detached" }).catch(() => {});
@@ -3321,17 +3401,17 @@ const scenarios = {
       assert.deepEqual([place.pathname,sorted(place.search.slice(1)),place.hash],[lang+"/catalog",market,"#card-two"],fail("guest card"));
       await guest.context().close();
     }
-    // A comparison has neither piece and no word about the collection, even when it cannot be read.
+    // A comparison has neither piece, asks nothing about the collection and says nothing of it.
     const apart = Object.assign(conversation(),{ kept:[], unread:true }), { page } = await visit("/en/compare",{ talk:apart });
     await settled(page);
     const out = page.getByRole("button",{ name:"Remove Studio Monitor 02", exact:true });
     await shown(out);
-    // The account has answered once the collection was asked for. Only then can a piece or an alert be missing for good.
-    for (let i = 0; i < 160 && !apart.reads; i++) await page.waitForTimeout(50);
-    await settle(page);
-    assert.deepEqual([apart.reads > 0,await out.count(),await page.getByRole("button",{ name:/^(Reference 01|Monitor 02) · / }).count(),await page.getByRole("button",{ name:/Compare (Reference 01|Monitor 02)$/ }).count(),
+    // The account has answered by then. Only then can a piece or an alert be missing for good.
+    await page.waitForTimeout(800);
+    assert.deepEqual([!apart.reads,await out.count(),await page.getByRole("button",{ name:/^(Reference 01|Monitor 02) · / }).count(),await page.getByRole("button",{ name:/Compare (Reference 01|Monitor 02)$/ }).count(),
       await page.getByRole("alert").count()],[true,1,0,0,0],"en | compare | no pieces");
-    // Taking a model out keeps the rest chosen for the product page that follows.
+    // Taking a chosen model out keeps the rest chosen for the product page that follows.
+    await choose(page,["one","two"]); await page.reload(); await settled(page);
     await out.click();
     await page.waitForURL(url => url.pathname === "/en/products/one").catch(() => {});
     await settled(page);
@@ -3560,14 +3640,13 @@ const scenarios = {
   },
   async "a reader of a long conversation comes back to the same comment"() {
     for (const width of [1280,390]) {
-      const { page } = await talkPage(Array.from({ length:25 },(_,i) => ["Reader "+i]),{ viewport:{width,height:800} });
-      const hide = value => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
+      const { page } = await talkPage(Array.from({ length:25 },(_,i) => ["Reader "+i]),{ viewport:{width,height:800}, clock:true });
       const top = () => note(page,5).evaluate(node => Math.round(node.getBoundingClientRect().top));
       await note(page,5).evaluate(node => node.scrollIntoView({ block:"center", behavior:"instant" }));
       const before = await top();
-      await hide(true);
+      await conceal(page,true); await page.clock.runFor(61_000);
       await note(page,5).waitFor({ state:"detached" });
-      await hide(false);
+      await conceal(page,false);
       await note(page,5).waitFor();
       await settle(page);
       assert.ok(Math.abs(await top()-before) <= 2,width+" "+await top()+" instead of "+before);

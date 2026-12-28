@@ -8,7 +8,8 @@ const id = "019f2868-2100-7001-9000-0123456789ab";
 const row = { id, text:"Good fit", likes:2, replies:1, createdAt:"2026-12-20T01:01:01Z", parent:null };
 const guest = { items:[row], next:null };
 const member = { items:[{ ...row, name:"Audio", mine:false, liked:true }], next:null, myName:null, remainingMs:60000 };
-const me = () => json({ plan:"Free", csrfToken:"test" });
+// The page reads its session once and hands it to every conversation on it.
+const login = () => ({ csrf:"test", tag:headers["X-Session-Scope"] }), nobody = () => null;
 
 test("public pages reject names, account hints and vote history", () => {
   assert.equal(readThread(guest, false, null), guest);
@@ -40,24 +41,21 @@ test("guests can read but cannot send a comment or like", async () => {
   const requests = [];
   const client = discussion("fixture", async url => {
     requests.push(url);
-    return url.endsWith("/me") ? new Response(null,{status:401,headers}) : json(guest);
-  }, new AbortController().signal);
-  assert.equal(await client.begin(),null,"a guest has no session tag");
+    return json(guest);
+  }, new AbortController().signal, nobody);
   assert.deepEqual(await client.list(null,null),guest);
   await assert.rejects(client.write({ method:"POST",body:{ text:"test" } }));
   await assert.rejects(client.write({ method:"PUT",id,like:true }));
-  assert.deepEqual(requests,["/api/v1/me","/api/v1/comments/fixture"]);
+  assert.deepEqual(requests,["/api/v1/comments/fixture"]);
 });
 test("a denied like invalidates an older successful member read", async () => {
   const late = Promise.withResolvers();
   const client = discussion("fixture", async (url, init) => {
-    if (url.endsWith("/me")) return me();
     assert.equal(init.headers.get("X-Session-Scope"), headers["X-Session-Scope"]);
     if (init.method === "GET") return late.promise;
     assert.equal(init.headers.get("X-CSRF-Token"), "test");
     return new Response(null, {status:401, headers});
-  },new AbortController().signal);
-  await client.begin();
+  },new AbortController().signal,login);
   const pending = client.list(null,null);
   await assert.rejects(client.write({ method:"PUT",id,like:true }));
   late.resolve(json(member));
@@ -68,11 +66,9 @@ test("account changes stop both draft writes and stale private responses", async
   const late = Promise.withResolvers();
   let writes = 0;
   const client = discussion("fixture", async (url, init) => {
-    if (url.endsWith("/me")) return me();
     if (init.method !== "GET") writes++;
     return late.promise;
-  }, lifetime.signal);
-  await client.begin();
+  }, lifetime.signal, login);
   const pending = client.list(null,null);
   lifetime.abort();
   late.resolve(json(member));
@@ -85,12 +81,10 @@ test("a late poll distinguishes a temporary outage from a closed session", async
     const delayed = Promise.withResolvers();
     let reads = 0;
     const client = discussion("fixture", async (url, init) => {
-      if (url.endsWith("/me")) return me();
-      if (init.method === "PUT") return new Response(null,{status:204,headers});
+        if (init.method === "PUT") return new Response(null,{status:204,headers});
       return ++reads === 1 ? delayed.promise : json(member);
-    }, new AbortController().signal);
-    await client.begin();
-    const old = client.list(null,null);
+    }, new AbortController().signal, login);
+      const old = client.list(null,null);
     await client.write({method:"PUT",id,like:true});
     assert.deepEqual(await client.list(null,null),member);
     delayed.resolve(new Response(null,{status,headers}));
@@ -106,28 +100,45 @@ test("member pages expire and reports use the active session", async () => {
     assert.throws(() => readThread({ ...member, remainingMs },true,null));
   }
   const client = discussion("sample", async (url,init) => {
-    if (url.endsWith("/me")) return me();
     assert.equal(url, "/api/v1/comments/sample/" + id + "/report");
     assert.equal(init.headers.get("X-Session-Scope"), headers["X-Session-Scope"]);
     assert.equal(init.headers.get("X-CSRF-Token"), "test");
     assert.equal(init.method, "PUT");
     return new Response(null,{status:204,headers});
-  },new AbortController().signal);
-  assert.equal(await client.begin(),headers["X-Session-Scope"],"a member is known by the tag of the session");
+  },new AbortController().signal,login);
   assert.equal(await client.write({method:"PUT",id,like:false,report:true}),"done");
   client.close();
 });
 
-test("a session that cannot be read is an outage, neither a member nor a guest", async () => {
-  const client = discussion("sample", async () => new Response(null,{status:503,headers}),new AbortController().signal);
-  await assert.rejects(client.begin());
-  assert.equal(client.signedOut,false);
+test("a computer that slept past the deadline of the names closes the conversation on return", async t => {
+  let ended = 0, now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const api = discussion("one", async () => Response.json(member, { headers:{ "Cache-Control":"private, no-store" } }), new AbortController().signal, () => login, () => { ended++; });
+  await api.list(null,null);
+  now += 59000; api.wake();
+  assert.deepEqual([api.closed,ended],[false,0]);
+  // The timer of the page stood still meanwhile. The clock on the wall did not.
+  now += 2000; api.wake(); api.wake();
+  assert.deepEqual([api.closed,api.signedOut,ended],[true,false,1]);
+});
+
+test("every request goes out in the name of the login that the page has now", async () => {
+  let now = login();
+  const seen = [], client = discussion("sample", async (url,init) => {
+    seen.push([url.includes("member-"),init.headers.get("X-Session-Scope"),init.headers.get("X-CSRF-Token")]);
+    return init.method === "GET" ? json(now ? member : guest) : new Response(null,{status:204,headers});
+  },new AbortController().signal,() => now);
+  await client.list(null,null);
+  now = { ...now, csrf:"later" };
+  await client.write({ method:"PUT",id,like:true });
+  now = null;
+  await client.list(null,null);
+  assert.deepEqual(seen,[[true,"A".repeat(64),null],[false,"A".repeat(64),"later"],[false,null,null]]);
 });
 test("a refused write names its reason and keeps the session", async () => {
   let status = 0;
-  const client = discussion("fixture", async (url,init) => url.endsWith("/me") ? me() :
-    init.method === "GET" ? json(member) : new Response(null,{status,headers}),new AbortController().signal);
-  await client.begin();
+  const client = discussion("fixture", async (url,init) =>
+    init.method === "GET" ? json(member) : new Response(null,{status,headers}),new AbortController().signal,login);
   for (const [code,reason] of [[201,"done"],[404,"gone"],[409,"name"],[429,"wait"]]) {
     status = code;
     assert.equal(await client.write({ method:"POST",body:{ text:"Draft" } }),reason);
@@ -143,9 +154,7 @@ test("a refused write names its reason and keeps the session", async () => {
 });
 test("a deleted parent or cursor is not an outage", async () => {
   let status = 404;
-  const client = discussion("fixture", async url => new Response(null,{status:url.endsWith("/me") ? 401 : status,headers}),
-    new AbortController().signal);
-  await client.begin();
+  const client = discussion("fixture", async () => new Response(null,{status,headers}), new AbortController().signal, nobody);
   for (status of [404,409]) {
     assert.equal(await client.list(id,null),null);
     assert.equal(await client.list(null,id),null);

@@ -1,10 +1,10 @@
 import { LocalTime } from "./Reading";
 import { useEffect, useRef, useState } from "react";
 import { drawingOf } from "./illustrations";
-import { Compare, Gallery, LibraryAlert, ListPrice, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
+import { Compare, Full, Gallery, LibraryAlert, ListPrice, Masthead, noPrice, oneMore, Save, Specs, References, useChosen, useLibrary } from "./CatalogViews";
 import { label, money, photos, placeName, type Field } from "./catalogDesign";
 import s from "./atelier.module.css";
-import { browseUrl, detailUrl } from "./catalogDesign";
+import { browseUrl, compareUrl, detailUrl } from "./catalogDesign";
 import { Icon } from "./Icons";
 import { Pending, retryName } from "./Pending";
 import { useDeparture } from "./Studio";
@@ -17,7 +17,7 @@ import { data, redirect, useLoaderData, useRouteLoaderData } from "react-router"
 import type { loader as documentLoader } from "./root";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
-import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery, readOrigin } from "./catalog";
+import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery, readOrigin, snapshotOf } from "./catalog";
 
 /** The compared models that are still in the catalog, and the address that shows them. */
 type Rest = { names: string[]; href: string };
@@ -69,13 +69,13 @@ async function readDetails(origin: string, url: URL, { lang, id }: { lang?: stri
       const stay = found.filter(row => row !== null);
       // Every model answers again. The comparison was only late.
       if (stay.length === ids.length) throw new CatalogError(503);
-      const address = "/" + lang + "/compare?" + new URLSearchParams([...new URLSearchParams(publicQuery(query)), ...stay.map(row => ["id", row.id])]);
       throw new Departed(stay.length ? { names: stay.map(row => row.brand + " " + row.model),
-        href: stay.length > 1 ? address : detailUrl(query, stay[0].id) } : undefined);
+        href: stay.length > 1 ? compareUrl(query, stay.map(row => row.id)) : detailUrl(query, stay[0].id) } : undefined);
     });
     const byModel = await Promise.all(ids.map(code => optionalSection(client.measurements(query, code, signal))));
     signal.throwIfAborted();
-    return { ok: true as const, rows: comparison.data!, back, query, synthetic: comparison.synthetic,
+    return { ok: true as const, rows: comparison.data!, back, query, asked: client.asked, snapshot: snapshotOf(comparison), partial: byModel.includes(null),
+      synthetic: comparison.synthetic,
       readings: byModel.map((row,i) => matchedReadings(comparison.data![i], row?.data ?? null)), remaining: displayTime(comparison, ...byModel) };
   }
   const context = { ...query, sourceCurrency: sources[0] };
@@ -86,7 +86,8 @@ async function readDetails(origin: string, url: URL, { lang, id }: { lang?: stri
   ]);
   signal.throwIfAborted();
   const remaining = displayTime(detail, offers, measurements);
-  return { ok: true as const, rows: [detail.data!], back, remaining, query, synthetic: detail.synthetic, source: sources[0],
+  return { ok: true as const, rows: [detail.data!], back, remaining, query, asked: client.asked, snapshot: snapshotOf(detail), partial: !offers || !measurements,
+    synthetic: detail.synthetic, source: sources[0],
     offers: offers?.data ?? null, measurements: matchedReadings(detail.data!, measurements?.data ?? null) };
 }
 
@@ -113,7 +114,7 @@ export default function Details({ params }: DetailProps) {
 function DetailPage({ params }: DetailProps) {
   const initial = useLoaderData<typeof loader>();
   const drafts = useDrafts();
-  const { page, hidden, error } = useCatalog(initial, params, readDetails);
+  const { page, hidden, error, go } = useCatalog(initial, params, readDetails);
   const why = !initial.ok ? initial : error === undefined ? null : reason(error);
   // Keep only the layout choice across grant changes in the same document.
   const [reserved, reserve] = useState(false);
@@ -130,7 +131,8 @@ function DetailPage({ params }: DetailProps) {
   const [leaving, leave] = useDeparture();
   // The part of the header that is still in the window takes no share of the middle.
   const under = (node: HTMLElement | null) => { if (node) node.style.top = Math.max(0,document.querySelector("header")!.getBoundingClientRect().bottom) + "px"; };
-  const library = useLibrary();
+  // A comparison has no bookmark, so it only asks who is here.
+  const library = useLibrary(!!params.id);
   const choice = useChosen(), chosen = choice.ids;
   const tr = params.lang === "tr";
   // A page that lost its product still leads back to the market it was opened for.
@@ -153,14 +155,19 @@ function DetailPage({ params }: DetailProps) {
   // Beside a maker's price the other model says why it has none.
   const unpriced = plain && !page?.rows.some(row => row.listPrice);
   const ids = page?.rows.map(row => row.variant.id) ?? [];
-  const comparison = (codes:string[], lang = query?.lang) => {
-    const args = new URLSearchParams(query ? publicQuery(query) : "");
-    for (const id of codes) args.append("id",id);
-    return "/" + lang + "/compare?" + args;
-  };
+  // Takes one model out of the comparison. The others stay where they are, and the reader's own choice loses no other model.
+  function drop(id: string) {
+    if (!page) return;
+    const keeps = ids.map(code => code !== id), rest = ids.filter((_,i) => keeps[i]);
+    if (chosen.includes(id)) choice.toggle(id);
+    if (rest.length < 2) { leave(); location.assign(detailUrl(page.query,rest[0])); return; }
+    go(compareUrl(page.query,rest), { ...page, rows:page.rows.filter((_,i) => keeps[i]), readings:page.readings?.filter((_,i) => keeps[i]) } as typeof page);
+    // The pressed button left with its model. The one that took its place holds the keyboard.
+    document.querySelectorAll<HTMLElement>("article > h2")[Math.min(ids.indexOf(id),rest.length-1)]?.focus({ preventScroll:true });
+  }
   const other = tr ? "en" : "tr";
-  const languageUrl = page && params.id ? detailUrl({...page.query,lang:other}, params.id) +
-    (page.source ? "&sourceCurrency=" + page.source : "") : comparison(ids,other);
+  const languageUrl = !page ? undefined : params.id ? detailUrl({...page.query,lang:other}, params.id) +
+    (page.source ? "&sourceCurrency=" + page.source : "") : compareUrl({...page.query,lang:other},ids);
   // The last address that worked serves while the page is lost. A page that never loaded uses its own address.
   const speech = useRef<string | undefined>(initial.ok ? undefined : initial.other);
   if (page) speech.current = languageUrl;
@@ -231,9 +238,9 @@ function DetailPage({ params }: DetailProps) {
         {params.id && <div className={s.controls}>
           <Save library={library} id={params.id} name={row.variant.model} page={page.query} tr={tr}/>
           <Compare lead={row.lowestTotal == null} picked={chosen.includes(params.id)} full={choice.full(params.id)} tr={tr} name={row.variant.model} toggle={() => choice.toggle(params.id!)}/>
-          {chosen.includes(params.id) ? chosen.length > 1 ? <a href={comparison(chosen)}>{tr ? "Karşılaştırmayı aç" : "Open comparison"} ({chosen.length})</a> :
+          {chosen.includes(params.id) ? chosen.length > 1 ? <a href={compareUrl(page.query,chosen)}>{tr ? "Karşılaştırmayı aç" : "Open comparison"} ({chosen.length})</a> :
             <a href={whole}>{oneMore(tr)}</a> :
-            choice.full(params.id) && <a href={comparison(chosen)}>{tr ? "Beş model seçili · Karşılaştırmayı aç" : "Five selected · Open comparison"}</a>}
+            choice.full(params.id) && <Full page={page.query} ids={chosen} tr={tr}/>}
         </div>}
         {/* A refused bookmark says so under the button that was pressed, and comes into view. */}
         {params.id && <LibraryAlert library={library} tr={tr} near/>}
@@ -246,12 +253,7 @@ function DetailPage({ params }: DetailProps) {
         <div className={c.editChoice}>
           <a href={detailUrl(page.query,row.variant.id)}>{tr ? "Ürün ayrıntıları" : "Product details"}</a>
           <button type="button" aria-label={(tr ? "Kaldır " : "Remove ") + row.variant.brand + " " + row.variant.model}
-            onClick={() => {
-              const remaining = ids.filter(id => id !== row.variant.id);
-              choice.keep(remaining);
-              leave();
-              location.assign(remaining.length > 1 ? comparison(remaining) : detailUrl(page.query,remaining[0]));
-            }}>{tr ? "Kaldır" : "Remove"}<Icon name="close" size={15}/></button>
+            onClick={() => drop(row.variant.id)}>{tr ? "Kaldır" : "Remove"}<Icon name="close" size={15}/></button>
         </div>
       </>}
       {/* The place of a missing summary says so, level with the first part of the others. */}
@@ -273,7 +275,7 @@ function DetailPage({ params }: DetailProps) {
         <VideoReview tr={tr} clip={row.reviewVideo}
           key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
             row.reviewVideo.checkedAt].join(":")}/>
-        <Comments key={params.id} product={params.id} drafts={drafts} tr={tr} waits={hidden}/>
+        <Comments key={params.id} product={params.id} drafts={drafts} reader={library} tr={tr} waits={hidden}/>
       </div>}
       </div>
     </article>)}

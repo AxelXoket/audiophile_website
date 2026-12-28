@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { address, openSite, parallel, settled } from "./local-site.mjs";
+import { address, conceal, observe, openSite, runScenarios, settled, taken, until, wait } from "./local-site.mjs";
 
 // One press belongs to one bookmark. Every change of the page and every request after it is counted.
 const capture = process.env.WEB_CAPTURE, only = process.env.BOOKMARK_ONLY && new RegExp(process.env.BOOKMARK_ONLY);
 const words = { save:"Koleksiyona ekle", drop:"Koleksiyondan çıkar", guest:"Kaydetmek için giriş yap", none:"Koleksiyon alınamadı", failed:"Koleksiyon güncellenemedi.", retry:"Yeniden dene" };
 const models = { one:"Reference 01", two:"Monitor 02", three:"İz 03", four:"Model 04", five:"Studio 05" };
-const site = await openSite(), wait = ms => new Promise(done => setTimeout(done,ms));
+const site = await openSite();
 
 /** An account with its saved models. `gate` keeps an answer back until it is freed, `refuse` gives a status in its place. Both go by the request, "PUT two" or "GET me". */
 function account(...saved) {
@@ -33,20 +32,6 @@ function account(...saved) {
   return state;
 }
 
-/** Writes down every change of the document and when it came, in the page itself. */
-const observe = () => {
-  const seen = window.changes = [], told = node => (node.nodeType === 1 ? node : node.parentElement);
-  addEventListener("click",() => { window.pressed = performance.now(); },true);
-  new MutationObserver(records => { const first = new Map(); for (const { target, attributeName:name, oldValue } of records) {
-    // The pointer itself leaves this mark on the list. An attribute that is written again with its old value has not changed.
-    if (name) {
-      const names = first.get(target) ?? first.set(target,new Set()).get(target), again = names.has(name); names.add(name);
-      if (name === "data-pointer" || again || target.getAttribute(name) === oldValue) continue;
-    }
-    const place = told(target), mark = place?.closest("button[class*=_save_]");
-    seen.push({ at:performance.now(), mark:mark?.getAttribute("aria-label").split(" · ")[0], name, value:name && place.getAttribute(name), place:mark ? "" : place?.outerHTML.slice(0,160) });
-  } }).observe(document,{ subtree:true, childList:true, attributes:true, attributeOldValue:true, characterData:true });
-};
 async function open(role,path,state,options) {
   const ctx = await site.context(role,{ language:"tr", reducedMotion:"reduce", viewport:{ width:1280, height:900 }, ...options },state.answer), page = await ctx.newPage();
   await page.addInitScript(observe);
@@ -58,20 +43,17 @@ const mark = (page,id) => page.getByRole("button",{ name:new RegExp("^"+models[i
 const look = page => page.locator("button[class*=_save_]").evaluateAll(nodes => nodes.map(node =>
   [node.getAttribute("aria-label").split(" · ")[1],node.getAttribute("aria-pressed") === "true" && "pressed",node.getAttribute("aria-busy") && "waits",node.disabled && "shut"].filter(Boolean).join(" ")));
 const list = saved => Object.keys(models).map(id => saved.includes(id) ? words.drop+" pressed" : words.save);
-const taken = page => page.evaluate(() => window.changes.splice(0));
 /** The bookmarks that changed since the last look, and everything else that did. */
 async function changed(page) {
   const rows = await taken(page);
   return { marks:[...new Set(rows.filter(row => row.mark).map(row => row.mark))], rest:rows.filter(row => !row.mark).map(row => row.name+" "+row.place), rows };
 }
-async function until(what,said) { for (let i = 0; i < 160; i++) { if (await what()) return; await wait(50); } assert.fail("still waiting: "+said); }
 async function ready(page,state) {
   await settled(page);
   await until(() => state.asked.includes("GET collection"),"the collection is read");
   await until(async () => String(await look(page)) === String(list(state.saved)),"the bookmarks show it");
   await wait(150); await taken(page); state.heard();
 }
-const conceal = (page,value) => page.evaluate(value => { Object.defineProperty(document,"hidden",{ value, configurable:true }); document.dispatchEvent(new Event("visibilitychange")); },value);
 const alert = page => page.getByRole("alert").filter({ hasText:words.failed });
 
 const scenarios = {
@@ -325,19 +307,4 @@ const scenarios = {
   }
 };
 
-const names = Object.keys(scenarios).filter(key => !only || only.test(key));
-assert.ok(names.length);
-const outcomes = [];
-try {
-  if (capture) await mkdir(capture,{ recursive:true });
-  await parallel(names,3,async key => {
-    const started = Date.now();
-    try { await scenarios[key](); outcomes.push({ key, ok:true, ms:Date.now()-started }); }
-    catch (error) { outcomes.push({ key, ok:false, ms:Date.now()-started, error:String(error.message).slice(0,900), line:error.stack?.match(/bookmark-browser\.mjs:(\d+)/)?.[1] }); }
-  });
-  assert.deepEqual([site.rejected,site.errors],[[],[]]);
-} finally {
-  await site.close();
-  for (const row of outcomes) console.log((row.ok ? "ok   " : "FAIL ")+row.key+" ("+row.ms+" ms)"+(row.ok ? "" : "\n     line "+row.line+" "+row.error));
-}
-assert.ok(outcomes.length === names.length && outcomes.every(row => row.ok),"Bookmark scenarios failed");
+await runScenarios(site,"bookmark-browser",scenarios,only);

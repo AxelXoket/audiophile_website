@@ -316,7 +316,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .notice{font-size:12px;margin-bottom:14px}
 .grid{display:grid;grid-auto-rows:1fr;--link-height:28px;--columns:4;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:clamp(20px,2vw,34px) clamp(17px,1.55vw,30px);list-style:none;padding:0;scroll-margin-top:4px}
 .grid li{border-radius:8px;isolation:isolate;position:relative;scroll-margin-top:max(16px,calc(50vh - 270px))}
-.tile{border-radius:inherit;background:var(--ground);position:relative;box-shadow:0 0 0 1px var(--line),0 6px 26px var(--shade);display:flex;flex-direction:column;height:100%;transition:transform .38s var(--motion),box-shadow .3s}
+.tile{border-radius:inherit;background:var(--ground);position:relative;box-shadow:0 0 0 1px var(--line),0 6px 26px var(--shade);display:flex;flex-direction:column;height:100%;transition:transform .38s var(--motion)}
 /* The card that a link names is found among the others by a soft ring that fades. A lone card needs none. */
 .grid li:target:not(:only-child) .tile{animation:found 1.8s}
 @keyframes found{0%,50%{box-shadow:0 0 0 1px var(--signal),0 0 0 5px color-mix(in srgb,var(--signal) 20%,#0000),0 6px 26px var(--shade)}}
@@ -369,23 +369,29 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .pick input{cursor:pointer;position:absolute;inset:0;z-index:1;opacity:0;width:100%;height:100%;margin:0}
 .pick:has(:focus-visible){outline:2px solid var(--focus);outline-offset:3px}
 @media(min-width:601px) and (max-width:960px){.pick svg{display:none}}
-.grid li::before,.grid li::after{opacity:0}
 @keyframes turn{from{--ring:0deg}to{--ring:360deg}}
-/* Both layers share one clock. The trailing edge blends into the leading edge. */
+/* The light that runs around a hovered box: a glow, and a rim on its edge. The trailing edge blends into the leading edge.
+   One picture turns inside a frame that stands still, behind the box or behind a plate that covers its middle. The screen turns it by itself,
+   so the page paints nothing meanwhile. A mask on the frame would end that in Firefox. The side of the picture is longer than the diagonal of the box. */
+@keyframes run{to{rotate:360deg}}
+.glow,.rim{position:absolute;inset:-1px;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:-1}
+.glow::before,.rim::before{content:"";position:absolute;left:50%;top:50%;width:150%;aspect-ratio:1;translate:-50% -50%;background:conic-gradient(var(--tide))}
+@media(max-width:600px){.glow::before,.rim::before{width:300%}}
+.grid[data-list=false] :is(.glow,.rim)::before{width:auto;height:200%}
+.grid :is(.glow,.rim){visibility:hidden;inset-inline:var(--around,-1px);transition:transform .38s var(--motion)}
+.grid .glow{filter:blur(10px);opacity:.72}
+/* The light stands on layers of its own, and what comes later over it would join them. The card under the pointer comes last. */
+.grid>li:hover{z-index:1}
+/* The rim carries the line and the shadow of the card meanwhile, so the light runs over them. */
+.grid .rim{margin:-.6px;border-radius:9.6px;box-shadow:0 6px 26px -1.6px var(--shade)}
+.grid .rim::after{content:"";position:absolute;inset:.6px;z-index:-1;border-radius:9px;background:var(--line)}
 @media (hover:hover) and (pointer:fine) {
-  .site:not(:has(dialog[open])) .grid li:hover {
-    --sweep:conic-gradient(from var(--ring), var(--tide));
-    animation:turn 3.6s linear infinite;
+  :hover>:is(.glow,.rim)::before{animation:run 3.6s linear infinite}
+  /* Nothing behind an open window counts as hovered, so the light goes with it. */
+  .grid li:hover {
+    >:is(.glow,.rim){visibility:visible;transform:translateY(-3px)}
+    .tile{transform:translateY(-3px);box-shadow:none}
   }
-  .site:not(:has(dialog[open])) .grid li:hover::before,
-  .site:not(:has(dialog[open])) .grid li:hover::after {
-    content:"";position:absolute;pointer-events:none;border-radius:inherit;
-    inset-block:-1px;inset-inline:var(--around,-1px);transform:translateY(-3px);background:var(--sweep);
-  }
-  .site:not(:has(dialog[open])) .grid li:hover::before{filter:blur(10px);z-index:-1;opacity:.72}
-  .site:not(:has(dialog[open])) .grid li:hover::after{opacity:1}
-  .grid li::after{mask:linear-gradient(black,black) content-box,linear-gradient(black,black);mask-composite:exclude;padding:1.6px}
-  .site:not(:has(dialog[open])) .grid li:hover .tile{transform:translateY(-3px)}
 }
 /* The tallest front sets the height of every card. The story starts below the front, so it can only be scrolled to. */
 /* A closed card stays a scroll box that no wheel or finger moves, so closing can put it back at its front. The page never anchors to what scrolls inside a card, so it stays still when the card closes. */

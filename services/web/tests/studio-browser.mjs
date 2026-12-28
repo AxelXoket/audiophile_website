@@ -2500,11 +2500,21 @@ async function behavior() {
         await record(i);
       }
       assert.deepEqual(await names(),products.slice(0,size).map(({variant:v})=>[v.id,v.brand+" "+v.model]));
+      const remaining=products.slice(1,size).map(({variant:v})=>[v.id,v.brand+" "+v.model]);
       fault="products/one";
-      await page.clock.fastForward(15100);
+      // One lost answer takes no name away. The name leaves when its own minute is over.
+      for(let i=0;i<4;i++) {
+        // All names are read in one round, and the next round starts after the last answer.
+        const round=Promise.all(ids.map(id=>page.waitForResponse(response=>new URL(response.url()).pathname==="/api/v1/products/"+id)));
+        await page.clock.fastForward(i<3 ? 15100 : 16000);
+        assert.ok((await round)[0].status()>=500);
+        await page.waitForTimeout(200);
+        if(!i) {
+          assert.deepEqual(await names(),[["one",products[0].variant.brand+" "+products[0].variant.model],...remaining]);
+        }
+      }
       await preview.locator("[data-model=one]").filter({hasText:/^one Okunamadı$/}).waitFor();
       await record("unavailable");
-      const remaining=products.slice(1,size).map(({variant:v})=>[v.id,v.brand+" "+v.model]);
       assert.deepEqual(await names(),[["one","one Okunamadı"],...remaining]);
       const frame=shifts.at(-1).frame;
       if(!frame.unsafe) {

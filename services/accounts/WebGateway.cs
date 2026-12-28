@@ -183,6 +183,9 @@ internal static class WebGateway
                     return;
                 }
             }
+            // A page asks with the tag of its last answer whether the catalog still says the same.
+            if (kind == "json" && request.Headers.IfNoneMatch is [{ Length: > 0 and <= 80 } known])
+                message.Headers.TryAddWithoutValidation("If-None-Match", known);
             var nonce = kind == "html" ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
             if (nonce != null) message.Headers.Add("X-Document-Nonce", nonce);
             // A page draws no way to a new account while none opens. The header has this one value or is absent.
@@ -214,6 +217,15 @@ internal static class WebGateway
                 return;
             }
 
+            if (kind == "json")
+            {
+                if (result.Headers.ETag is { } tag) response.Headers.ETag = tag.ToString();
+                if (status == 304 && message.Headers.IfNoneMatch.Count != 0)
+                {
+                    response.StatusCode = status;
+                    return;
+                }
+            }
             bool allowed = kind switch
             {
                 "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 503,

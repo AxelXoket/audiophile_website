@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { address, clocked, documentFor, learn, modelName, openSite, origin, parallel, productReply, settled } from "./local-site.mjs";
+import { address, clocked, documentFor, learn, modelName, openSite, origin, parallel, productReply, settled, conceal } from "./local-site.mjs";
 import { markFiles } from "./screen-matrix.mjs";
 import { entryUrl, googleSelection, homeMarket, pageTitle, rememberGoogle, sections, workspaceUrl } from "../app/journey.ts";
 import { options } from "../app/catalogDesign.ts";
@@ -21,9 +21,6 @@ const open = async (role,options,path,answer) => {
   await settled(page);
   return {ctx,page};
 };
-/** Put the page in the background, or bring it back. */
-const conceal = (page,value) => page.evaluate(value => {
-  Object.defineProperty(document,"hidden",{configurable:true,value}); document.dispatchEvent(new Event("visibilitychange")); },value);
 const current = page => page.locator("header [aria-current]").evaluateAll(nodes => nodes.map(node => [node.dataset.place,node.getAttribute("aria-current")]));
 const markBox = page => page.locator("header b").evaluate(node => {
   const {left,top,width,height} = node.getBoundingClientRect(); return {left,top,width,height}; });
@@ -221,11 +218,8 @@ check("a product that leaves the catalog gives the tab its general name back",as
   await page.goto(address("/en/products/one")); await settled(page);
   const named = modelName("one")+" \u00b7 "+pageTitle("/");
   await page.waitForFunction(title => document.title === title,named);
-  // A tab in the background shows no product and carries the general name. The model is back with the reader.
-  for (const [hidden,title] of [[true,pageTitle("/en/products/one")],[false,named]]) {
-    await conceal(page,hidden);
-    await page.waitForFunction(title => document.title === title,title);
-  }
+  // A tab in the background keeps its product, and its name with it.
+  for (const hidden of [true,false]) { await conceal(page,hidden); await page.waitForTimeout(200); assert.equal(await page.title(),named,"hidden "+hidden); }
   left.now = true;
   await page.clock.fastForward(60_000);
   await page.waitForFunction(title => document.title === title,pageTitle("/en/products/one"));
@@ -735,7 +729,7 @@ check("Back and Forward between two places of one page stay with the browser",as
     await ctx.close();
   }
 });
-check("the home page shows the saved models only while it is visible",async () => {
+check("the home page shows the saved models until the account says otherwise",async () => {
   const headers = {"Cache-Control":"private, no-store","X-Session-Scope":"F".repeat(64)};
   let rows = ["one","two"].map(variantId => ({variantId,available:true})), signed = true;
   const {ctx,page} = await open("free",{},"/tr",(request,url) =>
@@ -748,10 +742,13 @@ check("the home page shows the saved models only while it is visible",async () =
   await says("2 model kayıtlı."); assert.equal(await link(),"/tr/collection");
   rows = [...rows,{variantId:"three",available:true}]; await signal("catalog-saved");
   await says("3 model kayıtlı.");
-  await hide(true); await says(neutral);
-  assert.ok(!(await page.content()).includes("model kayıtlı"));
+  // Out of sight and through an outage the number stays. Another account takes it away at once, before its own list is here.
+  const counted = async () => (await band.innerText()).includes("3 model kayıtlı.");
+  await hide(true); await page.waitForTimeout(200); assert.ok(await counted());
   rows = null; await hide(false); await page.waitForTimeout(300);
-  assert.ok((await band.innerText()).includes(neutral)); assert.equal(await link(),"/tr/collection");
+  assert.ok(await counted()); assert.equal(await link(),"/tr/collection");
+  await signal("account-change"); await says(neutral);
+  assert.ok(!(await page.content()).includes("model kayıtlı")); assert.equal(await link(),"/tr/collection");
   rows = []; await signal("account-change");
   await says("İlk modelini kaydet."); await says("Henüz kayıtlı model yok."); assert.equal(await link(),"/tr/catalog");
   signed = false; await signal("account-change");
@@ -787,7 +784,7 @@ check("sign-in opens the home page and keeps a chosen section",async () => {
     assert.ok(signed);
     await ctx.close();
   }
-  // Human verification leaves script state behind, so a later account change reloads the page.
+  // Human verification leaves script state behind, so the page loads anew before it draws an account.
   // The page hears its own sign-in too, and that must not cancel the way home.
   let tries = 0, documents = 0;
   const {ctx,page} = await open("guest",{},"/tr/login",(request,url) => {
@@ -808,6 +805,57 @@ check("sign-in opens the home page and keeps a chosen section",async () => {
   await page.locator("button[type=submit]:enabled").click();
   await page.waitForURL(address("/tr"));
   assert.deepEqual([tries,documents],[2,1]);
+  await ctx.close();
+});
+
+check("an account answer that comes late leaves the way home after a sign-in alone",async () => {
+  const state = {signed:false,reads:0}; let answer;
+  const held = new Promise(done => { answer = done; }), quiet = {"Cache-Control":"private, no-store"};
+  const {ctx,page} = await open("free",{},"/tr/login",async (request,url) => {
+    if (url.pathname === "/auth/login") { state.signed = true; return {status:204,headers:quiet,body:""}; }
+    if (url.pathname !== "/api/v1/me") return;
+    if (!state.reads++) return {status:401,headers:quiet,body:""};
+    // The read of a tab that came back meets the new sign-in.
+    await held;
+  });
+  await page.locator("input[name=identifier]").fill("listener");
+  await page.locator("input[name=password]").fill("synthetic password");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  while (state.reads < 2) await page.waitForTimeout(20);
+  const seen = [];
+  await page.route(url => ["/tr","/tr/account"].includes(url.pathname),async route => {
+    if (route.request().isNavigationRequest()) { seen.push(new URL(route.request().url()).pathname); answer(); await new Promise(done => setTimeout(done,400)); }
+    await route.fallback();
+  });
+  await page.locator("button[type=submit]:enabled").click();
+  await page.waitForURL(url => ["/tr","/tr/account"].includes(url.pathname));
+  assert.deepEqual([state.signed,seen],[true,["/tr"]]);
+  await ctx.close();
+});
+
+check("a sign-in in another tab loads the page anew before an account stands beside the human check",async () => {
+  const state = {signed:false}; let documents = 0;
+  const {ctx,page} = await open("free",{},"/tr/account",(request,url) => {
+    if (request.isNavigationRequest() && url.pathname === "/tr/account") documents++;
+    if (url.pathname === "/api/v1/me" && !state.signed) return {status:401,headers:{"Cache-Control":"private, no-store"},body:""};
+    if (url.pathname === "/auth/login") return {status:403,headers:{"Cache-Control":"private, no-store"},contentType:"application/problem+json",
+      body:JSON.stringify({code:"captcha_required",action:"login",siteKey:"test"})};
+  });
+  await page.route("https://challenges.cloudflare.com/**",route => route.fulfill({contentType:"text/javascript",
+    body:"window.turnstile={render(node,options){options.callback('synthetic');return 'one'},remove(){}}"}));
+  await page.addInitScript(() => new MutationObserver(() => {
+    if (window.turnstile && [...document.querySelectorAll("button")].some(node => node.textContent === "Çıkış yap")) sessionStorage.setItem("beside","yes");
+  }).observe(document,{subtree:true,childList:true}));
+  await page.reload();
+  await page.locator("input[name=identifier]").fill("listener");
+  await page.locator("input[name=password]").fill("synthetic password");
+  await page.locator("button[type=submit]:enabled").click();
+  await page.waitForFunction(() => window.turnstile);
+  const before = documents;
+  state.signed = true;
+  await page.evaluate(() => { const channel = new BroadcastChannel("account-change"); channel.postMessage("refresh"); channel.close(); });
+  await page.getByRole("button",{name:"Çıkış yap",exact:true}).waitFor();
+  assert.deepEqual([documents-before,await page.evaluate(() => [typeof window.turnstile,sessionStorage.getItem("beside")])],[1,["undefined",null]]);
   await ctx.close();
 });
 
@@ -1418,16 +1466,15 @@ const watchFrames = (ctx,content) => ctx.addInitScript(content => {
 const until = async (page,time) => page.clock.runFor(Math.max(0,Math.round(time-await page.evaluate(() => Date.now()-Number(document.documentElement.dataset.fresh)))));
 /** A page whose own scripts wait until `start`. What it shows until then comes from the document and its head alone. */
 async function halted(path,options = {},answer) {
-  const { away, ...rest } = options, ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false,...rest},answer), page = await ctx.newPage(), files = [];
-  if (away) await ctx.addInitScript(() => Object.defineProperty(document,"hidden",{configurable:true,value:true}));
+  const ctx = await site.context("guest",{viewport:{width:1280,height:800},hasTouch:false,...options},answer), page = await ctx.newPage(), files = [];
   let start; const held = new Promise(done => { start = done; });
   page.on("request",request => files.push(new URL(request.url()).pathname));
   await page.route(/\/assets\/[\w.-]+\.js$/,async route => { await held; await route.fallback(); });
-  if (rest.clock) await clocked(page);
+  if (options.clock) await clocked(page);
   await page.goto(path.includes("#") ? address(path.split("#")[0])+"#"+path.split("#")[1] : address(path),{waitUntil:"commit"});
   await page.locator("header nav").first().waitFor();
-  if (rest.javaScriptEnabled !== false) await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const shows = async () => [await page.locator(rest.content ?? "li[id^=card-]").first().isVisible(),await page.locator("main [data-loading]").first().isVisible().catch(() => false)];
+  if (options.javaScriptEnabled !== false) await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const shows = async () => [await page.locator(options.content ?? "li[id^=card-]").first().isVisible(),await page.locator("main [data-loading]").first().isVisible().catch(() => false)];
   return { ctx,page,files,start,shows };
 }
 check("a page opened by a link shows its content in its first frame and reads nothing twice",async () => {
@@ -1446,11 +1493,10 @@ check("a page opened by a link shows its content in its first frame and reads no
     assert.deepEqual([bare,faint,wave,reads],[0,0,0,[]],at);
     // The page has taken the content over: nothing of it hangs on the word in the head any more.
     assert.equal(await page.locator("main [hidden]").filter({ has:page.locator(content) }).count(),0,at);
-    // After a look at another tab the content is read again, and then it fades in as ever.
-    if (!path.endsWith("catalog")) { await ctx.close(); continue; }
-    await conceal(page,true); await conceal(page,false);
-    await page.waitForFunction(() => window.frames.faint > 0);
-    assert.equal(reads.length,1,at);
+    // After a look at another tab the content is read again, and it stands meanwhile.
+    await conceal(page,true); await conceal(page,false); await page.waitForTimeout(400);
+    const now = await page.evaluate(() => window.frames);
+    assert.deepEqual([now.bare,now.faint,now.wave,reads.length],[0,0,0,1],at);
     await ctx.close();
   }
 });
@@ -1565,19 +1611,19 @@ check("a page that never starts hides its content again at its deadline, and at 
     assert.ok(gone > 2000 && gone < 3900,"hidden after "+gone);
     await ctx.close();
   }
-  // The browser may keep the page as it leaves it.
-  for (const type of ["pagehide","visibilitychange"]) {
+  // The browser may keep the page as it leaves it. A look at another tab leaves it as it is.
+  for (const [type,left] of [["pagehide",[false,true]],["visibilitychange",[true,false]]]) {
     const {ctx,page,shows} = await halted("/tr/catalog");
     await page.evaluate(type => (type === "pagehide" ? window : document).dispatchEvent(new Event(type)),type);
-    assert.deepEqual(await shows(),[false,true],type);
+    assert.deepEqual(await shows(),left,type);
     await ctx.close();
   }
 });
-check("Back, a reload, a tab in the background and a browser without scripts show no content before a read",async () => {
+check("Back, a reload and a browser without scripts show no content before a read",async () => {
   const quietServer = () => undefined;
-  for (const way of ["reload","back","away","no scripts"]) {
-    let release; const read = { held:way === "away" ? new Promise(done => { release = done; }) : undefined };
-    const {ctx,page,start,shows} = await halted("/tr/catalog",{ server:quietServer, away:way === "away", javaScriptEnabled:way !== "no scripts" },
+  for (const way of ["reload","back","no scripts"]) {
+    let release; const read = {};
+    const {ctx,page,start,shows} = await halted("/tr/catalog",{ server:quietServer, javaScriptEnabled:way !== "no scripts" },
       async (request,url) => { if (url.pathname === "/api/v1/products") await read.held; });
     if (way === "reload" || way === "back") {
       start(); await settled(page);
@@ -1593,7 +1639,6 @@ check("Back, a reload, a tab in the background and a browser without scripts sho
       await page.waitForFunction(() => document.querySelector("header nav") && Object.keys(document.querySelector("header")).some(key => key.startsWith("__react")));
       await page.waitForTimeout(300);
       assert.deepEqual(await shows(),[false,true],way+", started");
-      if (way === "away") await conceal(page,false);
       release();
       await page.locator("li[id^=card-]").first().waitFor();
       assert.deepEqual(await shows(),[true,false],way+", read");
@@ -1736,7 +1781,7 @@ check("a reader who comes back to a list stands where the reading stopped",async
     }
     await page.evaluate(() => scrollTo({top:1500,behavior:"instant"}));
     await conceal(page,true);
-    await cards.first().waitFor({state:"detached"});
+    assert.equal(await cards.count(),30);
     await conceal(page,false);
     await stand(1500,"another tab and back");
     await page.reload();

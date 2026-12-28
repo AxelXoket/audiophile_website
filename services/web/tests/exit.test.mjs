@@ -17,7 +17,7 @@ for (const expired of [true,false]) test("exit stays bound to the displayed acco
     }
     return Response.json(path === "/api/v1/collection" ? [{variantId:"item", available:true}] : {}, {headers});
   };
-  const controller = createAccount(send, next => state = next, false, accountMemory());
+  const controller = createAccount(send, next => state = next, 4, accountMemory());
   await controller.refresh();
   assert.equal(state.collection.length, 1);
   changed = true;
@@ -41,7 +41,7 @@ test("a failed exit keeps the notice for a session that ends later", async () =>
     if (path === "/api/v1/me") return Response.json({ plan: "free", csrfToken: "first" }, {headers: { ...headers, "X-Session-Scope": "A".repeat(64) }});
     return Response.json(path === "/api/v1/collection" ? [] : {}, {headers});
   };
-  const controller = createAccount(send, next => state = next, false, accountMemory());
+  const controller = createAccount(send, next => state = next, 4, accountMemory());
   await controller.refresh();
   await assert.rejects(actions(controller.session()).leave("current"), {status:503});
   assert.equal(state.kind, "member");

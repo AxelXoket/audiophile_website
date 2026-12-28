@@ -19,6 +19,8 @@ Use the [approved direct rate](../publication/README.md#reference-rates) availab
 - `GET /api/v1/products/{id}` returns a variant. Its subpaths are `offers`, `price-history`, and `measurements`. The demo has no measurements. Each offer is classified as domestic, confirmed import, or another market.
 - `POST /api/v1/comparisons` accepts two to five distinct IDs in order, for example `{"ids":["s12-pro","he1000se"]}`. The API does not save the selection.
 
+Every JSON answer has an `ETag`. An open page sends it back in `If-None-Match` and learns with 304, or with 412 on a comparison, that the content still holds. The tag covers the data, both versions and a deadline that evidence sets, once it is more than 15 seconds nearer than the usual five minutes. The times of the read and `nextCursor` are no part of it. The short answer never moves `displayUntil`, so read the whole answer again before that time.
+
 Shared caching is disabled for all responses. The deprecated price-history route returns an empty list for existing products, including sources that granted history rights. Alerts use the current offer. The [HTTP checks](tests/ApiChecks.cs) start a real server on a temporary local port. See [Verification](../../README.md#verification).
 
 ## Product sources and offers

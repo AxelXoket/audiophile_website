@@ -384,6 +384,52 @@ public static class ApiChecks
             await Compare([.. ids, "six"], 422);
             await Compare([ids[0], "unknown"], 404);
         });
+        await Case("unchanged", async () =>
+        {
+            const string ids = """{"ids":["s12-pro","ananda-stealth"]}""";
+            async Task<(int Status, string Tag, string Body)> Ask(string path, string? tag = null)
+            {
+                bool compare = path.StartsWith("comparisons", StringComparison.Ordinal);
+                using var request = new HttpRequestMessage(compare ? HttpMethod.Post : HttpMethod.Get, path);
+                if (compare) request.Content = new StringContent(ids, Encoding.UTF8, "application/json");
+                if (tag != null) request.Headers.TryAddWithoutValidation("If-None-Match", tag);
+                using var response = await client.SendAsync(request);
+                That(response.Headers.CacheControl is { NoStore: true, Private: true });
+                return ((int)response.StatusCode, response.Headers.ETag?.ToString() ?? "", await response.Content.ReadAsStringAsync());
+            }
+            string[] paths = ["products" + Query, "products" + Query + "&limit=2", "search" + Query + "&q=hifiman", "filters" + Query,
+                Detail + Query, Offers + Query, Detail + "/measurements" + Query, "comparisons" + Query];
+            var tags = new List<string>();
+            foreach (var path in paths)
+            {
+                var (status, tag, body) = await Ask(path);
+                That(status == 200 && tag.StartsWith("W/\"", StringComparison.Ordinal) && tag.Length == 68);
+                tags.Add(tag);
+                // A later read of the same content has the same tag, although its times and its cursor are new.
+                clock.Now = clock.Now.AddSeconds(15);
+                var later = await Ask(path);
+                That(later.Tag == tag && later.Body != body);
+                var known = await Ask(path, tag);
+                bool compare = path.StartsWith("comparisons", StringComparison.Ordinal);
+                That(known.Status == (compare ? 412 : 304) && known.Tag == tag && (compare || known.Body.Length == 0));
+                That((await Ask(path, "W/\"other\"")).Status == 200);
+                clock.Now = clock.Now.AddSeconds(-15);
+            }
+            // Every address has a tag of its own, and the tag of one language never answers for the other.
+            That(tags.Distinct().Count() == paths.Length);
+            That((await Ask("products" + Query.Replace("lang=tr", "lang=en"), tags[0])).Status == 200);
+
+            // A deadline that evidence sets is told as soon as it is nearer than the usual one, and then it stays.
+            clock.Now = clock.Now.AddMinutes(26);
+            var near = await Ask(Offers + Query, tags[5]);
+            That(near.Status == 200 && near.Tag != tags[5]);
+            clock.Now = clock.Now.AddSeconds(15);
+            That((await Ask(Offers + Query, near.Tag)).Status == 304);
+            clock.Now = clock.Now.AddMinutes(4);
+            var ended = await Ask(Offers + Query, near.Tag);
+            That(ended.Status == 200 && JsonNode.Parse(ended.Body)!["data"]!.AsArray().Count == 0);
+            clock.Now = clock.Now.AddMinutes(-30).AddSeconds(-15);
+        });
         await Case("stale", async () =>
         {
             clock.Now = clock.Now.AddMinutes(29);
@@ -396,7 +442,12 @@ public static class ApiChecks
             var page = JsonNode.Parse(await client.GetStringAsync("products" + Query + "&limit=2"))!;
             var cursor = (string)page["nextCursor"]!;
             That((await Request(Offers + Query)).AsArray().Count == 1);
+            using var shown = await client.GetAsync("products" + Query);
             source.SetGrant("demo", new(2, Usage.None, clock.Now.AddDays(1)));
+            using var ask = new HttpRequestMessage(HttpMethod.Get, "products" + Query);
+            ask.Headers.IfNoneMatch.Add(shown.Headers.ETag!);
+            using var told = await client.SendAsync(ask);
+            That((int)told.StatusCode == 200 && told.Headers.ETag != shown.Headers.ETag);
             await Request("products" + Query + "&limit=2&after=" + cursor, 409);
             That((await Request(Offers + Query)).AsArray().Count == 0);
             That((await Request(History + Query)).AsArray().Count == 0);

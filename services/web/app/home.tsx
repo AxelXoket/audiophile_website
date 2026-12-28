@@ -152,7 +152,7 @@ export default function Home() {
     <div className={s.wrap}>
       <div className={c.paths}>{routes.map(([href,title,body],i) =>
         <a key={href} href={href}><span className={c.index} lang={i ? "en" : undefined}>0{i+1} · {i ? "Premium" : tr ? "Ücretsiz" : "Free"}</span>
-          <h2>{title}<Icon name="arrow"/></h2><p>{body}</p></a>)}</div>
+          <h2>{title}<Icon name="arrow"/></h2><p>{body}</p><i className={s.glow}/><i className={s.rim}/></a>)}</div>
       <footer className={c.tail}><a href={"/"+lang+"/account"}>{tr ? "Hesabım" : "Account"}</a>
         <a href={"/"+lang+"/premium"}>Premium</a>
         <a href={"/"+lang+"/assistant"}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>

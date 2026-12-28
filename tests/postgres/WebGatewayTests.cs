@@ -237,6 +237,45 @@ public class WebGatewayTests
         await server.StopAsync(ct);
     }
 
+    // An open page asks with the tag of its last answer. The short answer passes, and no other status without a body does.
+    [Theory]
+    [InlineData("products", "W/\"same\"", 304, 304)]
+    [InlineData("products", "W/\"old\"", 200, 200)]
+    [InlineData("products", null, 200, 200)]
+    [InlineData("products", null, 304, 502)]
+    [InlineData("products", "long", 200, 200)]
+    [InlineData("comparisons", "W/\"same\"", 412, 412)]
+    [InlineData("comparisons", "W/\"old\"", 200, 200)]
+    public async Task AShortQuestionGetsItsShortAnswer(string route, string? tag, int answer, int expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        if (tag == "long") tag = "W/\"" + new string('a', 80) + "\"";
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        string? heard = null;
+        server.Run(async context => {
+            heard = context.Request.Headers.IfNoneMatch;
+            context.Response.Headers.ETag = "W/\"same\"";
+            var result = answer switch { 200 => Results.Ok(new { available = true }), 412 => Results.Problem(statusCode: 412), _ => Results.StatusCode(answer) };
+            await result.ExecuteAsync(context);
+        });
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, "http://127.0.0.1:1", server.Urls.Single()));
+        using var client = await host.Client();
+        using var request = new HttpRequestMessage(route == "products" ? HttpMethod.Get : HttpMethod.Post, "/api/v1/" + route);
+        if (route != "products") request.Content = JsonContent.Create(new { ids = new[] { "a", "b" } });
+        if (tag != null) request.Headers.TryAddWithoutValidation("If-None-Match", tag);
+        using var response = await client.SendAsync(request, ct);
+        Assert.Equal(expected, (int)response.StatusCode);
+        Assert.Equal(tag is { Length: <= 80 } ? tag : null, heard);
+        if (expected is 200 or 304) Assert.Equal("W/\"same\"", response.Headers.ETag?.ToString());
+        Assert.Equal("private, no-store", response.Headers.NonValidated["Cache-Control"].ToString());
+        if (expected == 304) Assert.Empty(await response.Content.ReadAsByteArrayAsync(ct));
+    }
+
     // An open page reads its list again through the gateway, so the number of its page has to reach the catalog service as it was written.
     [Theory]
     [InlineData("/api/v1/products?lang=tr&market=TR&shipTo=TR&currency=TRY&page=2", 200)]

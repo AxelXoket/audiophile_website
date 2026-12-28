@@ -42,6 +42,36 @@ const open = async (lang,mode,script) => {
   return {ctx,page,seen,send,kept,finished,alert:text => page.getByRole("alert").filter({hasText:text})};
 };
 
+/** The reader looks at another tab, or reads a mail, and comes back. */
+const away = page => page.evaluate(() => {
+  for (const state of ["hidden","visible"]) {
+    Object.defineProperty(document,"visibilityState",{configurable:true,value:state});
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  delete document.visibilityState;
+});
+for (const lang of ["tr","en"]) for (const mode of ["login","register"]) {
+  check("a look at another tab keeps a form that has met the human check, "+lang+" "+mode,async () => {
+    const {ctx,page,seen,kept,finished} = await open(lang,mode,() => true);
+    await page.locator("button[type=submit]:enabled").waitFor();
+    // Once with the answer of the check in hand, and once after it ran out.
+    for (const gone of [false,true]) {
+      if (gone) await page.evaluate(() => window.widgets[0].options["expired-callback"]());
+      const read = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me");
+      await away(page);
+      await read;
+      await settled(page);
+      await kept();
+      assert.deepEqual([seen.documents,await page.evaluate(() => window.widgets?.map(item => item.removed))],[1,[false]],"the page and its check stay");
+      assert.equal(await page.locator("button[type=submit]").isEnabled(),!gone);
+    }
+    await page.evaluate(() => window.widgets[0].options.callback("fresh answer"));
+    await page.locator("button[type=submit]:enabled").click();
+    await finished();
+    assert.equal(seen.bodies.length,2);
+    await ctx.close();
+  });
+}
 for (const lang of ["tr","en"]) for (const mode of ["login","register"])
   check("an expired verification says why and keeps the form, "+lang+" "+mode,async () => {
     const w = words[lang], {ctx,page,seen,send,kept,finished,alert} = await open(lang,mode,() => true);
@@ -365,6 +395,22 @@ const listen = page => page.evaluate(() => {
 
 for (const lang of ["tr","en"]) {
   const w = said[lang], other = lang === "tr" ? "en" : "tr";
+  check("a refusal and a code step leave the show beside the form alone, "+lang,async () => {
+    const {ctx,page} = await flow(lang,"login",{"/auth/login":count => count === 1 ? 401 : {status:202,headers:quiet,json:{next:"authenticator"}}},false,{reducedMotion:"no-preference"});
+    const pause = page.getByRole("button",{name:lang === "tr" ? "Işığı ve kulaklık geçişlerini durdur" : "Pause light and headphones",exact:true});
+    const runs = async () => assert.deepEqual([await pause.isEnabled(),await page.locator("main figure").getAttribute("data-sky")],[true,"moving"]);
+    await page.waitForFunction(() => document.querySelector("main figure button:enabled"));
+    for (const [name,value] of Object.entries(forms.login)) await page.locator("input[name="+name+"]").fill(value);
+    await runs();
+    await page.keyboard.press("Enter");
+    await page.getByText(lang === "tr" ? "Giriş bilgilerini kontrol et." : "Check your sign-in details.",{exact:true}).waitFor();
+    await runs();
+    await page.locator("input[name=password]").fill(forms.login.password);
+    await page.keyboard.press("Enter");
+    await page.locator("input[name=code]").waitFor();
+    await runs();
+    await ctx.close();
+  });
   check("a password is shown and hidden again without losing the field, "+lang,async () => {
     const {ctx,page,sent} = await flow(lang,"login",{"/auth/login":401});
     const field = page.locator("input[name=password]"), eye = page.getByRole("button",{name:w.show+w.secret,exact:true});
@@ -697,13 +743,7 @@ for (const lang of ["tr","en"]) {
     await page.clock.fastForward(61_000);
     // The reader leaves the tab for the mail and comes back. The page reads the account again and the form stays as it was.
     const read = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me");
-    await page.evaluate(() => {
-      for (const state of ["hidden","visible"]) {
-        Object.defineProperty(document,"visibilityState",{configurable:true,value:state});
-        document.dispatchEvent(new Event("visibilitychange"));
-      }
-      delete document.visibilityState;
-    });
+    await away(page);
     await read;
     await settled(page);
     assert.deepEqual(await page.locator("main form input").evaluateAll(fields => fields.map(field => field.value)),["ABCD",secret.password,secret.password]);

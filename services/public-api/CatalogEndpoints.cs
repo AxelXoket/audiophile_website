@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Catalog.Contracts;
 using Catalog.Http;
 using Microsoft.AspNetCore.Builder;
@@ -52,11 +54,23 @@ public static class CatalogEndpoints
             var snapshot = await read(query, request.HttpContext.RequestAborted);
             var now = clock.GetUtcNow();
             var view = new CatalogView(snapshot, context, now, operation == CatalogOperation.Search, query.Photos);
-            IResult Ok(object data, string? nextCursor = null, int? total = null) => Results.Ok(new
+            IResult Ok(object data, string? nextCursor = null, int? total = null)
             {
-                synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now,
-                displayUntil = view.DisplayUntil, data, nextCursor, total
-            });
+                // Answers that show the same have one tag. The time of a read is no part of it, and neither is the cursor, which holds that time.
+                var tag = "W/\"" + Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, view.EvidenceUntil, data,
+                    more = nextCursor != null, total
+                }))) + "\"";
+                request.HttpContext.Response.Headers.ETag = tag;
+                if (request.Headers.IfNoneMatch == tag)
+                    return HttpMethods.IsGet(request.Method) ? Results.StatusCode(304) : Results.Problem(statusCode: 412);
+                return Results.Ok(new
+                {
+                    synthetic, context, snapshot.PublicationVersion, snapshot.RightsVersion, asOf = now,
+                    displayUntil = view.DisplayUntil, data, nextCursor, total
+                });
+            }
 
             if (query.Browse is { } page)
             {

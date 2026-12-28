@@ -10,15 +10,15 @@ import c from "./studio.module.css";
 type Clip = NonNullable<Product["reviewVideo"]>;
 
 /** One panel of a model's page, card or quick view. The browser opens and closes it, and what stands inside keeps its state meanwhile.
-    A page that hides drops its content, so the panel finds under its `name` how the reader left it. `label` names the inside where the
-    heading alone says too little, `inside` reaches it, and `shut` hears that the panel closed. */
-export function Fold({ name, title, count, label = title, look, open, inside, shut, children }: {
-  name: string; title: string; count?: string | number; label?: string; look?: string; open?: boolean; inside?: Ref<HTMLElement>; shut?: () => void; children: ReactNode;
+    A page can drop its content and bring it back, so the panel finds under its `name` how the reader left it. `label` names the inside where the
+    heading alone says too little, `inside` reaches it, and `turned` hears how the panel stands. */
+export function Fold({ name, title, count, label = title, look, open, inside, turned:heard, children }: {
+  name: string; title: string; count?: string | number; label?: string; look?: string; open?: boolean; inside?: Ref<HTMLElement>; turned?: (open: boolean) => void; children: ReactNode;
 }) {
   const panel = useRef<HTMLDetailsElement>(null);
   // The browser opens a panel also before the page has started. Such a panel stays as the reader set it.
-  useLayoutEffect(() => { const box = panel.current!; turn(name, box.open = turned()[name] ?? box.open); }, []);
-  return <details ref={panel} className={c.fold} open={open} onToggle={({ currentTarget }) => { turn(name,currentTarget.open); if (!currentTarget.open) shut?.(); }}>
+  useLayoutEffect(() => { const box = panel.current!; turn(name, box.open = turned()[name] ?? box.open); heard?.(box.open); }, []);
+  return <details ref={panel} className={c.fold} open={open} onToggle={({ currentTarget }) => { turn(name,currentTarget.open); heard?.(currentTarget.open); }}>
     <summary className={s.lined}><h2>{title}</h2>{!!count && <span>· {count}</span>}<Icon name="down" size={18}/></summary>
     <section ref={inside} tabIndex={-1} className={look} aria-label={label}>{children}</section>
   </details>;
@@ -145,7 +145,7 @@ const ties: Record<string, [string, string]> = {
 export function VideoReview({ clip, tr, watch }: { clip: Product["reviewVideo"]; tr: boolean; watch?: string }) {
   const [open, play] = useState(false);
   if (!clip) return null;
-  return <Fold name={clip.variantId + "/video"} title={tr ? "Video incelemesi" : "Video review"} shut={() => play(false)}>
+  return <Fold name={clip.variantId + "/video"} title={tr ? "Video incelemesi" : "Video review"} turned={on => { if (!on) play(false); }}>
     <p>{clip.channel} · <LocalTime day value={clip.publishedAt} tr={tr}/> · {kinds[clip.method][+!tr]}</p>
     {ties[clip.disclosure] && <p>{ties[clip.disclosure][+!tr]}</p>}
     {watch ? <a className={c.toVideo} href={watch}>{tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"}</a> : <ReviewPlayer clip={clip} tr={tr} open={open} play={play}/>}

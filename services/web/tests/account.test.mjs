@@ -33,7 +33,7 @@ function fixture(memory = accountMemory()) {
     const answer = state[name];
     if (typeof answer === "function") return answer(init);
     return ok(answer);
-  }, view => history.push(view), false, memory);
+  }, view => history.push(view), 4, memory);
   return { api, calls, state, history, memory, view: () => history.at(-1) };
 }
 
@@ -298,6 +298,12 @@ test("closed and unknown storefronts both omit checkout", async () => {
   f.state["membership/sales"] = () => status(503);
   await f.api.refresh();
   assert.equal(f.view().sales, "unavailable");
+  // A closed storefront stays known when the next read of it fails.
+  f.state["membership/sales"] = { available: false, prices: [] };
+  await f.api.refresh();
+  f.state["membership/sales"] = () => status(503);
+  await f.api.renew();
+  assert.equal(f.view().sales, "closed");
 });
 
 test("an unavailable or ambiguous collection is never reported as empty", async () => {
@@ -477,6 +483,19 @@ test("a quiet read keeps the view until its answer and longer when none comes", 
   f.state.collection = () => status(503);
   await f.api.renew();
   assert.deepEqual(f.view().collection, known.collection);
+  // The same goes for the membership and the choice about chats, as long as the server names the same plan.
+  f.state.me = { plan: "premium", csrfToken: "third" };
+  Object.assign(f.state.membership, { plan: "premium", state: "active" });
+  await f.api.renew();
+  const { period, save } = f.view(), kept = { membership: f.state.membership, "preferences/chat-history": f.state["preferences/chat-history"] };
+  assert.deepEqual([period.plan, save], ["premium", false]);
+  for (const path of Object.keys(kept)) f.state[path] = () => status(503);
+  await f.api.renew();
+  assert.deepEqual([f.view().period, f.view().save], [period, save]);
+  f.state.me = { plan: "free", csrfToken: "third" };
+  await f.api.renew();
+  assert.equal(f.view().period, null);
+  Object.assign(f.state, kept);
   // Without anything on the screen the same failures are told.
   const first = fixture();
   first.state.me = () => status(503);
@@ -505,7 +524,7 @@ test("a quiet read takes the view of an ended session or another login away at o
   assert.deepEqual(f.history.slice(views), [{ kind: "signed-out", ended: true }]);
   // A guest who comes back to the tab sees no step in between either.
   assert.equal(await f.api.renew(), false);
-  assert.deepEqual(f.history.slice(views + 1), [{ kind: "signed-out" }]);
+  assert.deepEqual(f.history.slice(views + 1), [{ kind: "signed-out", ended: true }]);
 });
 
 test("a read that was overtaken by a change or a later read cannot undo it", async () => {
@@ -531,7 +550,7 @@ test("a read that was overtaken by a change or a later read cannot undo it", asy
   f.state.collection = [{ variantId: "new", available: true }];
   assert.equal(await f.api.renew(), true);
   early.give(ok([{ variantId: "old", available: true }]));
-  assert.equal(await old, false);
+  assert.equal(await old, true, "it ends as the read that overtook it");
   assert.deepEqual(f.view().collection, [{ variantId: "new", available: true }]);
 });
 

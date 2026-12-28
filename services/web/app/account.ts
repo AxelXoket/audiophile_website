@@ -212,6 +212,8 @@ async function readPrivateJson(file: Blob | Response): Promise<unknown> {
   return value;
 }
 
+export type Login = { csrf: string; tag: string };
+
 // This controls presentation. The server authorizes every private operation.
 export function premiumVisible(panel: Panel, now: number): boolean {
   const period = panel.kind === "member" ? panel.period : null;
@@ -249,7 +251,8 @@ export function accountMemory(changes?: BroadcastChannel) {
 }
 const page = accountMemory(typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("account-change") : undefined);
 
-export function createAccount(send: typeof fetch, show: (view: Panel) => void, collectionOnly = false, memory = page) {
+/** `parts` counts what is read beside the session: nothing, the collection alone, or everything. */
+export function createAccount(send: typeof fetch, show: (view: Panel) => void, parts: 0 | 1 | 4 = 4, memory = page) {
   let shown: Panel = { kind: "loading" };
   // A member on the screen is what a later refusal can end.
   const render = (view: Panel) => { shown = view; if (view.kind === "member") memory.seen = true; show(view); };
@@ -260,7 +263,7 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
   const exporting = new Set<string>();
   let reserved = false;
   // Only the last read may answer. A change that was saved while it ran is newer than what it brings.
-  let reads = 0;
+  let reads = 0, newest: Promise<boolean> = Promise.resolve(false);
   let changes: ((view: Member) => Member)[] = [];
   const saving = new Map<string, { value: boolean; sent: boolean; ask: (value: boolean) => Promise<void>; done: Promise<boolean> }>();
   const cursors = new Map<Section, { after: string; seen: Set<string> }>();
@@ -276,7 +279,8 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
     binding = "";
     exporting.clear();
     reserved = false;
-    const ended = kind === "signed-out" && memory.seen && !memory.parting;
+    // The reason stays with a guest who is asked about once more.
+    const ended = kind === "signed-out" && (memory.seen && !memory.parting || shown.kind === "signed-out" && !!shown.ended);
     if (kind === "signed-out") memory.seen = false;
     render(ended ? { kind: "signed-out", ended } : { kind });
   }
@@ -337,15 +341,21 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
    * Reads the account again. The shown view leaves first. Read `quietly`, it stays until the answer, and longer when none comes.
    * The end of the session or another login still takes it away at once.
    */
-  async function refresh(force = false, quietly = false) {
-    if (reserved && !force) return false;
+  function refresh(force = false, quietly = false) {
+    if (reserved && !force) return Promise.resolve(false);
+    return newest = reread(quietly);
+  }
+
+  async function reread(quietly: boolean): Promise<boolean> {
     if (!quietly) clear();
     const turn = ++reads, settled = shown.kind !== "loading";
     let { signal } = scope;
     const late = () => signal.aborted || turn !== reads;
+    // A read that another one has overtaken ends as that one does.
+    const overtaken = () => turn !== reads && newest;
     changes = [];
     const session = await enter(signal);
-    if (late()) return false;
+    if (late()) return overtaken();
     if (!session) {
       if (!settled) clear("unavailable");
       return false;
@@ -359,18 +369,18 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
     token = session.csrfToken;
     const [items, status, sales, preference] = await Promise.all(([
       "/api/v1/collection", "/api/v1/membership", "/api/v1/membership/sales", "/api/v1/preferences/chat-history"
-    ] as const).slice(0, collectionOnly ? 1 : 4).map(path => read(signal, path)));
-    if (late()) return false;
+    ] as const).slice(0, parts).map(path => read(signal, path)));
+    if (late()) return overtaken();
     const list = collection(items);
-    // A failed read is no news about a list that is on the screen.
-    const last = shown.kind === "member" ? shown.collection : null;
+    // A failed read is no news about what is on the screen. A membership also has to be of the plan that the server names now.
+    const last = shown.kind === "member" ? shown : null, paid = last?.period?.plan === session.plan ? last.period : null;
     render(changes.reduce<Member>((view, change) => change(view), {
-      kind: "member", period: period(status, session.plan), collection: list ?? last,
-      sales: object(sales) && sales.available === false && Array.isArray(sales.prices) &&
-        sales.prices.length === 0 ? "closed" : "unavailable",
-      save: object(preference) && typeof preference.save === "boolean" ? preference.save : null
+      kind: "member", period: period(status, session.plan) ?? paid, collection: list ?? last?.collection ?? null,
+      sales: object(sales) ? sales.available === false && Array.isArray(sales.prices) && sales.prices.length === 0 ?
+        "closed" : "unavailable" : last?.sales ?? "unavailable",
+      save: object(preference) && typeof preference.save === "boolean" ? preference.save : last?.save ?? null
     }));
-    return (list !== null || !collectionOnly) && !signal.aborted;
+    return (list !== null || parts !== 1) && !signal.aborted;
   }
 
   /**
@@ -513,5 +523,7 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
     clear(kind);
   }
 
-  return { refresh, clear: leave, setCollected, exportPage, session, setHistory, renew: () => refresh(false, true) };
+  return { refresh, clear: leave, setCollected, exportPage, session, setHistory, renew: () => refresh(false, true),
+    /** What a request in the name of this login carries. */
+    login: (): Login => ({ csrf: token, tag: binding }) };
 }

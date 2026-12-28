@@ -59,14 +59,18 @@ const smoothMark = `addEventListener("pagereveal", event => {
 
 // Back and Forward between two places of one page are the browser's own work. The router would ask the
 // server for the page again, no address answers that, and the page would be lost. This listener is the
-// first one on the window, so the router never hears such a step.
+// first one on the window, so the router never hears such a step. A page that shows more than one place hears of it as "place".
 const keepPlace = `{
   const here = location.pathname;
-  addEventListener("popstate", event => { if (location.pathname === here) event.stopImmediatePropagation(); }, true);
+  addEventListener("popstate", event => {
+    if (location.pathname !== here) return;
+    event.stopImmediatePropagation();
+    dispatchEvent(new Event("place"));
+  }, true);
 }`;
 
 // A page opened by a link shows what the server has just read, from its first frame on. Every other way to a page waits for a read of
-// its own: Back, a reload, a tab in the background and a browser without scripts. The document knows the cards alone, so a reader
+// its own: Back, a reload and a browser without scripts. The document knows the cards alone, so a reader
 // who chose the list waits as well. If the page has not taken over by the time of its next read, the content is hidden again.
 const showFresh = (left: number) => `{
   const page = document.documentElement, hide = () => {
@@ -81,12 +85,11 @@ const showFresh = (left: number) => `{
   const visit = crypto.randomUUID();
   let list = false;
   try { list = location.pathname.endsWith("/catalog") && sessionStorage.getItem("catalog.layout") === "list"; } catch {}
-  if (rest > 0 && !list && !document.hidden && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+  if (rest > 0 && !list && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
     page.dataset.fresh = Date.now() - performance.now();
     history.replaceState({ ...history.state, visit }, "");
     setTimeout(hide, rest);
     addEventListener("pagehide", hide);
-    document.addEventListener("visibilitychange", hide);
   }
 }`;
 

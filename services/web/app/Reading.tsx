@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { catalog, displayTime, secureLink, type Page } from "./catalog";
 import { Pending } from "./Pending";
-import { watchDisplay } from "./display";
+import { told, watchDisplay } from "./display";
 import { describe, detailUrl, label, money } from "./catalogDesign";
 import { publicId } from "./journey";
 import type { components } from "./accounts.generated";
@@ -16,26 +16,86 @@ type Target = { market: string; shipTo: string; currency: string };
 
 type Model = { id: string; page: Page; target?: Target; resolve?: boolean; gone?: boolean };
 
+/** What a page says about a model by its code. Without a title the catalog did not give the name. */
+type Name = { title: string | null; about?: string; form?: string };
+/** The models whose names this page shows, one shelf for each market and language. */
+const shelves = new Map<string, ReturnType<typeof openShelf>>();
+
+/** One clock keeps all names of a shelf. The short question goes out for one model alone: its tag names the state of the whole catalog, and a
+ * name changes only with that state. */
+function openShelf(page: Page, close: () => void) {
+  const tellers = new Map<string, Set<(name?: Name) => void>>();
+  let names: Record<string, Name & { until: number }> = {}, asking = false, watch: ReturnType<typeof watchDisplay<Awaited<ReturnType<typeof read>>>> | undefined;
+  const tell = (code: string) => { for (const one of tellers.get(code) ?? []) one(names[code]); };
+  async function read(signal: AbortSignal) {
+    const reader = catalog(location.origin), last = names, start = performance.now(), tr = page.lang === "tr";
+    let lost = false;
+    // A round that was cut short leaves names behind. One whose time is over goes at once, and so does one that nobody shows.
+    names = Object.fromEntries(Object.entries(last).filter(([code,name]) => tellers.has(code) && name.until > start));
+    for (const code of Object.keys(last)) if (!names[code]) tell(code);
+    async function look(code: string) {
+      try {
+        const row = await reader.product(page, code, signal), { brand, model, form } = row.data!.variant;
+        const weight = row.data!.fields?.find(field => field.value.kind === "weight");
+        // What kind of headphone it is, and its weight when the catalog knows it.
+        const about = [label("form", form, tr), weight && describe(weight, tr, form)?.value].filter(Boolean).join(" · ");
+        return { title:brand + " " + model, about, form, until:start + displayTime(row) };
+      } catch (error) {
+        signal.throwIfAborted();
+        // A lost answer takes no name away before its time, and it is asked for again.
+        const known = names[code], gone = told(error);
+        lost ||= !gone;
+        return known?.title && known.until > performance.now() && !gone ? known : { title:null, until:Infinity };
+      }
+    }
+    const rows = await Promise.all([...tellers.keys()].map(async code => {
+      const name = await look(code);
+      // A slow answer holds back no other name.
+      if (names[code]?.title !== name.title) { names[code] = name; tell(code); }
+      return [code, name] as const;
+    }));
+    names = Object.fromEntries(rows);
+    // A model that left the catalog has no tag. One of the others speaks for all.
+    return { names, asked:lost ? [] : reader.asked.filter(one => one.tag).slice(0,1), remaining:Math.min(300_000, ...rows.map(([,name]) => name.until - start)) };
+  }
+  /** Reads the names that are not known yet, once for all models that join in one step. */
+  function ask() {
+    if (asking) return;
+    asking = true;
+    queueMicrotask(() => {
+      asking = false;
+      if (!tellers.size) return;
+      // No short question tells a name that nobody has read. The names on the page stay meanwhile.
+      if (watch) watch.again(false,{ names, asked:[], remaining:0 });
+      else watch = watchDisplay(read, shown => { if (!shown) names = {}; for (const code of tellers.keys()) tell(code); });
+    });
+  }
+  return (code: string, one: (name?: Name) => void) => {
+    const known = tellers.get(code), all = known ?? new Set();
+    tellers.set(code, all.add(one));
+    // A name that another row waits for is on its way.
+    if (names[code]) one(names[code]); else if (!known) ask();
+    return () => {
+      if (all.delete(one) && !all.size) tellers.delete(code);
+      if (!tellers.size) { watch?.(); watch = undefined; close(); }
+    };
+  };
+}
+
 function useModel({ id, page, target, resolve = false }: Model) {
   const code = publicId(id);
   const { market, shipTo, currency } = target ?? page;
   const { lang } = page;
   const key = JSON.stringify([code,market,shipTo,currency,lang]);
-  const [record, setRecord] = useState<{ key:string; title:string | null; about?:string; form?:string }>();
+  const [record, setRecord] = useState<{ key: string; name?: Name }>();
   useEffect(() => {
     if (!code || !resolve) return;
-    const api = catalog(location.origin);
-    return watchDisplay(async signal => {
-      const row = await api.product({ market, shipTo, currency, lang }, code, signal);
-      const { brand, model, form } = row.data!.variant, tr = lang === "tr";
-      const weight = row.data!.fields?.find(field => field.value.kind === "weight");
-      // What kind of headphone it is, and its weight when the catalog knows it.
-      const about = [label("form", form, tr), weight && describe(weight, tr, form)?.value].filter(Boolean).join(" · ");
-      return { title:brand + " " + model, about, form, remaining:displayTime(row) };
-    }, (value, error) => setRecord(value ? { key,title:value.title,about:value.about,form:value.form } : error ? {key,title:null} : undefined));
+    const place = JSON.stringify([market,shipTo,currency,lang]);
+    if (!shelves.has(place)) shelves.set(place, openShelf({ market, shipTo, currency, lang }, () => shelves.delete(place)));
+    return shelves.get(place)!(code, name => setRecord(last => last?.key === key && last.name === name ? last : { key, name }));
   }, [code, resolve, market, shipTo, currency, lang, key]);
   const href = code && detailUrl({ lang, market, shipTo, currency }, code);
-  const known = resolve && code && record?.key===key ? record : undefined;
+  const known = resolve && code && record?.key === key ? record.name : undefined;
   return { href, title:known?.title, about:known?.about, form:known?.form };
 }
 

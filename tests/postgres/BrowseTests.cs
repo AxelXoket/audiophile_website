@@ -122,6 +122,45 @@ public sealed partial class CatalogTests
         await app.StopAsync(Cancel);
     }
 
+    // An open page asks with the tag of its last answer. The clocks of the service and of the database both move between two reads, and neither
+    // is news. Only the real catalog counts the window of a list by the clock of the database.
+    [Fact]
+    public async Task AnUnchangedCatalogAnswersItsOwnTagInAFewBytes()
+    {
+        var db = await Published();
+        await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
+        await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task<(int Status, string? Tag, long Length)> Ask(string route, string? tag = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, route);
+            if (tag != null) request.Headers.TryAddWithoutValidation("If-None-Match", tag);
+            using var response = await client.SendAsync(request, Cancel);
+            return ((int)response.StatusCode, response.Headers.ETag?.ToString(), (await response.Content.ReadAsByteArrayAsync(Cancel)).Length);
+        }
+        string[] routes = ["products" + DestinationQuery, "products" + DestinationQuery + "&limit=2", "products" + DestinationQuery + "&limit=2&page=2",
+            "search" + DestinationQuery + "&q=hifiman", "filters" + DestinationQuery, "products/he1000-stealth" + DestinationQuery,
+            "products/he1000-stealth/offers" + DestinationQuery, "products/he1000-stealth/measurements" + DestinationQuery];
+        var tags = new Dictionary<string, string?>();
+        foreach (var route in routes)
+        {
+            var (status, tag, length) = await Ask(route);
+            Assert.Equal(200, status);
+            Assert.True(tag != null && length > 0, route);
+            for (int i = 0; i < 2; i++)
+            {
+                await Task.Delay(20, Cancel);
+                Assert.Equal((304, tag, 0L), await Ask(route, tag));
+            }
+            tags[route] = tag;
+        }
+        // A new publication is another state of the catalog, whatever it changed.
+        await using var writer = await fixture.Connect(db, "test_projection");
+        Assert.True(await PublishAsync(writer, Seed with { PublicationVersion = Seed.PublicationVersion + 1 }, Cancel));
+        foreach (var route in routes) Assert.Equal(200, (await Ask(route, tags[route])).Status);
+    }
+
     [Fact]
     public async Task ANumberOpensTheSamePageAsTheCursors()
     {

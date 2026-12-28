@@ -286,8 +286,12 @@ export async function verifyRows(ctx, {origin, render, samplePhotos, pack, asOf,
     assert.equal(await cards.count(),0);
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
     const resumed=await cardHeight();
+    // One failed check keeps the cards. They leave when their time ends.
     denied=true;
     await page.clock.fastForward(15100);
+    await page.waitForTimeout(200);
+    assert.ok(await cards.count());
+    for(let i=0;i<20&&!await page.getByRole("alert").count();i++){await page.clock.fastForward(15100);await page.waitForTimeout(100);}
     await page.getByRole("alert").waitFor();
     assert.equal(await cards.count(),0);
     denied=false;

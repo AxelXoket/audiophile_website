@@ -103,7 +103,7 @@ export function usePlayback() {
 }
 export type Playback = ReturnType<typeof usePlayback>;
 
-export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; playback: Playback}) {
+export function Starlight({tr, playback}: {tr: boolean; playback: Playback}) {
   const frame = useRef<HTMLElement>(null);
   const { auto, setAuto, clock } = playback;
   const [index, select] = useState(() => clock.current.index);
@@ -122,7 +122,7 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
   const available = collection.map((_, n) => (n + index + 1) % collection.length)
     .filter(n => n !== index && !failures.includes(n));
   const next = available[0] as number | undefined;
-  const playing = ready && auto && !focused && !pointing && !reduced && inView && visible && state === "ready";
+  const playing = auto && !focused && !pointing && !reduced && inView && visible && state === "ready";
 
   useEffect(() => {
     const node = frame.current!;
@@ -201,11 +201,10 @@ export function Starlight({tr, ready, playback}: {tr: boolean; ready: boolean; p
     }
   }
 
-  const locked = !ready || reduced || state !== "ready";
+  const locked = reduced || state !== "ready";
   const action = state === "pending" ? (tr ? "Görsel bekleniyor" : "Waiting for illustration")
     : state === "error" ? (tr ? "Hareket kullanılamıyor" : "Motion unavailable")
     : reduced ? (tr ? "Hareket azaltma açık" : "Reduced motion enabled")
-    : !ready ? (tr ? "Hareket duraklatıldı" : "Motion paused")
     : auto ? (tr ? "Işığı ve kulaklık geçişlerini durdur" : "Pause light and headphones")
     : (tr ? "Işığı ve kulaklık geçişlerini başlat" : "Play light and headphones");
   const name = current.brand + " " + current.model;

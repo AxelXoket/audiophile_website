@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: The Audiophile Catalog
-  version: 1.27.0
+  version: 1.28.0
   description: The synthetic flag identifies the demo and its sample offers.
 servers:
   - url: /api/v1
@@ -10,6 +10,7 @@ paths:
     get:
       operationId: listProducts
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -28,12 +29,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Products'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /products/{id}:
     get:
       operationId: getProduct
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -42,12 +46,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Product'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /products/{id}/measurements:
     get:
       operationId: getMeasurements
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -56,12 +63,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Measurements'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /products/{id}/offers:
     get:
       operationId: getOffers
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -71,6 +81,8 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Offers'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /products/{id}/price-history:
@@ -79,6 +91,7 @@ paths:
       deprecated: true
       description: Returns an empty offer list for an existing product. Use getOffers for current prices.
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -88,6 +101,8 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Offers'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /search:
@@ -95,6 +110,7 @@ paths:
       operationId: searchProducts
       description: Prefer catalog identifiers and spelling corrections. For queries without digits, match all terms left after stop word removal within one approved document in the requested language.
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -114,12 +130,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Products'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /filters:
     get:
       operationId: getFilters
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -135,12 +154,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Filters'
+        '304':
+          $ref: '#/components/responses/Same'
         default:
           $ref: '#/components/responses/Problem'
   /comparisons:
     post:
       operationId: compareProducts
       parameters:
+        - $ref: '#/components/parameters/known'
         - $ref: '#/components/parameters/lang'
         - $ref: '#/components/parameters/market'
         - $ref: '#/components/parameters/shipTo'
@@ -163,6 +185,9 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Products'
+        '412':
+          $ref: '#/components/responses/Problem'
+          description: The tag in If-None-Match still holds. A comparison is a POST, so it cannot answer 304.
         default:
           $ref: '#/components/responses/Problem'
   /media/products/{id}/{hash}.jpg:
@@ -202,6 +227,11 @@ paths:
           description: All download slots are busy or the catalog read failed. The server checks capacity before looking up the photo.
 components:
   parameters:
+    known:
+      name: If-None-Match
+      in: header
+      description: The ETag of an earlier answer to the same request.
+      schema: { type: string, maxLength: 80 }
     lang:
       name: lang
       in: query
@@ -306,7 +336,15 @@ components:
         type: array
         maxItems: 16
         items: { type: string, minLength: 1, maxLength: 100, examples: [over-ear, on-ear, in-ear, wireless-in-ear] }
+  headers:
+    ETag:
+      description: Two answers with one tag show the same content until the same evidence ends. The times of the read and the cursor are no part of it.
+      schema: { type: string }
   responses:
+    Same:
+      description: The tag in If-None-Match still holds. The earlier answer stays valid until its own displayUntil, and this answer has no body.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
     Problem:
       description: Invalid input, missing resource, stale page or unavailable data. Status codes include 400, 404, 409, 413, 415, 422 and 503.
       content:
@@ -319,6 +357,8 @@ components:
               title: { type: string }
     Product:
       description: Product response.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
       content:
         application/json:
           schema:
@@ -329,6 +369,8 @@ components:
                     $ref: '#/components/schemas/Product'
     Products:
       description: Product list.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
       content:
         application/json:
           schema:
@@ -339,6 +381,8 @@ components:
                     $ref: '#/components/schemas/Products'
     Measurements:
       description: Measurements response.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
       content:
         application/json:
           schema:
@@ -349,6 +393,8 @@ components:
                     $ref: '#/components/schemas/Measurements'
     Offers:
       description: Offers response.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
       content:
         application/json:
           schema:
@@ -359,6 +405,8 @@ components:
                     $ref: '#/components/schemas/Offers'
     Filters:
       description: Filters response.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
       content:
         application/json:
           schema:

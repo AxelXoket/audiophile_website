@@ -134,6 +134,12 @@ export function browseUrl(page: Page, changes: Partial<Page>) {
   return "/" + query.lang + "/catalog?" + publicQuery(query);
 }
 
+/** The page that sets models of one market beside each other, in the order they are given. */
+export function compareUrl(page: Page, ids: string[]) {
+  const { market, shipTo, currency, lang } = page;
+  return "/" + lang + "/compare?" + publicQuery({ market, shipTo, currency, lang }) + ids.map(id => "&id=" + encodeURIComponent(id)).join("");
+}
+
 export const cardAnchor = (id: string) => "card-" + productId(id);
 
 // Find the exact variant in the same result page that the link opens. A similar model never qualifies.

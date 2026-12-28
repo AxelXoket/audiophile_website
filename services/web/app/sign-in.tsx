@@ -455,7 +455,7 @@ export function SignIn({ target, mode, legacy, playback, identity, reason = "", 
     </a>}
   </div>;
   return <>
-    {playback && <Starlight tr={tr} ready={ready} playback={playback}/>}
+    {playback && <Starlight tr={tr} playback={playback}/>}
     <div className={playback ? c.sheet + " " + entry.glass : c.sheet}>
       {form}
       {legacy && <small className={c.state}>{identity}</small>}

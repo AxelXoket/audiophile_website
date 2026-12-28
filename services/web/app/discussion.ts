@@ -1,11 +1,10 @@
-import { exact, integer, uuid, validDate } from "./account.ts";
+import { exact, integer, uuid, validDate, type Login } from "./account.ts";
 import type { components } from "./accounts.generated";
 
 type Schemas = components["schemas"];
 export type Comment = Schemas["GuestMessage"] | Schemas["MemberMessage"];
 export type Thread = Schemas["GuestThread"] | Schemas["MemberThread"];
 export type Outcome = "done" | "name" | "wait" | "gone";
-type Session = { csrf: string; tag: string };
 export type Write = { method: "PUT" | "DELETE"; id: string; like: boolean; report?: boolean } |
   { method: "POST"; body: Schemas["PostedComment"] };
 
@@ -36,16 +35,18 @@ export function readThread(value: unknown, member: boolean, parent: string | nul
   return value as Thread;
 }
 
-export function discussion(product: string, send: typeof fetch, lifetime: AbortSignal, expired?: () => void) {
+/** The conversation about one product. It speaks in the name of the login that `who` gives, and as a guest without one. */
+export function discussion(product: string, send: typeof fetch, lifetime: AbortSignal, who: () => Login | null, expired?: () => void) {
   const scope = new AbortController();
   const signal = AbortSignal.any([lifetime, scope.signal]);
-  let timer: ReturnType<typeof setTimeout>;
+  let timer: ReturnType<typeof setTimeout>, ends = Infinity;
   signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   const path = "comments/" + encodeURIComponent(product);
-  let session: Session | undefined, refused = false;
+  let refused = false;
+  const expire = () => { scope.abort(); expired?.(); };
   async function call(route: string, change?: Write) {
     signal.throwIfAborted();
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]), session = who();
     const headers = new Headers();
     if (session) headers.set("X-Session-Scope", session.tag);
     if (change) {
@@ -57,7 +58,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
       body: change?.method === "POST" ? JSON.stringify(change.body) : undefined,
       signal: deadline, credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store" });
     deadline.throwIfAborted();
-    if (response.status === 401 && route !== "me") { refused = true; scope.abort(); }
+    if (response.status === 401) { refused = true; scope.abort(); }
     signal.throwIfAborted();
     check(response.headers.get("cache-control")?.split(",").some(v => v.trim() === "no-store"));
     return response;
@@ -73,32 +74,23 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
     /** The server no longer knows the session. A passed deadline closes the conversation without this. */
     get signedOut() { return refused; },
     close() { scope.abort(); },
-    /** The tag of the session, which changes with its cookie. Null means a guest. */
-    async begin() {
-      const reply = await call("me");
-      if (reply.status === 401) { session = undefined; return null; }
-      const data = await read(reply);
-      const tag = reply.headers.get("X-Session-Scope");
-      check(tag && /^[A-F0-9]{64}$/.test(tag) && exact(data, ["csrfToken","plan"]) &&
-        typeof data.csrfToken === "string" && data.csrfToken.length > 0);
-      session = { csrf: data.csrfToken, tag };
-      return tag;
-    },
+    /** The timer of the deadline may stand still while the computer sleeps. */
+    wake() { if (!signal.aborted && Date.now() >= ends) expire(); },
     /** Null means that the parent or the cursor was deleted or hidden since the last read. */
     async list(parent: string | null, after: string | null) {
       const query = new URLSearchParams();
       if (parent) query.set("parent", parent);
       if (after) query.set("after", after);
-      const route = (session ? "member-" : "") + path + (query.size ? "?" + query : "");
+      const member = !!who(), route = (member ? "member-" : "") + path + (query.size ? "?" + query : "");
       const start = performance.now();
       const wall = Date.now();
       const response = await call(route);
       if ((parent || after) && [404,409].includes(response.status)) return null;
-      const page = readThread(await read(response), !!session, parent);
+      const page = readThread(await read(response), member, parent);
       if ("remainingMs" in page && expired) {
         const left = page.remainingMs - Math.ceil(Math.max(performance.now() - start, Date.now() - wall));
-        const expire = () => { scope.abort(); expired(); };
         clearTimeout(timer);
+        ends = Date.now() + left;
         if (left <= 0) { expire(); signal.throwIfAborted(); }
         else timer = setTimeout(expire, left);
       }

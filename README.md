@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2354_passed-success?style=flat-square" alt="2354 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-336_passed-success?style=flat-square" alt="336 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2370_passed-success?style=flat-square" alt="2370 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-368_passed-success?style=flat-square" alt="368 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -33,6 +33,12 @@ The Audiophile Catalog helps a listener identify an exact headphone, compare it 
 The site is live at [audiophilecatalog.com](https://audiophilecatalog.com). It runs on one Windows computer today, with a database that stays. Prices and stock stay empty until a store feed is connected.
 
 ## What's New
+
+29 December 2026:
+
+- **Page numbers.** The catalog leads back and on by number, and a row of the wide list opens its model from any empty place.
+- **Quiet pages.** An open page asks every 15 seconds whether its content still holds and redraws only what has changed. A look at another tab leaves everything in place.
+- **One press, one wait.** A bookmark, a comment and each button of the account page wait for their own request alone.
 
 27 December 2026:
 
@@ -210,13 +216,13 @@ The [catalog API guide](services/public-api/README.md) covers filters, search, p
 
 ## Verification
 
-The full run on 28 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
+The full run on 29 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,354 passed |
+| Database and service tests | 2,370 passed |
 | Catalog checks | No failures |
-| Web unit tests | 336 passed |
+| Web unit tests | 368 passed |
 | Content tests | 45 passed |
 | Browser checks | 18 separate checks passed |
 | Complete site over HTTPS | 2 passed |

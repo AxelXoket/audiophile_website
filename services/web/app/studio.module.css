@@ -25,12 +25,14 @@ a.switchEntry,.plans a{color:var(--signal)}
 .paths a:focus-visible h2{color:var(--signal)}
 @media(hover:hover){.paths a:hover svg{transform:translateX(4px)}.paths a:hover h2,.body a:hover{color:var(--signal)}}
 .paths p{font-size:16px;max-width:38ch}
-.paths a:before,.paths a:after{content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;opacity:0;padding:1.5px;mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);mask-composite:exclude;background:conic-gradient(from var(--ring),var(--tide));transition:opacity .24s}
-.paths a:before{inset:-4px;padding:4px;filter:blur(6px)}
-@keyframes sweep{from{--ring:0deg}to{--ring:360deg}}
+/* The light around a card is the one of the catalog. The card itself lies under it here, so a plate in its colour covers the middle. */
+.paths a{isolation:isolate}
+.paths i::before{opacity:0;transition:opacity .24s}
+.paths i:first-of-type{inset:-4px}
+.paths i+i::after{content:"";position:absolute;inset:1.5px;border-radius:7.5px;background:var(--ground)}
 @media(hover:hover) and (pointer:fine){
- .paths a:hover{transform:translateY(-3px);animation:sweep 3.6s linear infinite}
- .paths a:hover:before{opacity:.32}.paths a:hover:after{opacity:1}
+ .paths a:hover{transform:translateY(-3px)}
+ .paths a:hover i::before{opacity:1}.paths a:hover i:first-of-type::before{opacity:.2}
 }
 .tail{border-top:1px solid var(--line);padding-block:16px;gap:0 28px}.tail a:last-child{margin-left:auto}
 .links{margin:18px 0;gap:10px}.links a,.links button{padding:10px 16px}
@@ -94,6 +96,10 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .status output{display:flex;align-items:center;gap:10px;margin-right:auto}
 .status output:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--signal)}
 .status button{margin:0}
+/* The reader left the tab. What is private stays in its place, out of sight, until the same sign-in is confirmed. */
+.desk[data-away]{.body{position:relative}.body>:not(h1,.eyebrow,.plans,.back),h1 span,.side span{visibility:hidden}}
+/* The wait stands under the heading. It stays in the window of a reader who has scrolled past that, except over the plans, which stay in sight. */
+.back{position:absolute;inset-inline:0;height:calc(100% - 134px);pointer-events:none;animation:late .4s step-end both;>*{pointer-events:auto}&:not(:has(~.plans))>*{position:sticky;top:120px}}
 .report{margin:14px 0}.report h3{font-size:21px;margin-block:12px}
 .report a{color:var(--signal);margin-right:8px}
 .paths,.plans{grid-template-columns:repeat(2,minmax(0,1fr))}

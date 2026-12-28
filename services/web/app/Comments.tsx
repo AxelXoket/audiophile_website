@@ -4,6 +4,8 @@ import { Pending, Send } from "./Pending";
 import { Fold } from "./Story";
 import c from "./studio.module.css";
 import { flushSync } from "react-dom";
+import type { Login } from "./account";
+import { hold, share } from "./display";
 import { discussion, type Comment, type Thread, type Write } from "./discussion";
 
 // `unsure` holds the words whose answer was lost: they may be saved already.
@@ -15,42 +17,42 @@ type Drafts = Map<string, Draft>;
 // The session that wrote the unsent words of a page. Null stands for a guest.
 const owners = new WeakMap<Drafts, string | null>();
 
-/** Call `leave` when the page hides or the account changes, and `enter` whenever the page may show private words. */
-function watchVisit(leave: () => void, enter = () => {}) {
-  const changes = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("account-change");
-  const resume = () => { if (!document.hidden) enter(); };
-  const refresh = () => { leave(); resume(); };
-  changes?.addEventListener("message", refresh);
-  window.addEventListener("pagehide", leave);
-  window.addEventListener("pageshow", resume);
-  document.addEventListener("visibilitychange", refresh);
-  resume();
-  return () => {
-    changes?.close();
-    window.removeEventListener("pagehide", leave);
-    window.removeEventListener("pageshow", resume);
-    document.removeEventListener("visibilitychange", refresh);
-  };
-}
-
-/** Unsent words by product and comment. The page owns them, so they outlive a closed card, a view and a short outage. */
+/** Unsent words by product and comment. The page owns them, so they outlive a closed card, a view, a look at another tab and a short outage.
+ * They end with the login that wrote them and with a page that the browser freezes. */
 export function useDrafts(): Drafts {
   const [drafts] = useState(() => new Map<string, Draft>());
-  useEffect(() => watchVisit(() => drafts.clear()), [drafts]);
+  useEffect(() => {
+    const changes = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("account-change"), clear = () => drafts.clear();
+    changes?.addEventListener("message", clear);
+    window.addEventListener("pagehide", clear);
+    return () => { changes?.close(); window.removeEventListener("pagehide", clear); };
+  }, [drafts]);
   return drafts;
 }
 
-/** The panel of the comments. It outlives the conversation inside, which starts over when the account changes. On a page that still
+/** Who reads the page, as its account read it: nobody knows yet, a guest, or a login. The comments ask for nothing of that themselves. */
+export type Reader = { login?: Login | null; offline: boolean; renew: () => void };
+
+/** The panel of the comments. It outlives the conversation inside, which starts over with another login. On a page that still
     `waits` for its content the heading alone stands, so nothing below it moves later. */
-export function Comments({ product, drafts, tr = false, waits }: { product: string; drafts: Drafts; tr?: boolean; waits?: boolean }) {
-  const [epoch, reset] = useState(0);
-  const [visible, show] = useState(false);
+export function Comments({ product, drafts, reader, tr = false, waits }: { product: string; drafts: Drafts; reader: Reader; tr?: boolean; waits?: boolean }) {
+  const [frozen, freeze] = useState(true);
+  const [open, turn] = useState(false);
   const [count, tell] = useState<string>();
   const inside = useRef<HTMLElement>(null);
-  // The page notes the place of its reader before it hides. It has to hear of that first, so the comments listen only once it has started.
-  useEffect(() => waits ? undefined : watchVisit(() => flushSync(() => { show(false); reset(value => value + 1); }), () => show(true)), [waits]);
-  return <Fold name={product + "/comments"} title={tr ? "Yorumlar" : "Comments"} label={tr ? "Ürün yorumları" : "Product comments"} look={c.discussion} count={count} inside={inside}>
-    {visible && <Discussion key={product + ":" + epoch} product={product} drafts={drafts} tr={tr} inside={inside} tell={tell}/>}
+  useEffect(() => {
+    if (waits) return;
+    // The page notes the place of its reader before it freezes. It has to hear of that first, so the comments listen only once it has started.
+    const leave = () => flushSync(() => freeze(true)), enter = () => freeze(false);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", enter);
+    enter();
+    return () => { window.removeEventListener("pagehide", leave); window.removeEventListener("pageshow", enter); };
+  }, [waits]);
+  const { login, offline } = reader;
+  return <Fold name={product + "/comments"} title={tr ? "Yorumlar" : "Comments"} label={tr ? "Ürün yorumları" : "Product comments"} look={c.discussion} count={count} inside={inside} turned={turn}>
+    {frozen ? null : login === undefined && !offline ? <Pending tr={tr} compact/> :
+      <Discussion key={product + ":" + (login ? login.tag : login)} product={product} drafts={drafts} reader={reader} tr={tr} inside={inside} open={open} tell={tell}/>}
   </Fold>;
 }
 
@@ -129,8 +131,8 @@ function Composer({ at, claim, myName, draft, reply = false, send, tr, submit, c
   </form>;
 }
 
-function Discussion({ product, drafts, tr, inside, tell }: {
-  product: string; drafts: Drafts; tr: boolean; inside: RefObject<HTMLElement | null>; tell: (count?: string) => void;
+function Discussion({ product, drafts, reader, tr, inside, open:shown, tell }: {
+  product: string; drafts: Drafts; reader: Reader; tr: boolean; inside: RefObject<HTMLElement | null>; open: boolean; tell: (count?: string) => void;
 }) {
   const [branches, display] = useState<Record<string, Branch>>({});
   const [client, setClient] = useState<Api>();
@@ -147,9 +149,14 @@ function Discussion({ product, drafts, tr, inside, tell }: {
   const revision = useRef(0);
   // The field that is due the keyboard when it appears: its button was pressed, or it was in use when the conversation closed.
   const due = useRef<{ at: string; field: string; back: boolean } | undefined>(undefined);
+  // Whether this conversation has told its number once.
+  const counted = useRef(false);
   // The reply that is open now, for an answer that arrives later.
   const answering = useRef(replying);
   answering.current = replying;
+  const latest = useRef({ reader, shown });
+  latest.current = { reader, shown };
+  const wake = useRef(() => {});
 
   const gone = tr ? "Bu yorum artık yok." : "This comment is no longer available.";
   const saved = tr ? "Kaydedildi. Liste birazdan yenilenir." : "Saved. The list will refresh shortly.";
@@ -200,9 +207,10 @@ function Discussion({ product, drafts, tr, inside, tell }: {
     for (const [key,branch] of kept) open.current.set(key,{ pages:1, ...open.current.get(key), last:branch.items.at(-1)?.id });
     const missing = found.filter(([,branch]) => !branch).map(([key]) => key);
     for (const key of missing) open.current.delete(key);
-    flushSync(() => display(shown => Object.fromEntries([
+    flushSync(() => display(shown => share(shown,Object.fromEntries([
       ...Object.entries(shown).filter(([key]) => open.current.has(key) && !keys.includes(key)), ...kept
-    ])));
+    ]))));
+    hold(inside.current,false);
     return missing;
   }
   /** Shows the list as it is after an action. A second action that ends meanwhile makes the read old, and it starts again. */
@@ -212,7 +220,7 @@ function Discussion({ product, drafts, tr, inside, tell }: {
     return missing;
   }
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = new AbortController(), { login } = latest.current.reader, session = login ? login.tag : null;
     let active = true;
     function shut() {
       const out = api.signedOut;
@@ -221,23 +229,24 @@ function Discussion({ product, drafts, tr, inside, tell }: {
       controller.abort();
       close(out ? tr ? "Oturumun sona erdi." : "Your session ended." :
         tr ? "Yorumlar alınamadı. Yeniden açmayı dene." : "Comments unavailable. Reopen this discussion.", out);
+      hold(inside.current,false);
     }
-    const api = discussion(product, fetch, controller.signal, () => {
+    const api = discussion(product, fetch, controller.signal, () => latest.current.reader.login ?? null, () => {
       if (!active) return;
       active = false;
+      hold(inside.current,true);
       flushSync(() => { close(); retry(value => value + 1); });
     });
     let timeout: number, missed = 0, ready = false, news = false;
+    /** Nobody reads a closed panel or a hidden page. A closed panel has its first read for the number in its heading. */
+    const asleep = () => document.hidden || !latest.current.shown && counted.current;
     async function load(initial: boolean) {
+      window.clearTimeout(timeout);
+      if (asleep()) return;
       const started = revision.current;
       try {
-        if (initial) {
-          // A guest, a new session and another account do not find the words of the session before.
-          const session = await api.begin();
-          if (owners.get(drafts) !== session) { drafts.clear(); reply(undefined); }
-          owners.set(drafts,session);
-        }
         const drawn = await sync(api);
+        counted.current = true;
         if (!active) return;
         missed = 0;
         // The list that a saved comment was waiting for is here.
@@ -252,6 +261,7 @@ function Discussion({ product, drafts, tr, inside, tell }: {
       if (active) timeout = window.setTimeout(() => void load(false), news ? 0 : 15000);
       news = false;
     }
+    const awake = wake.current = () => { api.wake(); if (active) void load(!ready); };
     const hear = (event: Event) => {
       if ((event as CustomEvent).detail === api) return;
       // The words and their warning are known now, whatever becomes of the list.
@@ -259,13 +269,21 @@ function Discussion({ product, drafts, tr, inside, tell }: {
       // The first read of this view first learns who asks. The next one then follows at once.
       if (ready) void load(false); else news = true;
     };
+    // The account did not answer, so nobody knows in whose name to ask.
+    if (login === undefined) return shut();
+    // A guest, a new session and another account do not find the words of the session before.
+    if (owners.get(drafts) !== session) { drafts.clear(); reply(undefined); }
+    owners.set(drafts,session);
     written.addEventListener(product,hear);
+    document.addEventListener("visibilitychange",awake);
     display({});
     notice([]);
     run(new Set());
     void load(true);
-    return () => { active = false; window.clearTimeout(timeout); controller.abort(); written.removeEventListener(product,hear); };
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); written.removeEventListener(product,hear); document.removeEventListener("visibilitychange",awake); };
   }, [product, reload, tr]);
+  // A reader who opens the panel finds what is there and gets the news at once.
+  useEffect(() => { if (shown && counted.current) wake.current(); }, [shown]);
 
   /** Run the action of one button and show its answer next to the comment that caused it. A second press on that button waits for the first. */
   async function act(at: string, own: string, task: (api: Api) => Promise<string | void>): Promise<true | void> {
@@ -381,7 +399,8 @@ function Discussion({ product, drafts, tr, inside, tell }: {
   const member = branches[root]?.member;
   // The heading counts the comments that were read. A removed one only keeps the place of its replies.
   const read = branches[root]?.items.filter(item => item.text !== null).length;
-  useEffect(() => tell(read ? read + (branches[root].more ? "+" : "") : undefined), [read, branches[root]?.more]);
+  // The number stays in the heading while the list is read again.
+  useEffect(() => { if (branches[root]) tell(read ? read + (branches[root].more ? "+" : "") : undefined); }, [read, branches[root]?.more]);
   const wait = (at: string, own: string): Wait => ({ tr, own, sending:running.has(own + at) ? own : undefined });
   const nameOf = (item: Comment) => item.text === null ? tr ? "Silinmiş yorum" : "Removed comment" :
     "name" in item ? item.name : tr ? "Anonim" : "Anonymous";
@@ -457,7 +476,15 @@ function Discussion({ product, drafts, tr, inside, tell }: {
     {!branches[root] && !!notes.length && <div className={c.ways}>
       {notes.some(one => one.signIn) && <a href={tr ? "/tr/login" : "/en/login"}>{tr ? "Yeniden giriş yap" : "Sign in again"}</a>}
       {/* Starts over from the first page. A reply in progress waits under its comment. */}
-      <button type="button" onClick={() => { open.current = new Map([[root,{ pages:1 }]]); reply(undefined); due.current = undefined; inside.current?.focus(); retry(value => value + 1); }}>
+      <button type="button" onClick={() => {
+        open.current = new Map([[root,{ pages:1 }]]);
+        reply(undefined);
+        due.current = undefined;
+        inside.current?.focus();
+        // The account has to say anew who reads: it did not answer, or its login has ended.
+        if (reader.login === undefined || notes.some(one => one.signIn)) reader.renew();
+        retry(value => value + 1);
+      }}>
         {tr ? "Yorumları yeniden aç" : "Reopen comments"}</button>
     </div>}
     {level(root,0)}

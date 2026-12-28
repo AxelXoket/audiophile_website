@@ -27,6 +27,8 @@ const periodLabels = {
   past_due: ["Ödeme gecikti", "Payment overdue"], expired: ["Sona erdi", "Expired"],
   revoked: ["Erişim kaldırıldı", "Access revoked"], pending: ["Beklemede", "Pending"]
 } as const;
+/** How long a tab out of sight keeps what is private. */
+const kept = 5*60000;
 
 export default function Member() {
   const path = useLocation().pathname;
@@ -48,10 +50,31 @@ export default function Member() {
   const [further, setFurther] = useState<Section[]>([]);
   const active = useRef<ReturnType<typeof createAccount> | null>(null);
   const departing = useRef(false);
-  const signed = useRef(false);
+  const stage = useRef<Panel["kind"]>("loading");
+  // Ends with the sign-in on the page.
+  const session = useRef<AbortSignal | undefined>(undefined);
   const reading = useRef<{id:string; tag:string} | null>(null);
   const [tools, setTools] = useState<ReturnType<typeof actions> | null>(null);
+  // What is private is out of sight while the tab is, and until the server has named the same sign-in again. It is not thrown away for five minutes.
+  const [away, veil] = useState<"waiting" | "failed">();
+  const asked = useRef(0), stand = useRef<Element | null>(null), saves = useRef<BroadcastChannel | null>(null);
   const { area, page } = target, tr = page.lang === "tr", busy = useBusy(tr);
+
+  /** Reads the account again behind the page. The last answer says whether what is out of sight may come back. A page out of sight waits for its return. */
+  async function look() {
+    const current = active.current, ask = ++asked.current;
+    const answered = !!current && await current.renew();
+    if (current !== active.current || ask !== asked.current) return false;
+    if (document.visibilityState !== "hidden") veil(state => answered || stage.current !== "member" ? undefined : state && "failed");
+    return answered;
+  }
+
+  // A hidden field loses the focus. It takes it back with its words.
+  useEffect(() => {
+    if (away) return;
+    if (document.activeElement === document.body && stand.current instanceof HTMLElement) stand.current.focus({preventScroll:true});
+    stand.current = null;
+  }, [away]);
 
   useEffect(() => {
     reading.current = null;
@@ -65,30 +88,41 @@ export default function Member() {
     if (mode === "login" && mailConfirmed("consume")) history.replaceState({ ...history.state, registered:"mail" }, "");
     const selection = () => mode ? entryTarget(path,location.hash) : workspace(path,location.hash);
     setTarget(selection());
-    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("account-change");
+    const [channel, shelf] = typeof BroadcastChannel === "undefined" ? [null,null] :
+      ["account-change","catalog-saved"].map(name => new BroadcastChannel(name));
+    saves.current = shelf;
+    let since = 0, limit: ReturnType<typeof setTimeout> | undefined;
+    // The account lets go of the page: its view, its lists, its words, the place of the focus and every request end here.
+    const leave = () => {
+      clearTimeout(limit);
+      stand.current = null;
+      active.current?.clear();
+      active.current = null;
+    };
     const reset = () => {
       // This page hears its own sign-in. A reload here would cancel the way to the next page.
       if (departing.current) return;
-      active.current?.clear();
-      active.current = null;
+      leave();
+      veil(undefined);
       setUnread(null);
       move(0);
       setNotice("");
       if (document.visibilityState === "hidden") return;
-      if (usedChallenge()) return window.location.reload();
-      let held: AbortSignal | undefined;
       const current = createAccount(fetch, state => {
-        if (active.current !== current) return;
-        signed.current = state.kind === "member";
-        const session = signed.current ? current.session() : undefined;
+        // On the way to another page an answer that comes late changes nothing any more.
+        if (active.current !== current || departing.current) return;
+        stage.current = state.kind;
+        const now = state.kind === "member" ? current.session() : undefined;
         // News within one sign-in, such as a removed model, leaves the lists, the forms and the downloads of the page alone.
-        const same = !!session && session.signal === held;
-        held = session?.signal;
-        if (signed.current) setAgain(false);
+        const same = !!now && now.signal === session.current;
+        session.current = now?.signal;
+        if (now) setAgain(false);
         // The account drops its download cursors whenever it leaves the member view, also for a moment while it reads again.
         else setFurther([]);
         if (!same) {
           busy.clear();
+          setNotice("");
+          move(0);
           setUnread(null);
           advance(n => n + 1);
         }
@@ -122,11 +156,17 @@ export default function Member() {
             location.replace(back ?? workspaceUrl(area, page, ids)!);
             return;
           }
-          if (state.collection) move(n => n < state.collection!.length ? n : Math.max(0,n-6));
+          // A human check leaves its script behind. An account is never drawn beside it, so the page lets go of it and loads anew first.
+          if (usedChallenge()) {
+            leave();
+            return window.location.reload();
+          }
+          const rows = state.collection?.length;
+          if (rows !== undefined) move(n => Math.min(n,Math.max(0,Math.ceil(rows/6)*6-6)));
           const premium = premiumVisible(state, Date.now());
-          if (!premium || reading.current?.tag !== session!.scopeTag) reading.current = null;
+          if (!premium || reading.current?.tag !== now!.scopeTag) reading.current = null;
           // A refused step reads the account again. Here that read is a quiet one, so the lists and what else runs stay.
-          if (!same) setTools(actions({ ...session!, recheck:() => current.renew() }));
+          if (!same) setTools(actions({ ...now!, recheck:look }));
         } else setTools(null);
         // The sign-in form stays while a guest's account is read again. What was typed must not go when the tab returns.
         const form = mode || selection().area === "account";
@@ -135,18 +175,31 @@ export default function Member() {
       active.current = current;
       void current.refresh();
     };
-    const leave = () => {
-      active.current?.clear();
-      active.current = null;
-      setUnread(null);
-      move(0);
-      setNotice("");
-    };
     // Only a page restored from the back-forward cache has left and come back.
     const resume = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       departing.current = false;
       reset();
+    };
+    // The reader left the tab or came back to it.
+    const turn = async () => {
+      if (departing.current) return;
+      if (!active.current) return reset();
+      if (document.visibilityState === "hidden") {
+        // Without a first answer nothing stands here yet, and the return starts anew.
+        if (stage.current === "loading") return leave();
+        since = Date.now();
+        clearTimeout(limit);
+        // A guest has nothing to hide. A member can also have come in while the tab was out of sight.
+        limit = setTimeout(() => { if (stage.current === "member") leave(); },kept);
+        // A second look away before the answer finds the focus gone already.
+        stand.current ??= document.activeElement;
+        return veil("waiting");
+      }
+      clearTimeout(limit);
+      // A machine that slept has not run the clock of the page.
+      if (stage.current === "member" && Date.now()-since > kept) return reset();
+      await look();
     };
     const select = () => {
       reading.current = null;
@@ -157,17 +210,21 @@ export default function Member() {
       rememberGoogle("clear");
       reset();
     };
+    // A model saved or removed in another tab. A page out of sight reads the account on its return anyway.
+    if (shelf) shelf.onmessage = () => { if (stage.current === "member" && document.visibilityState !== "hidden") void look(); };
     window.addEventListener("hashchange", select);
-    document.addEventListener("visibilitychange", reset);
+    document.addEventListener("visibilitychange", turn);
     window.addEventListener("pagehide", leave);
     window.addEventListener("pageshow", resume);
     reset();
     return () => {
       channel?.close();
+      shelf?.close();
       window.removeEventListener("hashchange", select);
-      document.removeEventListener("visibilitychange", reset);
+      document.removeEventListener("visibilitychange", turn);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", resume);
+      clearTimeout(limit);
       const current = active.current;
       active.current = null;
       current?.clear();
@@ -179,7 +236,8 @@ export default function Member() {
     if (!end) return;
     const remaining = Date.parse(end) - Date.now();
     if (!(remaining > 0)) return;
-    const timer = setTimeout(() => void active.current?.refresh(true), Math.min(remaining, 2147483647));
+    // A page out of sight reads the account on its return.
+    const timer = setTimeout(() => { if (document.visibilityState !== "hidden") void active.current?.refresh(true); }, Math.min(remaining, 2147483647));
     return () => clearTimeout(timer);
   }, [view]);
 
@@ -191,32 +249,37 @@ export default function Member() {
   }
 
   const run = (thing: string, own: string, action: (controller: NonNullable<typeof active.current>) => Promise<unknown>) => busy.hold(thing, own, async () => {
-    const current = active.current;
+    const current = active.current, own = session.current;
     if (!current) return;
-    // The advice to sign in again holds the button of the way out. Both stay while that button waits.
-    if (thing !== "exit") setNotice("");
+    // What became of a press is news for the sign-in that it was made under, and for nobody after it.
+    const gone = () => current !== active.current || own !== session.current;
+    // The advice to sign in again holds the button of the way out. Both stay while that button waits, and through another try to read the account.
+    if (thing !== "exit" && thing !== "account") setNotice("");
     try {
       // A change that closed the session asks for no second try. The page already says why it closed.
-      if (await action(current) === false && current === active.current && signed.current)
+      if (await action(current) === false && !gone())
         setNotice(tr ? "Değişiklik kaydedilemedi. Yeniden dene." : "Could not save. Try again.");
     } catch (error) {
-      if (current !== active.current) return;
+      // A session that the server closed has already changed the page, and the page says why.
+      if (gone()) return;
       const status = error instanceof AccountError ? error.status : 0;
       if (status === 403) return refused(403);
-      // A closed session has already changed the page, and the page says why.
-      setNotice(status === 401 ? "" : status === 409 ? tr ? "Bu bölümü baştan indir." : "Restart this export section." :
+      setNotice(status === 409 ? tr ? "Bu bölümü baştan indir." : "Restart this export section." :
         tr ? "İstek tamamlanamadı." : "Request failed.");
     }
   });
 
   // The account is read again beside whatever else runs. The page itself says what is still missing after it.
-  const reread = () => run("account","read again",async current => { await current.renew(); });
+  const retry = <Send {...busy.send("account","read again")} onClick={() => void run("account","read again",async () => { await look(); })}>{retryName(tr)}</Send>;
   const signOut = () => run("exit","current",async () => tools?.leave("current"));
 
   function remove(button: HTMLElement, id: string) {
     void run("model " + id,"remove",async current => {
       const done = await current.setCollected(id, false);
-      if (done) passFocus(button);
+      if (done) {
+        passFocus(button);
+        saves.current?.postMessage("refresh");
+      }
       return done;
     });
   }
@@ -262,9 +325,10 @@ export default function Member() {
     view.ended ? tr ? "Oturumun sona erdi. Yeniden giriş yap." : "Your session ended. Sign in again." : "";
   const opposite = { ...page, lang:tr ? "en" as const : "tr" as const };
   const language = mode ? entryUrl(mode,{ ...target,page:opposite }) : workspaceUrl(area,opposite,target.ids);
+  const silent = tr ? "Hesap servisi şu an cevap vermiyor." : "The account service is not answering right now.";
   const identity = view.kind === "member" ? tr ? "Oturum açık" : "Signed in" :
     guest ? tr ? "Oturum kapalı" : "Signed out" :
-      view.kind === "unavailable" ? tr ? "Hesap servisi şu an cevap vermiyor." : "The account service is not answering right now." : "";
+      view.kind === "unavailable" ? silent : "";
   // A member may be known while one part of the answer is missing. Name that part and offer another read.
   const gap = view.kind !== "member" ? "" : [
     area === "collection" && !view.collection && (tr ? "Koleksiyon alınamadı" : "Collection unavailable"),
@@ -272,6 +336,8 @@ export default function Member() {
     !view.period && level
   ].filter(Boolean).join(" · ");
   const signIn = access && guest;
+  // A preview shows nothing of the member but the way to their plan.
+  const veiled = view.kind === "member" && !preview ? away : undefined;
   const heading = mode ? mode === "login" ? tr ? "Giriş yap" : "Sign in" : tr ? "Hesap oluştur" : "Create account" : title;
   const loginPage = mode && view.kind !== "member";
   const ready = !signIn && !loginPage && (guest || view.kind === "member");
@@ -291,12 +357,12 @@ export default function Member() {
         <div className={c.sheet}>
           <h1>{heading}</h1>
           {view.kind === "loading" ? <Pending tr={tr}/> :
-            <><p role="alert">{identity}</p><Send {...busy.send("account","read again")} onClick={() => void reread()}>{retryName(tr)}</Send></>}
+            <><p role="alert">{identity}</p>{retry}</>}
         </div>
       </>}
     </div> : access && view.kind === "loading" ? <><Pending tr={tr}/><div className={s.wrap + " " + c.unsettled}><h1>{title}</h1>
       {onward && <a className={m.plainLink} href={onward}>{tr ? "Devam et" : "Continue"}</a>}</div></> :
-    <div className={s.wrap + " " + c.desk}>
+    <div className={s.wrap + " " + c.desk} data-away={veiled}>
       {siblings.length > 1 && <nav className={c.side} aria-label={tr ? "Hesap bölümleri" : "Account sections"}>
         {siblings.map(key =>
           <a href={workspaceUrl(key,page,(key === "assistant" || key === "research") ? target.ids : [])!}
@@ -308,12 +374,14 @@ export default function Member() {
       <div className={c.body}>
         <span className={c.eyebrow} lang={restricted || preview ? "en" : undefined}>{restricted || preview ? "Premium" : tr ? "Dinleme alanı" : "Listening space"}</span>
         <h1>{title}{area === "collection" && view.kind === "member" && !!view.collection?.length && <span aria-hidden="true">{view.collection.length}</span>}</h1>
+        {veiled && <div className={c.back}>{veiled === "waiting" ? <Pending tr={tr} compact/> :
+          <div className={c.status}><output>{silent}</output>{retry}</div>}</div>}
         {guest && (!preview || over) && <Guest target={target} reason={over}/>}
         {preview && <Preview target={target} premium={view.kind === "loading" ? undefined : premium} guest={guest && !over}/>}
         {view.kind === "loading" ? preview && <Pending tr={tr} compact/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
           <output>{access ? identity : gap || identity}</output>
           {view.kind === "member" && access && <Send {...busy.send("exit","current")} onClick={() => void signOut()}>{tr ? "Çıkış yap" : "Sign out"}</Send>}
-          {(gap || view.kind !== "member") && <Send {...busy.send("account","read again")} onClick={() => usedChallenge() ? window.location.reload() : void reread()}>{retryName(tr)}</Send>}
+          {(gap || view.kind !== "member") && retry}
         </div>}
         {area === "premium" && guest && <p>{tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed."}</p>}
         {view.kind === "member" && <>
@@ -356,7 +424,7 @@ export default function Member() {
           {!preview && target.invalid ? <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p> :
             restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
               <a href={workspaceUrl("premium",page)!}>{tr ? "Üyeliği incele" : "View membership"}</a></p> :
-            !preview && tools && <AccountTools key={generation} busy={busy} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
+            !preview && tools && <AccountTools key={generation} away={!!away} busy={busy} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
         </>}
         {area === "premium" && <Plans target={target}/>}
         <p role="status">{told}</p>

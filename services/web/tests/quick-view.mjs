@@ -243,6 +243,10 @@ try {
         const loaded=await tall();
         denied=true;
         await page.clock.fastForward(15100);
+        await page.waitForTimeout(200);
+        assert.deepEqual([await dialog.getByRole("alert").count(),await first.count()],[0,1],"one failed check changes nothing");
+        // Without an answer the product leaves at its deadline.
+        for(let i=0;i<20&&!await dialog.getByRole("alert").count();i++){await page.clock.fastForward(15100);await page.waitForTimeout(100);}
         await dialog.getByRole("alert").waitFor();
         assert.equal(await dialog.locator("dl,figure").count(),0);
         assert.equal(await tall(),loaded,"a failed product keeps the size of the window");
