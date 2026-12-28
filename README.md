@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/models-337-4d93a9?style=flat-square" alt="337 models">
     <img src="https://img.shields.io/badge/forum_opinions-290_linked-4d93a9?style=flat-square" alt="290 linked forum opinions">
     <img src="https://img.shields.io/badge/languages-Turkish_%7C_English-a88f5f?style=flat-square" alt="Turkish and English">
-    <img src="https://img.shields.io/badge/status-pre--launch-a88f5f?style=flat-square" alt="Status: pre-launch">
+    <a href="https://audiophilecatalog.com"><img src="https://img.shields.io/badge/live-audiophilecatalog.com-a88f5f?style=flat-square" alt="Live at audiophilecatalog.com"></a>
   </p>
   <p align="center">
     <img src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10">
@@ -19,7 +19,7 @@
   </p>
   <p align="center">
     <img src="https://img.shields.io/badge/database_tests-2354_passed-success?style=flat-square" alt="2354 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-319_passed-success?style=flat-square" alt="319 web tests passed">
+    <img src="https://img.shields.io/badge/web_tests-336_passed-success?style=flat-square" alt="336 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -30,7 +30,7 @@
 
 The Audiophile Catalog helps a listener identify an exact headphone, compare it with others and see where each claim comes from. It opens with 337 models from eleven brands. Each has an illustration and specifications that link to the page they come from. 48 of them have a description in Turkish and English, 45 have forum opinions that link to the original post, and 28 have a credited video review. The catalog sells nothing.
 
-The site runs on one Windows computer today, with a database that stays. Prices and stock stay empty until a store feed is connected.
+The site is live at [audiophilecatalog.com](https://audiophilecatalog.com). It runs on one Windows computer today, with a database that stays. Prices and stock stay empty until a store feed is connected.
 
 ## What's New
 
@@ -216,9 +216,9 @@ The full run on 28 December 2026 used isolated copies, a temporary PostgreSQL 18
 | --- | --- |
 | Database and service tests | 2,354 passed |
 | Catalog checks | No failures |
-| Web unit tests | 319 passed |
+| Web unit tests | 336 passed |
 | Content tests | 45 passed |
-| Browser checks | 17 separate checks passed |
+| Browser checks | 18 separate checks passed |
 | Complete site over HTTPS | 2 passed |
 
 Run the catalog checks and PostgreSQL integration tests from the root. The PostgreSQL tests use the [original photo files](services/ingestion/README.md#product-photos) locally and do not download them.

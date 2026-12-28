@@ -249,62 +249,96 @@ export function ListPrice({ price, tr, block }: { price: Product["listPrice"]; t
   </div>;
 }
 
-/** The member's collection, read once for a page. A card, the quick view and a product page save through it. */
+/** What was pressed on one mark and is not on the list yet. It is `early` until the account answers, and `refused` once the server said no. */
+type Wish = { saved: boolean; page: Page; early?: true; refused?: true };
+
+/** The member's collection, read once for a page. A card, the quick view and a product page save through it. Each press is the matter of its
+ * own mark: the others, the top bar and the list they came from stay as they are. */
 export function useLibrary() {
   const [panel, show] = useState<Panel>({ kind:"loading" });
-  const [busy, wait] = useState(false);
-  const [failed, fail] = useState(false);
-  const { controller, saved } = useAccount(show, () => { wait(false); fail(false); });
-  const collection = panel.kind === "member" ? panel.collection : null;
+  const [, redraw] = useState(0);
+  const { current:wishes } = useRef(new Map<string, Wish>()), news = useRef(0);
+  const { controller, saved } = useAccount(view => {
+    // The account is read anew: another login, or a page on its way out. The marks of the last one go with it.
+    if (view.kind === "loading") wishes.clear();
+    show(view);
+    for (const [id,{ early, saved, page }] of [...wishes]) if (early) {
+      wishes.delete(id);
+      if (view.kind === "member" && view.collection) void send(id,saved,page);
+      else if (view.kind === "signed-out") enter(id,page);
+    }
+  },true);
+  const collection = panel.kind === "member" ? panel.collection : null, guest = panel.kind === "signed-out";
   const ids = new Set(collection?.map(item => item.variantId));
   const offline = panel.kind === "unavailable" || panel.kind === "member" && !collection;
-  async function toggle(id: string, page: Page) {
-    const api = controller.current;
-    if (busy || !api || offline) return;
-    if (!collection) {
-      // Sign-in returns to this page and, on the catalog, to the card of the pressed model.
-      // The address rule writes the place again from its parts and keeps a card for the catalog only.
-      location.assign(entryUrl("login", { area:"account", page, ids:[], back:location.pathname + location.search + "#" + cardAnchor(id) }));
-      return;
-    }
-    wait(true);
-    fail(false);
-    try {
-      const changed = await api.setCollected(id, !ids.has(id));
-      if (api !== controller.current) return;
-      if (changed) saved.current?.postMessage("refresh");
-      else fail(true);
-    } catch { if (api === controller.current) fail(true); }
-    finally { if (api === controller.current) wait(false); }
+  const wish = (id: string) => { const one = guest || offline ? undefined : wishes.get(id); return one?.refused ? undefined : one; };
+  // An early press is not sent yet, so nothing says that it is saved.
+  const has = (id: string) => { const one = wish(id); return one && !one.early ? one.saved : ids.has(id); };
+  const refused = [...wishes].filter(([id,one]) => one.refused && (guest || one.saved !== ids.has(id)));
+  function keep(id: string, wish?: Wish) {
+    if (wish) wishes.set(id,wish); else wishes.delete(id);
+    redraw(value => value + 1);
   }
-  const waiting = busy || panel.kind === "loading" || offline;
+  // Sign-in returns to this page and, on the catalog, to the card of the pressed model.
+  // The address rule writes the place again from its parts and keeps a card for the catalog only.
+  const enter = (id: string, page: Page) =>
+    location.assign(entryUrl("login", { area:"account", page, ids:[], back:location.pathname + location.search + "#" + cardAnchor(id) }));
+  async function send(id: string, wanted: boolean, page: Page) {
+    const wish: Wish = { saved:wanted, page };
+    keep(id,wish);
+    let done = false;
+    try { done = !!await controller.current?.setCollected(id,wanted); } catch { /* The mark goes back and the page says so. */ }
+    // A later press speaks for this mark now, or another login does.
+    if (wishes.get(id) !== wish) return;
+    if (!done) news.current++;
+    keep(id,done ? undefined : { ...wish, refused:true });
+    if (done) saved.current?.postMessage("refresh");
+  }
+  function toggle(id: string, page: Page) {
+    if (offline) return;
+    if (guest) return enter(id,page);
+    // Before the answer nobody knows what is saved. A second press only takes the first one back.
+    if (panel.kind === "loading") return keep(id,wishes.has(id) ? undefined : { saved:true, page, early:true });
+    void send(id,!has(id),page);
+  }
   // The top bar asks who is here. Nobody knows until the account answers.
-  return { ids, toggle, busy: waiting, reading: panel.kind === "loading", offline, failed, member: !!collection, signedIn: !!collection || (waiting ? undefined : false),
-    retry() { fail(false); void controller.current?.refresh(); } };
+  return { has, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, failed:refused.length && news.current, signedIn:collection ? true : guest ? false : undefined,
+    retry() {
+      if (offline) void controller.current?.refresh();
+      else for (const [id,{ saved, page }] of refused) if (guest) enter(id,page); else void send(id,saved,page);
+    } };
 }
 
 type Library = ReturnType<typeof useLibrary>;
 
-/** The bookmark of one model. */
+/** The bookmark of one model. It shows its press at once. Only an answer that is slow to come shows a wait, on the pressed mark alone.
+ * A press before the account has answered can only wait, and it says so at once. */
 export function Save({ library, id, name, page, tr }: { library: Library; id: string; name: string; page: Page; tr: boolean }) {
-  const saved = library.ids.has(id);
-  return <button type="button" className={s.save} disabled={library.busy}
+  const saved = library.has(id), waits = library.waits(id), [slow, wait] = useState(false);
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => wait(true),400);
+    return () => { clearTimeout(timer); wait(false); };
+  }, [waits]);
+  return <button type="button" className={s.save} disabled={library.offline}
     aria-label={name + " · " + (library.offline ? tr ? "Koleksiyon alınamadı" : "Collection unavailable" :
-      // Until the account answers, nobody is asked to sign in.
-      library.reading ? tr ? "Koleksiyon okunuyor" : "Reading the collection" : library.member ? saved ? tr ? "Koleksiyondan çıkar" : "Remove from collection" :
-      tr ? "Koleksiyona ekle" : "Save to collection" : tr ? "Kaydetmek için giriş yap" : "Sign in to save")}
-    aria-busy={library.reading || undefined} aria-pressed={saved} onClick={() => void library.toggle(id, page)}>
+      library.guest ? tr ? "Kaydetmek için giriş yap" : "Sign in to save" : saved ? tr ? "Koleksiyondan çıkar" : "Remove from collection" :
+      // Also until the account answers. Nobody is asked to sign in before that.
+      tr ? "Koleksiyona ekle" : "Save to collection")}
+    aria-busy={waits && slow || library.early(id) || undefined} aria-pressed={saved} onClick={() => library.toggle(id,page)}>
     <Icon name="save" fill={saved}/>
   </button>;
 }
 
-const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block:"nearest" });
+const intoView = (words: HTMLElement | null) => words?.parentElement?.scrollIntoView({ block:"nearest" });
 
 /** Says which of the two failed, the reading of the collection or a change to it, with the way to ask again.
     Near the pressed button, a refused change scrolls into view. A failed reading waits where it is: nobody pressed anything. */
 export function LibraryAlert({ library, tr, near }: { library: Library; tr: boolean; near?: boolean }) {
-  return (library.offline || library.failed) && <p role="alert" ref={near && library.failed ? intoView : undefined}>
-    {library.offline ? tr ? "Koleksiyon alınamadı." : "Collection unavailable." : tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}{" "}
+  // Every refusal is news again, so it brings new words. The button beside them stays, with the keyboard on it.
+  return (library.offline || !!library.failed) && <p role="alert">
+    <span key={library.failed} ref={near && library.failed ? intoView : undefined}>
+      {library.offline ? tr ? "Koleksiyon alınamadı." : "Collection unavailable." : tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}</span>{" "}
     <button type="button" onClick={library.retry}>{retryName(tr)}</button></p>;
 }
 

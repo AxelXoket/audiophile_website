@@ -473,12 +473,12 @@ try {
     await ctx.close(); return width+": "+seen.join(", ");
   });
   assert.deepEqual(ends,desks.map(width => width+": 2 0 12 0 "+(width < 600 ? "under" : "beside")+" the words, 1 0"),"the buttons of a paused watch");
-  // While the collection is read, the rim of the bookmark is an arc that turns. With reduced motion the arc stands still. The answer brings the ordinary rim back.
+  // While the answer to a press is late, the rim of the pressed bookmark is an arc that turns. With reduced motion the arc stands still. The answer brings the ordinary rim back.
   for (const [reducedMotion,turns] of [["no-preference",true],["reduce",false]]) {
-    let answer; const wait = new Promise(done => { answer = done; }), ctx = await site.context("free",{viewport:{width:1440,height:900},reducedMotion},async (request,url) => { if (url.pathname === "/api/v1/collection") await wait; }), page = await ctx.newPage();
-    await page.goto(address("/tr/catalog")); const mark = page.locator("article [class*=_save_]").first(), look = () => mark.evaluate(el => { const css = getComputedStyle(el); return [css.opacity,css.borderWidth,css.backgroundImage]; });
+    let answer; const wait = new Promise(done => { answer = done; }), ctx = await site.context("free",{viewport:{width:1440,height:900},reducedMotion},async (request,url) => { if (url.pathname === "/api/v1/collection/one") { await wait; return {status:204,headers,body:""}; } }), page = await ctx.newPage();
+    await page.goto(address("/tr/catalog")); await settled(page); await page.locator("article [class*=_save_]").first().click(); const mark = page.locator("article [class*=_save_]").first(), look = () => mark.evaluate(el => { const css = getComputedStyle(el); return [css.opacity,css.borderWidth,css.backgroundImage]; });
     await page.locator("article [class*=_save_][aria-busy=true]").first().waitFor(); await frames(page); const early = await look(); await page.waitForTimeout(150); const later = await look();
-    assert.deepEqual([early[0],early[1],early[2] !== later[2]],["1","2px",turns],"the bookmark while the collection is read "+reducedMotion);
+    assert.deepEqual([early[0],early[1],early[2] !== later[2]],["1","2px",turns],"the bookmark while its press waits "+reducedMotion);
     answer(); await page.locator("article [class*=_save_]:not([aria-busy])").first().waitFor(); await frames(page); const calm = await look(); await page.waitForTimeout(150);
     assert.deepEqual([calm[1],calm[2] === (await look())[2],calm[2] === later[2]],["1px",true,false],"the bookmark after the answer "+reducedMotion); await ctx.close();
   }

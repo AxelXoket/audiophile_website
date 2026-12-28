@@ -8,6 +8,12 @@ const ok = data => Response.json(data, {
 });
 const status = code => new Response(null, { status: code, headers });
 const base = "/api/v1";
+const tagged = (data, tag) => Response.json(data, { headers: { ...headers, "X-Session-Scope": tag.repeat(64) } });
+/** An answer that the test gives when it is time, and the moment its request came. */
+function slow() {
+  const answer = Promise.withResolvers(), started = Promise.withResolvers();
+  return { give: answer.resolve, lose: answer.reject, started: started.promise, reply: () => { started.resolve(); return answer.promise; } };
+}
 const time = Date.parse("2026-12-05T00:00:00Z");
 
 /** One panel. A second panel of the same page takes the memory of the first. */
@@ -210,7 +216,7 @@ test("a refused export keeps an open session and reads its write token again", a
   await assert.rejects(f.api.exportPage("collection"), {status:403});
   // The server still knows the session. The page stays a member page and is not told that the session ended.
   assert.equal(f.view().kind, "member");
-  assert.equal(f.history.filter(view => view.kind === "signed-out").length, 0);
+  assert.deepEqual(f.history.map(view => view.kind), ["loading", "member", "member"], "the page stays while the account is read again");
   assert.equal(f.calls.filter(call => call.path === base + "/export").length, 1);
   f.state.export = () => attachment({version:1, items:[], next:null, section:"collection"});
   await f.api.exportPage("collection");
@@ -332,23 +338,201 @@ test("a 401 in any private response clears the whole panel", async () => {
   assert.equal(await f.api.setHistory(true), false);
 });
 
-test("a delisted product remains removable and a second pending write is ignored", async () => {
-  const f = fixture();
-  const pending = Promise.withResolvers();
-  f.state.collection = [{ variantId: "old", available: false }];
-  f.state["collection/old"] = () => pending.promise;
+test("a delisted product is removed in place, by one request", async () => {
+  const f = fixture(), hold = slow();
+  f.state.collection = [{ variantId: "old", available: false }, { variantId: "other", available: true }];
+  f.state["collection/old"] = hold.reply;
   await f.api.refresh();
-  const write = f.api.setCollected("old", false);
-  assert.equal(await f.api.setCollected("old", false), false);
-  const edits = f.calls.filter(c => c.method !== "GET");
-  assert.equal(edits.length, 1);
-  assert.equal(edits[0].method, "DELETE");
-  assert.equal(edits[0].headers.get("X-CSRF-Token"), "first");
-  assert.equal(f.view().collection.length, 1);
+  const calls = f.calls.length, views = f.history.length;
+  const write = f.api.setCollected("old", false), again = f.api.setCollected("old", false);
+  await hold.started;
+  assert.equal(f.view().collection.length, 2);
+  // The server would answer another list by now. Nobody asks it.
   f.state.collection = [];
-  pending.resolve(status(204));
-  assert.equal(await write, true);
+  hold.give(status(204));
+  assert.deepEqual([await write, await again], [true, true]);
+  assert.deepEqual(f.calls.slice(calls).map(c => [c.method, c.path, c.keepalive, c.headers.get("X-CSRF-Token"), c.headers.get("X-Session-Scope")]),
+    [["DELETE", base + "/collection/old", true, "first", "A".repeat(64)]]);
+  assert.deepEqual(f.history.slice(views), [{ ...f.history[views - 1], collection: [{ variantId: "other", available: true }] }]);
+});
+
+test("a confirmed choice changes the view once, without a loading step or another read", async () => {
+  const f = fixture();
+  await f.api.refresh();
+  const calls = f.calls.length, views = f.history.length, before = f.view();
+  f.state["collection/a"] = () => status(204);
+  f.state["preferences/chat-history"] = ({ body }) => ok(JSON.parse(body));
+  assert.equal(await f.api.setCollected("a", true), true);
+  assert.equal(await f.api.setCollected("a", true), true);
+  assert.equal(await f.api.setHistory(true), true);
+  assert.deepEqual(f.calls.slice(calls).map(c => c.method + " " + c.path),
+    ["PUT " + base + "/collection/a", "PUT " + base + "/collection/a", "PUT " + base + "/preferences/chat-history"]);
+  const collection = [{ variantId: "a", available: true }];
+  assert.deepEqual(f.history.slice(views), [{ ...before, collection }, { ...before, collection }, { ...before, collection, save: true }]);
+});
+
+test("changes to different models run side by side and none is lost", async () => {
+  const f = fixture(), a = slow(), b = slow(), c = slow();
+  f.state.collection = [{ variantId: "c", available: true }];
+  Object.assign(f.state, { "collection/a": a.reply, "collection/b": b.reply, "collection/c": c.reply });
+  await f.api.refresh();
+  const writes = [f.api.setCollected("a", true), f.api.setCollected("b", true), f.api.setCollected("c", false)];
+  const refused = assert.rejects(writes[1], { status: 404 });
+  await Promise.all([a.started, b.started, c.started]);
+  // The answers come in another order than the presses, and the one in the middle is a refusal.
+  c.give(status(204));
+  assert.equal(await writes[2], true);
   assert.deepEqual(f.view().collection, []);
+  b.give(status(404));
+  await refused;
+  a.give(status(204));
+  assert.equal(await writes[0], true);
+  assert.deepEqual(f.view().collection, [{ variantId: "a", available: true }]);
+});
+
+test("of quick presses on one model only the last one follows the first", async () => {
+  // The server is asked one after the other, so its order is the order of the presses.
+  for (const [presses, sent, left] of [[[true, false], ["PUT", "DELETE"], []], [[true, false, true], ["PUT"], ["a"]],
+    [[true, false, true, false], ["PUT", "DELETE"], []]]) {
+    const f = fixture(), first = slow();
+    let asked = 0;
+    f.state["collection/a"] = () => asked++ ? status(204) : first.reply();
+    await f.api.refresh();
+    const writes = presses.map(saved => f.api.setCollected("a", saved));
+    await first.started;
+    assert.deepEqual(f.calls.filter(c => c.method !== "GET").map(c => c.method), ["PUT"]);
+    first.give(status(204));
+    assert.deepEqual(await Promise.all(writes), presses.map(() => true));
+    assert.deepEqual(f.calls.filter(c => c.method !== "GET").map(c => c.method), sent);
+    assert.deepEqual(f.view().collection.map(item => item.variantId), left);
+  }
+  // A failure in the middle settles nothing: the last press is still sent, and it alone decides.
+  const f = fixture(), first = slow();
+  let asked = 0;
+  f.state["collection/a"] = () => asked++ ? status(204) : first.reply();
+  await f.api.refresh();
+  const writes = [f.api.setCollected("a", true), f.api.setCollected("a", false)];
+  await first.started;
+  first.lose(new TypeError("network"));
+  assert.deepEqual(await Promise.all(writes), [true, true]);
+  assert.deepEqual(f.calls.filter(c => c.method !== "GET").map(c => c.method), ["PUT", "DELETE"]);
+  // The next press on that model starts afresh.
+  assert.equal(await f.api.setCollected("a", true), true);
+  assert.deepEqual(f.view().collection, [{ variantId: "a", available: true }]);
+});
+
+test("a lost connection leaves the view and the next press as they were", async () => {
+  const f = fixture();
+  await f.api.refresh();
+  const views = f.history.length;
+  f.state["collection/a"] = () => { throw new TypeError("network"); };
+  await assert.rejects(f.api.setCollected("a", true), TypeError);
+  assert.equal(f.history.length, views);
+  f.state["collection/a"] = () => status(204);
+  assert.equal(await f.api.setCollected("a", true), true);
+});
+
+test("a change goes on when the page leaves, and its answer changes nothing there", async () => {
+  const f = fixture(), hold = slow();
+  f.state["collection/a"] = hold.reply;
+  await f.api.refresh();
+  const write = f.api.setCollected("a", true);
+  await hold.started;
+  const call = f.calls.at(-1);
+  f.api.clear();
+  assert.deepEqual([call.signal.aborted, call.keepalive], [false, true]);
+  // A read of the same page is stopped, so the open signal above is no accident.
+  const read = f.api.refresh();
+  const { signal } = f.calls.at(-1);
+  f.api.clear();
+  assert.equal(signal.aborted, true);
+  hold.give(status(204));
+  assert.deepEqual([await write, await read], [false, false]);
+  assert.deepEqual(f.view(), { kind: "loading" });
+});
+
+test("a quiet read keeps the view until its answer and longer when none comes", async () => {
+  const f = fixture(), hold = slow();
+  f.state.collection = [{ variantId: "a", available: true }];
+  await f.api.refresh();
+  const views = f.history.length;
+  f.state.me = hold.reply;
+  f.state.collection = [{ variantId: "b", available: true }];
+  const read = f.api.renew();
+  await hold.started;
+  assert.equal(f.calls.at(-1).headers.get("X-Session-Scope"), null, "the question who is here names nobody");
+  assert.equal(f.history.length, views);
+  hold.give(ok({ plan: "free", csrfToken: "second" }));
+  assert.equal(await read, true);
+  assert.deepEqual(f.history.slice(views).map(view => [view.kind, view.collection]), [["member", [{ variantId: "b", available: true }]]]);
+  f.state["collection/c"] = () => status(204);
+  await f.api.setCollected("c", true);
+  assert.deepEqual(["X-CSRF-Token", "X-Session-Scope"].map(name => f.calls.at(-1).headers.get(name)), ["second", "A".repeat(64)]);
+  // Neither an account nor a list that cannot be read takes the known list away.
+  f.state.me = () => status(503);
+  const known = f.view();
+  assert.equal(await f.api.renew(), false);
+  assert.equal(f.view(), known);
+  f.state.me = { plan: "free", csrfToken: "third" };
+  f.state.collection = () => status(503);
+  await f.api.renew();
+  assert.deepEqual(f.view().collection, known.collection);
+  // Without anything on the screen the same failures are told.
+  const first = fixture();
+  first.state.me = () => status(503);
+  assert.equal(await first.api.renew(), false);
+  assert.deepEqual(first.view(), { kind: "unavailable" });
+});
+
+test("a quiet read takes the view of an ended session or another login away at once", async () => {
+  const f = fixture();
+  f.state.collection = [{ variantId: "a", available: true }];
+  await f.api.refresh();
+  let views = f.history.length;
+  const hold = slow();
+  f.state.me = () => tagged({ plan: "free", csrfToken: "other" }, "B");
+  f.state.collection = hold.reply;
+  const read = f.api.renew();
+  await hold.started;
+  assert.deepEqual(f.history.slice(views), [{ kind: "loading" }]);
+  assert.equal(f.calls.at(-1).headers.get("X-Session-Scope"), "B".repeat(64));
+  hold.give(ok([]));
+  assert.equal(await read, true);
+  assert.deepEqual(f.view().collection, []);
+  f.state.me = () => status(401);
+  views = f.history.length;
+  assert.equal(await f.api.renew(), false);
+  assert.deepEqual(f.history.slice(views), [{ kind: "signed-out", ended: true }]);
+  // A guest who comes back to the tab sees no step in between either.
+  assert.equal(await f.api.renew(), false);
+  assert.deepEqual(f.history.slice(views + 1), [{ kind: "signed-out" }]);
+});
+
+test("a read that was overtaken by a change or a later read cannot undo it", async () => {
+  const f = fixture(), list = slow();
+  await f.api.refresh();
+  f.state.collection = list.reply;
+  f.state["collection/a"] = () => status(204);
+  const read = f.api.renew();
+  await list.started;
+  assert.equal(await f.api.setCollected("a", true), true);
+  // This list was made before the change.
+  list.give(ok([{ variantId: "z", available: true }]));
+  assert.equal(await read, true);
+  assert.deepEqual(f.view().collection.map(item => item.variantId), ["z", "a"]);
+  // A read that starts after the change is believed.
+  f.state.collection = [];
+  await f.api.renew();
+  assert.deepEqual(f.view().collection, []);
+  const early = slow();
+  f.state.collection = early.reply;
+  const old = f.api.renew();
+  await early.started;
+  f.state.collection = [{ variantId: "new", available: true }];
+  assert.equal(await f.api.renew(), true);
+  early.give(ok([{ variantId: "old", available: true }]));
+  assert.equal(await old, false);
+  assert.deepEqual(f.view().collection, [{ variantId: "new", available: true }]);
 });
 
 test("saving uses the latest token and never promotes a missing item", async () => {
@@ -377,6 +561,25 @@ test("403 rechecks access but never retries a write automatically", async () => 
   assert.deepEqual(f.calls.filter(c => c.method !== "GET").map(c => c.method), ["PUT"]);
   assert.equal(premiumVisible(f.view(), time), false);
   assert.deepEqual(f.view().collection, []);
+  // The refusal belongs to one press. The page keeps its view while the account is read again.
+  assert.equal(f.history.filter(view => view.kind === "loading").length, 1);
+});
+
+test("a refusal that comes from another login ends the view of the old one", async () => {
+  const f = fixture(), hold = slow();
+  f.state.collection = [{ variantId: "old", available: true }];
+  await f.api.refresh();
+  let asked = 0;
+  f.state["collection/a"] = () => asked++ ? status(204) : status(403);
+  f.state.me = () => tagged({ plan: "free", csrfToken: "other" }, "B");
+  f.state.collection = hold.reply;
+  const views = f.history.length, first = f.api.setCollected("a", true), second = f.api.setCollected("a", false);
+  await hold.started;
+  assert.deepEqual(f.history.slice(views), [{ kind: "loading" }]);
+  hold.give(ok([]));
+  // The second press was meant for the old account. It must not reach the new one.
+  assert.deepEqual([await first, await second], [false, false]);
+  assert.deepEqual(f.calls.filter(c => c.method !== "GET").map(c => c.method), ["PUT"]);
 });
 
 test("chat retention changes only after a confirmed choice", async () => {
@@ -395,17 +598,17 @@ test("chat retention changes only after a confirmed choice", async () => {
 });
 
 test("a delayed or conflicting preference acknowledgement cannot switch the setting", async () => {
-  const f = fixture();
+  const f = fixture(), hold = slow();
   await f.api.refresh();
-  const pending = Promise.withResolvers();
-  f.state["preferences/chat-history"] = () => pending.promise;
-  const change = f.api.setHistory(true);
+  f.state["preferences/chat-history"] = hold.reply;
+  const changes = [f.api.setHistory(true), f.api.setHistory(true)].map(change => assert.rejects(change, { status: 503 }));
+  await hold.started;
   assert.equal(f.view().save, false);
-  assert.equal(await f.api.setHistory(true), false);
-  pending.resolve(ok({ save: false }));
-  await assert.rejects(change, { status: 503 });
+  hold.give(ok({ save: false }));
+  await Promise.all(changes);
   assert.equal(f.view().save, false);
   assert.equal(f.history.length, 2);
+  assert.equal(f.calls.filter(c => c.method === "PUT").length, 1);
 });
 
 const id = "01234567-89ab-4def-8222-000000000001";
@@ -490,24 +693,144 @@ test("an unexpected export envelope never advances the section cursor", async ()
   assert.deepEqual(JSON.parse(f.calls.at(-1).body), { section:"collection" });
 });
 
-for (const stage of ["me", "membership"]) {
-  test("sign-out during the " + stage + " refresh suppresses write success", async () => {
-    const f = fixture();
+test("sign-out during a change suppresses its success", async () => {
+  const f = fixture(), hold = slow();
+  await f.api.refresh();
+  f.state["collection/a"] = hold.reply;
+  const write = f.api.setCollected("a", true);
+  await hold.started;
+  f.api.clear("signed-out");
+  hold.give(status(204));
+  assert.equal(await write, false);
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
+  assert.equal(await f.api.setCollected("b", true), false);
+});
+
+test("a change that meets an ended session signs the page out", async () => {
+  const f = fixture();
+  await f.api.refresh();
+  f.state["collection/a"] = () => status(401);
+  assert.equal(await f.api.setCollected("a", true), false);
+  assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
+});
+
+test("the last of quick presses leaves with the page, and only the last", async () => {
+  for (const [presses, sent] of [[[true, false], ["PUT", "DELETE"]], [[true, false, true], ["PUT"]]]) {
+    const f = fixture(), hold = slow();
+    f.state["collection/a"] = hold.reply;
     await f.api.refresh();
-    const started = Promise.withResolvers();
-    const pending = Promise.withResolvers();
-    const previous = f.state[stage];
-    f.state["collection/a"] = () => status(204);
-    f.state[stage] = () => { started.resolve(); return pending.promise; };
-    const write = f.api.setCollected("a", true);
-    await started.promise;
-    f.api.clear("signed-out");
-    pending.resolve(ok(previous));
-    assert.equal(await write, false);
-    assert.deepEqual(f.view(), { kind: "signed-out", ended: true });
-    assert.equal(await f.api.setCollected("b", true), false);
-  });
-}
+    const writes = presses.map(saved => f.api.setCollected("a", saved));
+    await hold.started;
+    f.api.clear();
+    const edits = f.calls.filter(c => c.method !== "GET");
+    assert.deepEqual(edits.map(c => [c.method, c.keepalive, c.signal.aborted, c.headers.get("X-CSRF-Token"), c.headers.get("X-Session-Scope")]),
+      sent.map(method => [method, true, false, "first", "A".repeat(64)]));
+    hold.give(status(204));
+    assert.deepEqual(await Promise.all(writes), presses.map(() => false));
+    assert.equal(f.calls.filter(c => c.method !== "GET").length, sent.length);
+  }
+});
+
+test("a change of the old login is not shown to the next one", async () => {
+  const f = fixture(), change = slow(), who = slow();
+  await f.api.refresh();
+  f.state["collection/secret"] = change.reply;
+  const write = f.api.setCollected("secret", true);
+  await change.started;
+  f.state.me = who.reply;
+  f.state.collection = [{ variantId: "own", available: true }];
+  const read = f.api.renew();
+  await who.started;
+  // The change is confirmed while the server is asked who is here, and somebody else is.
+  change.give(status(204));
+  assert.equal(await write, true);
+  who.give(tagged({ plan: "free", csrfToken: "other" }, "B"));
+  assert.equal(await read, true);
+  assert.deepEqual(f.view().collection, [{ variantId: "own", available: true }]);
+});
+
+test("a sign-in after a guest starts from an empty screen", async () => {
+  const f = fixture(), me = f.state.me;
+  f.state.me = () => status(401);
+  await f.api.refresh();
+  const views = f.history.length;
+  f.state.me = me;
+  assert.equal(await f.api.renew(), true);
+  assert.deepEqual(f.history.slice(views).map(view => view.kind), ["loading", "member"]);
+});
+
+test("a change that the server never answers is refused after its time", async t => {
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", ms => { const limit = new AbortController(); limits.push([ms, limit]); return limit.signal; });
+  const f = fixture();
+  await f.api.refresh();
+  f.state["collection/a"] = ({ signal }) => new Promise((_, lose) => signal.addEventListener("abort", () => lose(signal.reason)));
+  const write = f.api.setCollected("a", true), refused = assert.rejects(write, { name: "TimeoutError" });
+  const [ms, limit] = limits.at(-1);
+  assert.equal(ms, 12000);
+  limit.abort(new DOMException("late", "TimeoutError"));
+  await refused;
+  assert.deepEqual(f.view().collection, []);
+});
+
+test("an acknowledgement that is still arriving when the login ends changes nothing", async () => {
+  const f = fixture(), body = Promise.withResolvers();
+  await f.api.refresh();
+  f.state["preferences/chat-history"] = () => new Response(new ReadableStream({ start(stream) { body.resolve(stream); } }),
+    { headers: { ...headers, "Content-Type": "application/json" } });
+  const change = f.api.setHistory(true), stream = await body.promise;
+  await new Promise(done => setTimeout(done));
+  f.api.clear();
+  stream.enqueue(new TextEncoder().encode('{"save":true}'));
+  stream.close();
+  assert.equal(await change, false);
+  assert.deepEqual(f.view(), { kind: "loading" });
+});
+
+test("two parts are downloaded side by side, and one part only once at a time", async () => {
+  const f = fixture(), hold = slow();
+  await f.api.refresh();
+  let held = true;
+  f.state.export = async call => {
+    const { section } = JSON.parse(call.body);
+    if (held) { held = false; await hold.reply(call); }
+    return attachment({ version: 1, section, items: [], next: null });
+  };
+  const first = f.api.exportPage("collection"), session = f.api.session();
+  await hold.started;
+  assert.equal((await f.api.exportPage("watches")).more, false);
+  await assert.rejects(f.api.exportPage("collection"), { status: 429 });
+  assert.throws(() => session.reserve(true), { status: 409 });
+  hold.give(status(204));
+  assert.equal((await first).more, false);
+  assert.equal((await f.api.exportPage("collection")).more, false);
+  session.reserve(true);
+});
+
+test("a paid request does not start while a change is on its way", async () => {
+  const f = fixture(), hold = slow();
+  await f.api.refresh();
+  f.state["collection/a"] = hold.reply;
+  const write = f.api.setCollected("a", true), session = f.api.session();
+  await hold.started;
+  assert.throws(() => session.reserve(true), { status: 409 });
+  hold.give(status(204));
+  await write;
+  session.reserve(true);
+  assert.equal(await f.api.setCollected("b", true), false);
+});
+
+test("a change leaves a download of several pages where it stands", async () => {
+  const f = fixture(), next = "saved-7";
+  await f.api.refresh();
+  f.state.export = () => attachment({ version: 1, section: "collection", items: [], next });
+  assert.equal((await f.api.exportPage("collection")).more, true);
+  f.state["collection/a"] = () => status(204);
+  await f.api.setCollected("a", true);
+  f.state.export = () => attachment({ version: 1, section: "collection", items: [], next: null });
+  await f.api.exportPage("collection");
+  assert.equal(JSON.parse(f.calls.at(-1).body).after, next);
+});
 
 test("an interrupted access check suppresses the previous write failure", async () => {
   const f = fixture();

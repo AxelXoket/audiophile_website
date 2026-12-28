@@ -345,7 +345,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .photo figcaption{position:relative;z-index:1;height:auto;min-height:var(--caption-size)}
 .save{position:absolute;top:8px;right:8px;width:44px;height:44px;z-index:2}
 :global(html[data-theme=dark]) .save:focus-visible{box-shadow:0 0 0 3px #1c1c1e,0 0 0 7px #1c1c1e}
-.site .save[aria-busy=true]{--from:var(--ring);--hold:#0000 25%,var(--signal);border-width:2px;color:var(--sub);opacity:1;animation:turn 1.1s linear infinite}
+.site .save[aria-busy=true]{--from:var(--ring);--hold:#0000 25%,var(--signal);border-width:2px;animation:turn 1.1s linear infinite}
 .save[aria-pressed=true] svg{animation:mark .39s var(--motion)}
 @keyframes mark{0%{transform:translateY(-3px)}50%{transform:translateY(2px)}100%{transform:none}}
 /* The room of one line belongs to every card, so all of them keep one size. */

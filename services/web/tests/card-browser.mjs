@@ -1460,22 +1460,19 @@ const scenarios = {
     await settle(page);
     assert.equal(await inside.evaluate(el => el.scrollTop),0,"the front shows whole when the keyboard returns to it");
   },
-  async "a bookmark says that the collection is being read and asks nobody to sign in meanwhile"() {
+  async "a bookmark rests while the collection is read and asks nobody to sign in meanwhile"() {
     const talk = conversation();
     let answer;
     talk.me = new Promise(done => { answer = done; });
     const { page } = await visit("/en/catalog",{ talk });
-    const reading = first(page).getByRole("button",{name:/Reading the collection$/});
-    await reading.waitFor();
-    assert.equal(await reading.getAttribute("aria-busy"),"true");
-    assert.ok(await reading.isDisabled());
-    assert.equal(await page.getByRole("button",{name:/Sign in to save$/}).count(),0);
-    answer();
     const save = first(page).getByRole("button",{name:/Save to collection$/});
     await save.waitFor();
-    assert.equal(await save.getAttribute("aria-busy"),null);
-    assert.ok(await save.isEnabled());
-    assert.equal(await page.getByRole("button",{name:/Reading the collection$/}).count(),0);
+    await page.waitForTimeout(600);
+    assert.deepEqual([await save.getAttribute("aria-busy"),await save.getAttribute("aria-pressed"),await save.isEnabled()],[null,"false",true]);
+    assert.equal(await page.getByRole("button",{name:/Sign in to save$/}).count(),0);
+    answer();
+    await page.locator("header").getByRole("link",{name:"Account",exact:true}).waitFor();
+    assert.deepEqual([await save.count(),await save.getAttribute("aria-busy"),await save.isEnabled()],[1,null,true]);
     await page.context().close();
   },
   async "in a list the bookmark follows the compare box"() {
@@ -1550,7 +1547,7 @@ const scenarios = {
   },
   async "a comment that leaves under a reply gives the words back"() {
     const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy"]],{ clock:true });
-    const field = page.getByLabel("Reply",{exact:true}), settled = () => page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-disabled=true]"));
+    const field = page.getByLabel("Reply",{exact:true}), settled = () => page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-busy=true]"));
     await press(note(page,1),"Reply");
     await field.fill("A long answer");
     talk.remove(uuid(1));
@@ -1572,7 +1569,9 @@ const scenarios = {
     let free;
     talk.hold = new Promise(done => { free = done; });
     await page.getByRole("button",{name:"Post reply"}).click();
-    await page.locator("section[aria-label='Product comments'] > [role=status]").filter({hasText:"Loading"}).waitFor();
+    const waits = page.locator("section[aria-label='Product comments'] button[aria-busy=true]");
+    await waits.waitFor();
+    assert.deepEqual(await waits.evaluateAll(all => all.map(button => [button.textContent.trim(),!!button.querySelector("[data-signal]"),button.nextElementSibling.textContent])),[["Post reply",true,"Loading"]]);
     free();
     await settled();
     assert.equal(talk.calls.filter(call => call.method === "POST").length,2);
@@ -1704,11 +1703,13 @@ const scenarios = {
     await note(page,2).getByRole("button",{name:"Post reply"}).dblclick();
     await press(note(page,3),"Reply");
     await field(3).fill("Second thought");
-    // The buttons say that they wait. A press changes nothing until the answer is here.
-    const hide = note(page,1).locator(":scope > div > button[aria-expanded=true]").filter({hasText:"Hide replies"});
-    assert.equal(await hide.getAttribute("aria-disabled"),"true");
-    await hide.evaluate(el => el.click());
-    assert.ok(await note(page,3).isVisible());
+    // Another comment does not wait for this answer. Its replies fold and open meanwhile.
+    await press(note(page,1),"Hide replies");
+    assert.equal(await note(page,3).count(),0);
+    await press(note(page,1),"Show replies");
+    await note(page,3).waitFor();
+    await press(note(page,3),"Reply");
+    assert.equal(await field(3).inputValue(),"Second thought");
     release();
     await note(page,4).waitFor();
     assert.equal(talk.calls.filter(call => call.method === "POST").length,1,"a double press sends one reply");
@@ -1765,6 +1766,141 @@ const scenarios = {
     }
     assert.deepEqual(talk.calls.filter(call => call.action === "/like").map(call => call.method+call.id),
       ["PUT"+uuid(2),"DELETE"+uuid(2),"PUT"+uuid(1),"DELETE"+uuid(1)]);
+  },
+  async "a press in the conversation waits inside its own button and leaves every other one alone"() {
+    for (const width of [1280,320]) {
+      const { page, talk } = await talkPage([["Ada"],["Bo"],["Cy"],["Reader Me"]],{ viewport:{width,height:900} });
+      await page.getByLabel("Comment",{exact:true}).fill("Unsent thought");
+      const heart = n => note(page,n).locator(":scope > div > button[aria-pressed]"), inside = page.locator("section[aria-label='Product comments']");
+      const places = () => inside.locator("article,form,button").evaluateAll(all => all.map(node => { const { x, y, width, height } = node.getBoundingClientRect(); return [x,y+scrollY,width,height].map(Math.round).join(" "); }));
+      const states = () => inside.locator("button").evaluateAll(all => all.filter(node => node.disabled || node.ariaDisabled || node.ariaBusy || getComputedStyle(node).opacity !== "1").map(node =>
+        [node.closest("article")?.id.at(-1),node.textContent.trim(),node.disabled && "shut",node.ariaDisabled && "rests",node.ariaBusy && "waits"].filter(Boolean).join(" ")));
+      let free;
+      talk.hold = new Promise(done => { free = done; });
+      const before = await places(), reads = talk.calls.filter(call => call.method === "GET").length;
+      await heart(1).click();
+      await page.waitForTimeout(300);
+      assert.deepEqual([await states(),await places()],[["1 Like waits"],before],"one press "+width);
+      // A second press on the same button sends nothing. One on another comment goes out at once, and so does a report of a third.
+      await heart(1).click(); await heart(2).click();
+      await note(page,3).getByRole("button",{name:"Report comment"}).click();
+      await page.waitForTimeout(200);
+      assert.deepEqual([await states(),await places()],[["3 Report waits","2 Like waits","1 Like waits"],before],"three presses "+width);
+      assert.deepEqual(talk.calls.filter(call => call.method !== "GET").map(call => call.method+call.id.at(-1)+call.action),["PUT1/like","PUT2/like","PUT3/report"]);
+      if (capture) await inside.screenshot({ path:join(capture,"waits-"+width+".png"), caret:"initial" });
+      // The members of another tab liked the first comment meanwhile. The number still moves by the one press only, and the list is not read for it.
+      free();
+      await heart(1).filter({hasText:"Unlike"}).waitFor(); await heart(2).filter({hasText:"Unlike"}).waitFor();
+      await note(page,3).getByText("Report sent.",{exact:true}).waitFor();
+      assert.deepEqual([await states(),await note(page,1).locator(":scope > div > span").first().innerText(),talk.calls.filter(call => call.method === "GET").length],[[],"Likes 1",reads],"answered "+width);
+      // The news next to one comment stays when another one is pressed.
+      await heart(1).click(); await heart(1).filter({hasText:/^Like$/}).waitFor();
+      assert.equal(await note(page,3).getByText("Report sent.",{exact:true}).count(),1);
+      assert.equal(await page.getByLabel("Comment",{exact:true}).inputValue(),"Unsent thought");
+      await page.context().close();
+    }
+  },
+  async "two failed presses are both told, each under its own comment"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+    const like = n => note(page,n).locator(":scope > div > button[aria-pressed]"), told = n => note(page,n).getByText("Not completed. Try again.",{exact:true});
+    let free;
+    talk.hold = new Promise(done => { free = done; });
+    await page.route("**/like",async route => { await talk.hold; await route.abort(); });
+    await like(1).click(); await like(2).click();
+    free();
+    await told(1).waitFor(); await told(2).waitFor();
+    await page.unroute("**/like"); talk.hold = undefined;
+    // Pressed again, one of them succeeds and takes its own line away.
+    await like(1).click(); await like(1).filter({hasText:"Unlike"}).waitFor();
+    assert.deepEqual([await told(1).count(),await told(2).count()],[0,1]);
+    // Two buttons of one comment are answered side by side, and the good news does not hide the bad.
+    talk.hold = new Promise(done => { free = done; });
+    await page.route("**/like",route => route.abort());
+    await note(page,2).getByRole("button",{name:"Report comment"}).click(); await like(2).click();
+    await told(2).waitFor();
+    free(); talk.hold = undefined;
+    await note(page,2).getByText("Report sent.",{exact:true}).waitFor();
+    assert.equal(await told(2).count(),1);
+    await page.context().close();
+  },
+  async "a failed press on a reply that is hidden meanwhile is told under the conversation"() {
+    const { page } = await talkPage([["Ada"],["Bo",1]]);
+    await press(note(page,1),"Show replies");
+    let free;
+    const hold = new Promise(done => { free = done; });
+    await page.route("**/like",async route => { await hold; await route.abort(); });
+    await note(page,2).getByRole("button",{name:"Like",exact:true}).click();
+    await press(note(page,1),"Hide replies");
+    free();
+    await page.getByText("Not completed. Try again.",{exact:true}).waitFor();
+    await page.context().close();
+  },
+  async "a like that comes after its own comment was deleted says nothing"() {
+    const { page, talk } = await talkPage([["Ada"],["Reader Me"],["Bo"]]);
+    page.on("dialog",dialog => dialog.accept());
+    let free;
+    const hold = new Promise(done => { free = done; });
+    await page.route("**/like",async route => { await hold; await route.fallback(); });
+    const like = n => note(page,n).getByRole("button",{name:"Like",exact:true}), gone = page.getByText("This comment is no longer available.",{exact:true});
+    await like(2).click();
+    await note(page,2).getByRole("button",{name:"Delete comment"}).click();
+    await note(page,2).waitFor({state:"detached"});
+    const answered = page.waitForResponse(/\/like$/);
+    free();
+    assert.equal((await answered).status(),404);
+    await settle(page);
+    assert.equal(await gone.count(),0);
+    // A comment that somebody else took away is still told.
+    talk.remove(uuid(3));
+    await like(3).click();
+    await gone.waitFor();
+    await page.context().close();
+  },
+  async "replies that were hidden while more of them were read stay hidden"() {
+    const { page, talk } = await talkPage([["Ada"],...Array.from({length:30},(_,i) => ["Reader "+i,1])]);
+    await press(note(page,1),"Show replies");
+    const more = page.getByRole("button",{name:"More replies"});
+    await more.waitFor();
+    for (const down of [false,true]) {
+      let free;
+      talk.pause = parent => parent ? new Promise(done => { free = done; }) : undefined;
+      await more.click();
+      await page.waitForFunction(() => document.querySelector("button[aria-busy=true]")?.textContent.includes("More replies"));
+      await press(note(page,1),"Hide replies");
+      talk.pause = undefined; talk.down = down;
+      free();
+      await settle(page);
+      talk.down = false;
+      // A new comment reads every open list again, and this one is not open.
+      await page.getByLabel("Comment",{exact:true}).fill("After the reading "+down);
+      await page.getByRole("button",{name:"Post comment"}).click();
+      await page.getByText("After the reading "+down,{exact:true}).waitFor();
+      await settle(page);
+      assert.equal(await page.locator("[id^=replies-]").count(),0,"hidden "+down);
+      assert.equal(await page.getByText("This comment is no longer available.").count(),0,"nothing is gone "+down);
+      await press(note(page,1),"Show replies");
+      await more.waitFor();
+    }
+    await page.context().close();
+  },
+  async "a comment and a like that cross each other both show"() {
+    const { page, talk } = await talkPage([["Ada"],["Bo"]]);
+    // The list that follows the comment is on its way when the like is answered, so it is older than the like.
+    let read, reads = 0;
+    const slow = new Promise(done => { read = done; });
+    await page.getByLabel("Comment",{exact:true}).fill("A new one");
+    talk.pause = () => reads++ ? undefined : slow;
+    await page.getByRole("button",{name:"Post comment"}).click();
+    await arrived(page,talk,"POST",true);
+    await note(page,1).locator(":scope > div > button[aria-pressed]").click();
+    await note(page,1).getByRole("button",{name:"Unlike",exact:true}).waitFor();
+    assert.equal(await note(page,3).count(),0);
+    read();
+    await note(page,3).waitFor();
+    assert.deepEqual([await text(note(page,3)).innerText(),await note(page,1).locator(":scope > div > span").first().innerText()],["A new one","Likes 1"]);
+    // The reader went on to the like, so the new comment does not take the keyboard.
+    assert.equal(await page.evaluate(() => document.activeElement.textContent),"Unlike");
+    await page.context().close();
   },
   async "a long conversation loads in steps and survives a deleted boundary"() {
     const { page, talk } = await talkPage(Array.from({length:60},(_,i) => ["Reader "+(i+1)]));
@@ -2422,14 +2558,14 @@ const scenarios = {
     assert.equal(await misses(remove),"");
     // The press area of a short word stops short of the word after it.
     assert.equal(await misses(like),"");
-    assert.ok(await like.evaluate(el => { const after = el.nextElementSibling, { left, top, height } = after.getBoundingClientRect(); return document.elementFromPoint(left+1,top+height/2) === after; }));
-    // While another action is on its way, the question is not even asked.
+    assert.ok(await like.evaluate(el => { const after = el.parentElement.querySelector("[aria-pressed]~button"), { left, top, height } = after.getBoundingClientRect(); return document.elementFromPoint(left+1,top+height/2) === after; }));
+    // A like of the same comment that is on its way does not swallow the press.
     let free;
     talk.hold = new Promise(done => { free = done; });
     await like.click();
     await remove.click({force:true});
     await settle(page);
-    assert.deepEqual(asked,[]);
+    assert.deepEqual(asked.splice(0),["Delete this comment? This cannot be undone."]);
     free();
     talk.hold = undefined;
     await note(page,2).getByText("Likes 1").waitFor();
@@ -2462,7 +2598,7 @@ const scenarios = {
     talk.remove(uuid(1));
     await note(page,1).getByRole("button",{name:"Post reply"}).click();
     await page.getByText("This comment is gone. Your reply is still here.").waitFor();
-    await page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-disabled=true]"));
+    await page.waitForFunction(() => !document.querySelector("section[aria-label='Product comments'] [aria-busy=true]"));
     assert.equal(await page.getByRole("status").filter({hasText:/gone|no longer/}).count(),1);
     assert.equal(await page.getByLabel("Reply",{exact:true}).inputValue(),"Too late");
   },
@@ -2975,11 +3111,11 @@ const scenarios = {
     });
   },
   async "a product page saves and compares its model with the pieces of a catalog card"() {
-    const keys = ["save","drop","guest","reading","none","compare","picked","open","five","failed","unread","retry","account","signIn","quick"];
+    const keys = ["save","drop","guest","none","compare","picked","open","five","failed","unread","retry","account","signIn","quick"];
     const words = tr => Object.fromEntries(keys.map((key,i) => [key,(tr ?
-      ["Koleksiyona ekle","Koleksiyondan çıkar","Kaydetmek için giriş yap","Koleksiyon okunuyor","Koleksiyon alınamadı","Karşılaştır","Seçildi","Karşılaştırmayı aç","Beş model seçili · Karşılaştırmayı aç",
+      ["Koleksiyona ekle","Koleksiyondan çıkar","Kaydetmek için giriş yap","Koleksiyon alınamadı","Karşılaştır","Seçildi","Karşılaştırmayı aç","Beş model seçili · Karşılaştırmayı aç",
         "Koleksiyon güncellenemedi.","Koleksiyon alınamadı.","Yeniden dene","Hesabım","Giriş yap","Hızlı incele"] :
-      ["Save to collection","Remove from collection","Sign in to save","Reading the collection","Collection unavailable","Compare","Selected","Open comparison","Five selected · Open comparison",
+      ["Save to collection","Remove from collection","Sign in to save","Collection unavailable","Compare","Selected","Open comparison","Five selected · Open comparison",
         "Unable to update collection.","Collection unavailable.","Retry","Account","Sign in","Quick view"])[i]]));
     const chosen = page => page.evaluate(() => JSON.parse(sessionStorage.getItem("catalog.compare") ?? "[]"));
     const choose = (page,ids) => page.evaluate(ids => sessionStorage.setItem("catalog.compare",JSON.stringify(ids)),ids);
@@ -3026,7 +3162,7 @@ const scenarios = {
       await mark(say.drop).click();
       await shown(mark(say.save));
       assert.deepEqual([talk.kept,await mark(say.save).count()],[[],1],fail("taken back"));
-      // A refused write says so right under the pressed button and scrolls into view. Asking again reads the collection and clears the words.
+      // A refused write says so right under the pressed button and scrolls into view. Asking again saves the model after all and clears the words.
       talk.refuseSave = true;
       await endUnder(page,row);
       await mark(say.save).click();
@@ -3038,11 +3174,13 @@ const scenarios = {
       }),await row.elementHandle()),[[true,true]],fail("failure by the button"));
       await page.setViewportSize({ width:320, height:568 });
       talk.refuseSave = false;
-      const reads = talk.reads;
+      const { reads, writes } = talk;
       await alert.getByRole("button",{ name:say.retry, exact:true }).click();
       await alert.waitFor({ state:"detached" }).catch(() => {});
+      await shown(mark(say.drop));
+      assert.deepEqual([await alert.count(),talk.reads-reads,talk.writes-writes,talk.kept,await mark(say.drop).count()],[0,0,1,["one"],1],fail("retry"));
+      await mark(say.drop).click();
       await shown(mark(say.save));
-      assert.deepEqual([await alert.count(),talk.reads > reads,await mark(say.save).count()],[0,true,1],fail("retry"));
       // The choice is pressed, kept for the tab and leads on to a second model.
       assert.deepEqual([await compare.getAttribute("aria-pressed"),await said(compare),await heard(),await links()],["false",[say.compare],[say.compare+" Reference 01"],[]],fail("not chosen yet"));
       await compare.click();
@@ -3131,13 +3269,13 @@ const scenarios = {
       assert.equal(await compare.evaluate(node => getComputedStyle(node).boxShadow),"none",fail("no main button at five"));
       await reach("five");
       await page.context().close();
-      // While the account is read, the top bar asks nobody to sign in and the bookmark says that it is reading.
+      // While the account is read, the top bar and the bookmark ask nobody to sign in, and the bookmark rests.
       let answer;
       const held = (await visit(lang+"/products/one",{ talk:Object.assign(conversation(),{ kept:[], me:new Promise(done => { answer = done; }) }) })).page;
       // The comments wait for the account too, so the page is not settled yet. Its heading is there.
       await held.locator("main h1:visible").first().waitFor().catch(() => {});
-      await shown(mark(say.reading,held));
-      assert.deepEqual([await mark(say.reading,held).count(),await held.locator("header a[aria-label='"+say.signIn+"']").count()],[1,0],fail("while the account is read"));
+      await shown(mark(say.save,held));
+      assert.deepEqual([await mark(say.save,held).evaluateAll(nodes => nodes.map(node => [node.disabled,node.ariaBusy])),await held.locator("header a[aria-label='"+say.signIn+"']").count()],[[[false,null]],0],fail("while the account is read"));
       answer();
       await shown(mark(say.save,held));
       assert.equal(await mark(say.save,held).count(),1,fail("after the account answered"));
@@ -3147,7 +3285,7 @@ const scenarios = {
       const gone = Object.assign(conversation(),{ kept:[], unread:true, me:new Promise(done => { open = done; }) });
       const lost = (await visit(lang+"/products/one",{ talk:gone, viewport:{width:320,height:568} })).page;
       await lost.locator("main h1:visible").first().waitFor().catch(() => {});
-      await endUnder(lost,mark(say.reading,lost).locator("xpath=.."));
+      await endUnder(lost,mark(say.save,lost).locator("xpath=.."));
       open();
       await shown(lost.getByRole("alert"));
       assert.deepEqual([await lost.getByRole("alert").evaluateAll(nodes => nodes.map(node => node.firstChild.textContent.trim())),

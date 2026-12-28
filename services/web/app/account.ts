@@ -5,7 +5,7 @@ type Account = Schema["Membership"];
 type Period = Schema["SubscriptionStatus"];
 type Item = Schema["Items"][number];
 export type Section = Schema["AccountExport"]["section"];
-type ReadPath = Extract<keyof paths, "/api/v1/me" | "/api/v1/collection" |
+type ReadPath = Extract<keyof paths, "/api/v1/collection" |
   "/api/v1/membership" | "/api/v1/membership/sales" | "/api/v1/preferences/chat-history">;
 
 export type Panel =
@@ -19,6 +19,7 @@ export type Panel =
       sales: "closed" | "unavailable";
       save: boolean | null;
     };
+type Member = Extract<Panel, { kind: "member" }>;
 
 export class AccountError extends Error {
   readonly status: number;
@@ -249,13 +250,19 @@ export function accountMemory(changes?: BroadcastChannel) {
 const page = accountMemory(typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("account-change") : undefined);
 
 export function createAccount(send: typeof fetch, show: (view: Panel) => void, collectionOnly = false, memory = page) {
+  let shown: Panel = { kind: "loading" };
   // A member on the screen is what a later refusal can end.
-  const render = (view: Panel) => { if (view.kind === "member") memory.seen = true; show(view); };
+  const render = (view: Panel) => { shown = view; if (view.kind === "member") memory.seen = true; show(view); };
   let scope = new AbortController();
   let token = "";
   let binding = "";
-  let writing = false;
+  // Each part of a download has a lock of its own.
+  const exporting = new Set<string>();
   let reserved = false;
+  // Only the last read may answer. A change that was saved while it ran is newer than what it brings.
+  let reads = 0;
+  let changes: ((view: Member) => Member)[] = [];
+  const saving = new Map<string, { value: boolean; sent: boolean; ask: (value: boolean) => Promise<void>; done: Promise<boolean> }>();
   const cursors = new Map<Section, { after: string; seen: Set<string> }>();
 
   function clear(kind: "loading" | "signed-out" | "unavailable" = "loading") {
@@ -263,22 +270,28 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
     scope = new AbortController();
     cursors.clear();
     historyPages.clear();
+    saving.clear();
+    changes = [];
     token = "";
     binding = "";
-    writing = reserved = false;
+    exporting.clear();
+    reserved = false;
     const ended = kind === "signed-out" && memory.seen && !memory.parting;
     if (kind === "signed-out") memory.seen = false;
     render(ended ? { kind: "signed-out", ended } : { kind });
   }
 
-  async function request(signal: AbortSignal, path: string, method = "GET", body?: object, key?: string) {
+  /** A request that `stays` reaches the server even when the page leaves meanwhile. Its answer still ends with the login. */
+  async function request(signal: AbortSignal, path: string, method = "GET", body?: object, key?: string, stays = false) {
     signal.throwIfAborted();
     const headers = new Headers({ Accept: "application/json" });
     if (key) headers.set("Idempotency-Key", key);
     if (body) headers.set("Content-Type", "application/json");
     if (method !== "GET") headers.set("X-CSRF-Token", token);
-    if (binding) headers.set("X-Session-Scope", binding);
-    const response = await send(path, { method, signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), headers, credentials: "same-origin",
+    // This one read asks who is here now, so it names no login.
+    if (binding && !(method === "GET" && path === "/api/v1/me")) headers.set("X-Session-Scope", binding);
+    const limit = AbortSignal.timeout(12000);
+    const response = await send(path, { method, signal: stays ? limit : AbortSignal.any([signal, limit]), keepalive: stays, headers, credentials: "same-origin",
       mode: "same-origin", redirect: "error", cache: "no-store", body: body && JSON.stringify(body) });
     signal.throwIfAborted();
     if (response.status === 401) {
@@ -302,85 +315,125 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
 
   async function read(signal: AbortSignal, path: ReadPath) {
     try {
-      const response = await request(signal, path);
-      if (path === "/api/v1/me") {
-        const tag = response.headers.get("X-Session-Scope");
-        if (!tag || !/^[A-F0-9]{64}$/.test(tag)) return null;
-        signal.throwIfAborted();
-        binding = tag;
-      }
-      return await json(response);
+      return await json(await request(signal, path));
     } catch {
       return null;
     }
   }
 
-  async function refresh(force = false) {
+  /** The login that the server answers now, with the tag that names it. */
+  async function enter(signal: AbortSignal) {
+    try {
+      const response = await request(signal, "/api/v1/me");
+      const tag = response.headers.get("X-Session-Scope");
+      const session = tag && /^[A-F0-9]{64}$/.test(tag) && account(await json(response));
+      return session ? { ...session, tag } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Reads the account again. The shown view leaves first. Read `quietly`, it stays until the answer, and longer when none comes.
+   * The end of the session or another login still takes it away at once.
+   */
+  async function refresh(force = false, quietly = false) {
     if (reserved && !force) return false;
-    clear();
-    const { signal } = scope;
-    const session = account(await read(signal, "/api/v1/me"));
-    if (signal.aborted) return false;
+    if (!quietly) clear();
+    const turn = ++reads, settled = shown.kind !== "loading";
+    let { signal } = scope;
+    const late = () => signal.aborted || turn !== reads;
+    changes = [];
+    const session = await enter(signal);
+    if (late()) return false;
     if (!session) {
-      clear("unavailable");
+      if (!settled) clear("unavailable");
       return false;
     }
-    token = session.csrfToken;
-    if (collectionOnly) {
-      const items = collection(await read(signal, "/api/v1/collection"));
-      if (signal.aborted) return false;
-      render({ kind: "member", collection: items, period: null, sales: "unavailable", save: null });
-      return items !== null && !signal.aborted;
+    // Another login, also after a guest. What the last one had goes before the list of this one is here.
+    if (binding !== session.tag && (binding || settled)) {
+      clear();
+      ({ signal } = scope);
     }
-    const [status, items, sales, preference] = await Promise.all([
-      read(signal, "/api/v1/membership"), read(signal, "/api/v1/collection"),
-      read(signal, "/api/v1/membership/sales"), read(signal, "/api/v1/preferences/chat-history")
-    ]);
-    if (signal.aborted) return false;
-    render({
-      kind: "member", period: period(status, session.plan), collection: collection(items),
+    binding = session.tag;
+    token = session.csrfToken;
+    const [items, status, sales, preference] = await Promise.all(([
+      "/api/v1/collection", "/api/v1/membership", "/api/v1/membership/sales", "/api/v1/preferences/chat-history"
+    ] as const).slice(0, collectionOnly ? 1 : 4).map(path => read(signal, path)));
+    if (late()) return false;
+    const list = collection(items);
+    // A failed read is no news about a list that is on the screen.
+    const last = shown.kind === "member" ? shown.collection : null;
+    render(changes.reduce<Member>((view, change) => change(view), {
+      kind: "member", period: period(status, session.plan), collection: list ?? last,
       sales: object(sales) && sales.available === false && Array.isArray(sales.prices) &&
         sales.prices.length === 0 ? "closed" : "unavailable",
       save: object(preference) && typeof preference.save === "boolean" ? preference.save : null
-    });
-    return !signal.aborted;
+    }));
+    return (list !== null || !collectionOnly) && !signal.aborted;
   }
 
-  async function write(path: string, method: "DELETE" | "PUT", body?: { save: boolean }) {
-    if (!token || writing || reserved) return false;
-    writing = true;
-    const { signal } = scope;
-    try {
-      const response = await request(signal, path, method, body);
-      if (body) {
-        const result = await json(response);
-        if (!object(result) || result.save !== body.save) throw new AccountError(503);
-      } else if (response.status !== 204) throw new AccountError(503);
-      signal.throwIfAborted();
-      return await refresh();
-    } catch (error) {
-      if (signal.aborted) return false;
-      if (error instanceof AccountError && error.status === 403 && !await refresh()) return false;
-      throw error;
-    } finally {
-      if (!signal.aborted) writing = false;
+  /**
+   * Saves one thing and shows it in its place. Nothing else is read again. Two things are saved side by side. The presses on one thing
+   * follow each other: what comes while its request runs waits for the answer, and only the last of them is sent.
+   */
+  async function write(path: string, value: boolean, ask: (value: boolean) => Promise<void>, put: (view: Member, value: boolean) => Member) {
+    if (!token || reserved) return false;
+    const before = saving.get(path);
+    if (before) {
+      before.value = value;
+      return before.done;
     }
+    const { signal } = scope, job = { value, sent: value, ask, done: Promise.resolve(false) };
+    const run = async () => {
+      for (;;) {
+        const sent = job.sent = job.value;
+        try {
+          await ask(sent);
+          signal.throwIfAborted();
+          const change = (view: Member) => put(view, sent);
+          changes.push(change);
+          if (shown.kind === "member") render(change(shown));
+          if (job.value === sent) return true;
+        } catch (error) {
+          if (signal.aborted) return false;
+          if (error instanceof AccountError && error.status === 403 && !await refresh(false, true)) return false;
+          if (job.value === sent) throw error;
+        }
+      }
+    };
+    saving.set(path, job);
+    return job.done = run().finally(() => { if (saving.get(path) === job) saving.delete(path); });
   }
 
   function setCollected(id: string, saved: boolean) {
     if (!id || id === "." || id === ".." || /[\\/\0]/.test(id)) throw new AccountError(422);
-    return write("/api/v1/collection/" + encodeURIComponent(id), saved ? "PUT" : "DELETE");
+    const path = "/api/v1/collection/" + encodeURIComponent(id), { signal } = scope;
+    return write(path, saved, async saved => {
+      const response = await request(signal, path, saved ? "PUT" : "DELETE", undefined, undefined, true);
+      check(response.status === 204, 503);
+    }, (view, saved) => ({ ...view, collection: view.collection &&
+      [...view.collection.filter(item => item.variantId !== id), ...saved ? [{ variantId: id, available: true }] : []] }));
+  }
+
+  function setHistory(save: boolean) {
+    const path = "/api/v1/preferences/chat-history", { signal } = scope;
+    return write(path, save, async save => {
+      const result = await json(await request(signal, path, "PUT", { save }, undefined, true));
+      check(object(result) && result.save === save, 503);
+    }, (view, save) => ({ ...view, save }));
   }
 
   const historyPages = new Map<Section, { after: string; seen: Set<string> }>();
   async function exportPage(section: Section, listing = false) {
     if (!token) throw new AccountError(401);
-    if (writing) throw new AccountError(429);
+    const own = section + listing;
+    if (exporting.has(own)) throw new AccountError(429);
     const { signal } = scope;
     const pages = listing ? historyPages : cursors;
     const cursor = pages.get(section);
     const seen = cursor?.seen ?? new Set<string>();
-    writing = true;
+    exporting.add(own);
     try {
       const response = await request(signal, "/api/v1/export", "POST", { section, after: cursor?.after });
       if (response.headers.get("content-disposition") !== "attachment; filename=account.json") {
@@ -408,12 +461,12 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
       if (error instanceof AccountError) {
         if (error.status === 409) pages.delete(section);
         // A refused export leaves the session open. Only a session the server closed signs the page out.
-        if (error.status === 403) await refresh(true);
+        if (error.status === 403) await refresh(true, true);
         throw error;
       }
       throw new AccountError(503);
     } finally {
-      if (!signal.aborted) writing = false;
+      if (!signal.aborted) exporting.delete(own);
     }
   }
 
@@ -434,7 +487,7 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
         request(signal, path, method, body, key),
       reserve(value: boolean) {
         if (signal.aborted) return;
-        if (value && (writing || reserved)) throw new AccountError(409);
+        if (value && (exporting.size || reserved || saving.size)) throw new AccountError(409);
         reserved = value;
       },
       recheck: () => signal.aborted ? Promise.resolve(false) : refresh(true),
@@ -454,6 +507,11 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, c
     };
   }
 
-  return { refresh, clear, setCollected, exportPage, session,
-    setHistory: (save: boolean) => write("/api/v1/preferences/chat-history", "PUT", { save }) };
+  /** The page lets go of the account. A last press that still waits for the answer to the one before it goes out now, in the name of its own login. */
+  function leave(kind?: "signed-out") {
+    for (const { value, sent, ask } of saving.values()) if (value !== sent) void ask(value).catch(() => {});
+    clear(kind);
+  }
+
+  return { refresh, clear: leave, setCollected, exportPage, session, setHistory, renew: () => refresh(false, true) };
 }

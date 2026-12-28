@@ -281,12 +281,17 @@ const scenarios = {
     await browser.startTracing(undefined,{ categories:["blink.animations","blink.user_timing","devtools.timeline"] });
     const { page } = await home("/en",{reducedMotion:"no-preference"}), before = await shown(page);
     await page.locator(panel+'[data-running="true"]').waitFor();
-    // The drum comes in and its drawings appear first. After that nothing on the page asks for a frame.
-    await page.waitForTimeout(2500);
-    await page.evaluate(() => performance.mark("only the turn"));
-    await page.waitForTimeout(1500);
-    await page.evaluate(() => performance.mark("end of the turn"));
-    const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()), mark = name => traceEvents.find(event => event.name === name), { pid, ts } = mark("only the turn"), end = mark("end of the turn").ts;
+    // The next drawing comes to the front after half a step, and the name goes with it.
+    await page.waitForFunction(old => {
+      const passed = document.querySelector("[data-model]").dataset.model !== old;
+      if (passed) performance.mark("the name has passed on");
+      return passed;
+    },before,{ timeout:9000 });
+    const at = await turn(page), front = await page.locator(drum+" [data-named]").evaluate(el => [Number(getComputedStyle(el).opacity),el.getBoundingClientRect().width/el.offsetWidth]);
+    assert.ok(at >= 7.5 && at < 22.5 && front[0] === 1 && front[1] > 0.98,JSON.stringify([at,front]));
+    // Two seconds later the name has settled, and the next one is still more than half a step away. For a second and a half only the drum turns.
+    await page.waitForTimeout(3600);
+    const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()), { pid, ts:passed } = traceEvents.find(event => event.name === "the name has passed on"), ts = passed+2e6, end = ts+15e5;
     const own = traceEvents.filter(event => event.pid === pid), key = event => event.id2?.local ?? event.id, motions = own.filter(event => event.name === "Animation");
     const spins = motions.filter(event => /_piece_/.test(event.args.data?.nodeName) && /orbit/.test(event.args.data.displayName)), ids = new Set(spins.map(key));
     assert.equal(new Set(spins.map(event => event.args.data.nodeId+event.args.data.displayName)).size,72,"three movements for each drawing");
@@ -294,10 +299,6 @@ const scenarios = {
     // A turn drawn by the page, by a script or by a style, would work in every frame: about ninety times.
     const work = name => own.filter(event => event.name === name && event.ts > ts && event.ts < end).length;
     assert.ok(work("FireAnimationFrame") === 0 && work("UpdateLayoutTree") < 20,"the page does no work for the turn "+[work("FireAnimationFrame"),work("UpdateLayoutTree")]);
-    // The next drawing comes to the front after half a step, and the name goes with it.
-    await page.waitForFunction(old => document.querySelector("[data-model]").dataset.model !== old,before,{ timeout:9000 });
-    const at = await turn(page), front = await page.locator(drum+" [data-named]").evaluate(el => [Number(getComputedStyle(el).opacity),el.getBoundingClientRect().width/el.offsetWidth]);
-    assert.ok(at >= 7.5 && at < 22.5 && front[0] === 1 && front[1] > 0.98,JSON.stringify([at,front]));
   },
   async "the turn follows the way that the drawings stand on"() {
     for (const width of [390,1440]) for (const theme of ["light","dark"]) {

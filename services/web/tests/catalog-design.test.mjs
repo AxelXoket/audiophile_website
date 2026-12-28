@@ -199,7 +199,8 @@ test("Catalog bookmarks isolate collection failures and fetch no other member da
   assert.equal(await api.refresh(),true);
   assert.deepEqual(panels.at(-1).collection,[]);
   available=false;
-  assert.equal(await api.setCollected("test",true),false);
-  assert.equal(panels.at(-1).collection,null);
+  const views = panels.length;
+  assert.equal(await api.setCollected("test",true),true);
+  assert.deepEqual(panels.slice(views).map(view => [view.kind,view.collection]),[["member",[{variantId:"test",available:true}]]]);
   assert.deepEqual([...new Set(paths)],["/api/v1/me","/api/v1/collection","/api/v1/collection/test"]);
 });

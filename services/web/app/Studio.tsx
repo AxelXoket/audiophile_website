@@ -44,8 +44,9 @@ export function useDeparture() {
   }] as const;
 }
 
-/** Read the session and the collection while the page is visible, and again after a change in another tab. */
-export function useAccount(show: (view: Panel) => void, stop?: () => void) {
+/** Read the session and the collection while the page is visible, and again after a change in another tab. What was read leaves a hidden page,
+ * unless it `stays`: then a return to the tab, or a save in another one, changes only what the new answer changes. */
+export function useAccount(show: (view: Panel) => void, stays = false) {
   const controller = useRef<ReturnType<typeof createAccount> | null>(null);
   const saved = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
@@ -55,7 +56,6 @@ export function useAccount(show: (view: Panel) => void, stop?: () => void) {
     const clear = () => {
       controller.current?.clear();
       controller.current = null;
-      stop?.();
     };
     const reset = () => {
       clear();
@@ -64,16 +64,21 @@ export function useAccount(show: (view: Panel) => void, stop?: () => void) {
       controller.current = next;
       void next.refresh();
     };
+    const again = () => {
+      if (!stays || !controller.current) reset();
+      else if (!document.hidden) void controller.current.renew();
+    };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(); };
-    for (const channel of channels) channel.onmessage = reset;
-    document.addEventListener("visibilitychange", reset);
+    // A save elsewhere is the same account. A sign-in or an exit is not, so nothing of the old one waits for the answer.
+    for (const channel of channels) channel.onmessage = channel === saved.current ? again : reset;
+    document.addEventListener("visibilitychange", again);
     window.addEventListener("pagehide", clear);
     window.addEventListener("pageshow", restore);
     reset();
     return () => {
       for (const channel of channels) channel.close();
       saved.current = null;
-      document.removeEventListener("visibilitychange", reset);
+      document.removeEventListener("visibilitychange", again);
       window.removeEventListener("pagehide", clear);
       window.removeEventListener("pageshow", restore);
       const old = controller.current;

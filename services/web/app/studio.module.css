@@ -59,7 +59,7 @@ a.switchEntry,.plans a{color:var(--signal)}
 /* The first card is there from the first paint, so it does not rise. */
 .body>.closed{animation:none}
 .body .block h2,.body .plans h2{font-size:clamp(23px,2vw,32px);margin-bottom:14px}
-.block button+h2{margin-top:26px}
+.block :is(button,button+.heard)+h2{margin-top:26px}
 .desk button,.sheet button,.failure button{padding:11px 15px;max-width:100%}
 .desk button{margin:4px 7px 4px 0}
 .desk form,.auth form{display:grid;gap:16px;margin:16px 0;align-items:end;grid-template-columns:minmax(0,1fr)}
@@ -70,8 +70,8 @@ a.switchEntry,.plans a{color:var(--signal)}
 .desk li,.entry{padding-block:12px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .desk li button,.body .entry button{margin-inline:auto 0}
 /* Two buttons of one row never part: the words take what is left beside them, or a line of their own on a phone. */
-.desk li button+button{margin-inline-start:0}
-.desk li:has(button+button)>span{flex:1}
+.desk li button~button{margin-inline-start:0}
+.desk li:has(button~button)>span{flex:1}
 /* The picture of a saved model is as high as the button beside it. A name on two lines uses the padding, so every row keeps its height. */
 .desk li:has(>.portrait){flex-wrap:nowrap;min-height:77px;padding-block:7px;&>button{flex:none}}
 .desk .portrait{flex:none;width:clamp(32px,calc(18vw - 26px),48px);height:44px;margin-inline-end:-4px;object-fit:contain}
@@ -88,7 +88,7 @@ a.switchEntry,.plans a{color:var(--signal)}
 .desk .block ul+*{margin-top:16px}
 /* The way to the catalog stands above the list and is no row of it. */
 a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--signal);font-weight:500;text-decoration:none;&::before{content:"+" / "";font-size:20px}}
-.block [data-final]:has(+button){margin-inline-end:16px}
+.block [data-final]:has(~button){margin-inline-end:16px}
 .block [data-enrollment]{display:inline-block;margin:0 12px 4px 0}
 .status{border-block:1px solid var(--line);padding-block:8px;margin:22px 0;gap:8px}
 .status output{display:flex;align-items:center;gap:10px;margin-right:auto}
@@ -252,7 +252,7 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .discussion form button{min-height:var(--field);padding-inline:16px}
 .discussion>form{margin-block-end:24px}
 .discussion time{font-size:13px;color:var(--sub)}
-.discussion{container-type:inline-size;overflow-wrap:anywhere}
+.discussion{container-type:inline-size;overflow-wrap:anywhere;position:relative}
 .discussion article p{white-space:pre-line}
 .discussion article article{margin-block:0}
 .discussion .replies>article:first-child{border-top:0}
@@ -268,7 +268,6 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
 .discussion .origin{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .reactions{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--sub);font-size:13px}
 .discussion .reactions.reactions>button[type]{margin:7px 0;min-width:44px;min-height:30px;padding:0 11px;font-size:13px;--reach:-8px 0px}
-.discussion button[aria-disabled=true]{opacity:.55;cursor:default}
 
 /* Keep the full gallery while an authorized image loads or can be retried. */
 .detail .product{margin:22px 0 0}
@@ -315,7 +314,7 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
  .desk button{margin:4px 8px 4px 0}
  /* A row with one link opens from anywhere but its button. */
  .desk li:has(>span>a:only-of-type){position:relative}
- .desk li:has(button+button)>span{flex-basis:100%}
+ .desk li:has(button~button)>span{flex-basis:100%}
  .desk li>span>a:only-of-type::after{content:"";position:absolute;inset:0}
  /* The main action of a form is as wide as its fields. */
  .desk form button:not([type=button],[aria-label]){justify-self:stretch;margin-inline:0}

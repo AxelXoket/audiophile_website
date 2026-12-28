@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { actions } from "./actions";
 import { browseUrl, label, money } from "./catalogDesign";
-import { Pending, refusals, retryIn } from "./Pending";
+import { passFocus, Pending, refusals, retryIn, Send, type useBusy } from "./Pending";
 import { AccountError, watchTopics } from "./account";
 
 import { watchDisplay } from "./display";
@@ -58,8 +58,12 @@ function Sale({ total, currency, source, condition, url, tr }: {
 }
 
 type Selection = { id:string; close?: () => void };
+type Place = "page" | "sessions" | "factor" | "erase";
+/** Whether a request still runs. */
+const unfinished = (state?: keyof typeof jobLabels) => state === "Queued" || state === "Running";
 
-export function AccountTools({ api, premium, target, onUnread, reading, refused }: {
+export function AccountTools({ api, busy, premium, target, onUnread, reading, refused }: {
+  busy: ReturnType<typeof useBusy>;
   reading: { current:{id:string; tag:string} | null };
   api: Api; premium: boolean; target: Workspace; onUnread: (count: number) => void; refused: (status: number) => void
 }) {
@@ -70,7 +74,8 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   const inbox = area === "notifications";
   const [sessions, setSessions] = useState<Result<"sessions">>();
   const [page, setPage] = useState(1);
-  const [history, setHistory] = useState<Result<"history">>();
+  // `later` marks a page after the first one. Once it is empty, the pages before it still hold something.
+  const [history, setHistory] = useState<Result<"history"> & { later: boolean }>();
   const [secret, setSecret] = useState("");
   const [codes, setCodes] = useState<string[]>([]);
   // After too many wrong setup codes this session can confirm no authenticator. Only a new sign-in can.
@@ -78,20 +83,23 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
   // Whether two-step sign-in is on. Unknown until the server answers.
   const [factor, setFactor] = useState<boolean>();
   const [watches, setWatches] = useState<Result<"watches">>();
+  // What was changed here since the lists were read. It lies over them, so an answer that was on its way meanwhile brings nothing old back.
+  const [saved, setSaved] = useState<Result<"watches">>([]);
+  const [gone, setGone] = useState<string[]>([]);
+  const left = <T extends { id: string }>(rows: T[] = []) => rows.filter(row => !gone.includes(row.id));
   const [notes, setNotes] = useState<Result<"notifications">>();
   const [checking, setChecking] = useState(false);
-  const [library, setLibrary] = useState<Result<"library">>();
+  const [library, setLibrary] = useState<Result<"library"> & { later: boolean }>();
   const [job, setJob] = useState<Result<"job">>();
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  // What a press came to. The security page says it in the block of that press, every other page at its end.
+  const [notices, setNotices] = useState<Partial<Record<Place,string>>>({});
+  const say = (text: string, at: Place = "page") => setNotices(all => ({ ...all, [at]:text }));
   const [topic, setTopic] = useState<typeof watchTopics[number]>("price");
-  // A section opens with its own list. Its button appears only when no read brought that list.
+  // A section opens with its own list. Its button appears only while no read has brought that list.
   const [missing, setMissing] = useState(false);
   // Unset until the confirmation has been opened once. After a cancel the first button takes the focus back.
   const [erasing, setErasing] = useState<boolean>();
-  // The block of the security page that was used last. Its notice stands there, not at the end of the page.
-  const [origin, setOrigin] = useState<"sessions" | "factor" | "erase">();
-  const said = (block: typeof origin) => <p role="status">{origin === block ? notice : ""}</p>;
+  const said = (at: Place) => <p role="status">{notices[at]}</p>;
   async function listed<T>(read: Promise<T>) {
     try {
       const rows = await read;
@@ -114,94 +122,131 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
 
   useEffect(() => {
     const previous = reading.current;
-    if (premium && previous && previous.tag === api.scopeTag) void run(() => show(previous.id));
+    if (premium && previous && previous.tag === api.scopeTag) void run("request " + previous.id,"read",() => show(previous.id));
     return () => {
       selected.current?.close?.();
       if (selected.current) api.stop(selected.current.id);
       selected.current = null;
+      setJob(undefined);
     };
   }, [api,premium,reading]);
 
-  function failed(error: unknown) {
+  function failed(error: unknown, at?: Place) {
     // The page itself says what a refusal for an old sign-in asks for.
     if (error instanceof AccountError && error.status === 403) return refused(403);
     if (api.signal.aborted) return;
     if (error instanceof AccountError) {
-      if (error.status === 429 && error.retryAfter) return setNotice(retryIn(error.retryAfter, tr));
-      if (error.status === 409) return setNotice(tr ? "Devam etmek için sayfayı yenile." : "Reload the page to continue.");
-      if (error.status === 404) return setNotice(tr ? "Bu kayda ulaşılamıyor." : "This record is unavailable.");
-      if (error.status === 422) return setNotice(tr ? "Girilen değerleri kontrol et." : "Check the submitted values.");
+      if (error.status === 429 && error.retryAfter) return say(retryIn(error.retryAfter, tr), at);
+      if (error.status === 409) return say(tr ? "Devam etmek için sayfayı yenile." : "Reload the page to continue.", at);
+      if (error.status === 404) return say(tr ? "Bu kayda ulaşılamıyor." : "This record is unavailable.", at);
+      if (error.status === 422) return say(tr ? "Girilen değerleri kontrol et." : "Check the submitted values.", at);
     }
-    setNotice(tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.");
+    say(tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.", at);
   }
 
   // A session that the server already closed cannot close the others or delete the account.
-  const exit = (mode: "current" | "all" | "erase") => run(async () => {
+  const exit = (own: string, mode: "current" | "all" | "erase", at: Place) => run("exit",own,async () => {
     try { await api.leave(mode); }
     catch (error) {
       if (error instanceof AccountError && error.status === 401) refused(401);
       throw error;
     }
-  });
+  },at);
 
   // The browser may refuse the clipboard. The text stays on the page to select by hand.
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setNotice(tr ? "Kopyalandı." : "Copied.");
-    } catch { setNotice(tr ? "Kopyalanamadı. Elle seç." : "Could not copy. Select it by hand."); }
+      say(tr ? "Kopyalandı." : "Copied.","factor");
+    } catch { say(tr ? "Kopyalanamadı. Elle seç." : "Could not copy. Select it by hand.","factor"); }
   }
 
-  async function run(action: () => Promise<void>) {
-    if (busy || api.signal.aborted) return;
-    setBusy(true);
-    setNotice("");
+  const run = (thing: string, own: string, action: () => Promise<void>, at?: Place) => busy.hold(thing, own, async () => {
+    if (api.signal.aborted) return;
+    say("", at);
     try { await action(); }
-    catch (error) { failed(error); }
-    finally { if (!api.signal.aborted) setBusy(false); }
-  }
+    catch (error) { failed(error, at); }
+  });
 
+  // The rows on the page stay until the next ones are there. The list that was asked for last is the one that shows.
+  const listing = useRef(0);
   async function list(page: number) {
-    setSessions(undefined);
-    setSessions(await listed(api.sessions(page)));
-    setPage(page);
+    const turn = ++listing.current;
+    try {
+      const next = await api.sessions(page);
+      if (turn !== listing.current) return;
+      setMissing(false);
+      setSessions(next);
+      setPage(page);
+    } catch (error) {
+      if (turn !== listing.current) return;
+      setMissing(true);
+      throw error;
+    }
   }
 
+  // The next page of these two starts after the last request of the one before it. Once that request is deleted, the list starts over.
+  const over = (error: unknown) => error instanceof AccountError && (error.status === 409 || error.status === 404);
   async function requests(restart: boolean) {
-    setHistory(undefined);
-    setHistory(await api.history(restart));
+    try { setHistory({ ...await api.history(restart), later:!restart }); }
+    catch (error) {
+      if (restart || !over(error)) throw error;
+      await requests(true);
+    }
+  }
+  async function loadLibrary(before?: string) {
+    try { setLibrary({ ...await listed(api.library(before)), later:!!before }); }
+    catch (error) {
+      if (!before || !over(error)) throw error;
+      await loadLibrary();
+    }
   }
 
-  async function erase(id: string) {
-    if (!window.confirm(tr ? "İstek silinsin mi? Mevcut ücretler geçerli kalır." : "Delete this request? Existing charges still count.")) return;
-    try { await api.eraseHistory(id); }
+  // A row goes once the server has let go of it. What another tab took away already is gone as well.
+  const drop = (button: HTMLElement, thing: string, own: string, id: string, ask: () => Promise<void>, then?: () => Promise<void> | void) => void run(thing, own, async () => {
+    try { await ask(); }
     catch (error) {
       if (!(error instanceof AccountError && error.status === 404)) throw error;
     }
-    if (selected.current?.id === id) clearJob();
-    await Promise.all([requests(true), library && loadLibrary()]);
+    passFocus(button);
+    setGone(ids => [...ids,id]);
+    await then?.();
+  });
+
+  function erase(button: HTMLElement, id: string) {
+    if (!window.confirm(tr ? "İstek silinsin mi? Mevcut ücretler geçerli kalır." : "Delete this request? Existing charges still count.")) return;
+    drop(button,"request " + id,"erase",id,() => api.eraseHistory(id),async () => {
+      if (selected.current?.id === id) clearJob();
+      // A request that still ran has given its slot back.
+      if (!shelf.current?.allowance) return;
+      const turn = ++freed.current, after = await api.library().catch(() => undefined);
+      if (after && turn === freed.current) setLibrary(shown => shown && { ...shown, allowance:after.allowance });
+    });
   }
+  const freed = useRef(0), shelf = useRef(library);
+  shelf.current = library;
 
   const notificationSequence = useRef(0);
   // Each section reads only its own list, so the other one cannot take it away.
   async function alerts() {
-    if (watch) {
-      setWatches(undefined);
-      return setWatches(await listed(api.watches()));
-    }
+    if (watch) return setWatches(await listed(api.watches()));
     const sequence = ++notificationSequence.current;
     setChecking(false);
-    setNotes(undefined);
     const notifications = await listed(api.notifications());
     if (api.signal.aborted || sequence !== notificationSequence.current) return;
     setNotes(notifications);
-    onUnread(notifications.filter(n => !n.read).length);
   }
+  useEffect(() => { if (notes) onUnread(notes.filter(n => !n.read).length); }, [notes, onUnread]);
 
-  async function loadLibrary(before?: string) {
-    setLibrary(undefined);
-    setLibrary(await listed(api.library(before)));
+  // An equal watch is the same one, and saving it again resumes it.
+  async function keep(watch: Parameters<typeof api.saveWatch>[0]) {
+    const id = await api.saveWatch(watch);
+    setSaved(rows => [...rows.filter(row => row.id !== id), { ...watch, id, paused:false }]);
+    // The watch is saved, whatever becomes of the list. Without a list its button stands there.
+    if (!watches) await alerts().catch(() => undefined);
   }
+  // The server lists watches by their number.
+  const watching = watches && left([...watches.filter(row => !saved.some(one => one.id === row.id)), ...saved]).sort((a,b) => a.id < b.id ? -1 : 1);
 
   const [evidenceMissing, setEvidenceMissing] = useState(false);
   function display(selection: Selection, first: Result<"readJob">, started: number) {
@@ -233,13 +278,15 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     });
   }
 
-  async function show(id: string) {
-    clearJob();
+  // A cancelled request keeps its place until its new state is there.
+  async function show(id: string, again = false) {
+    if (again) { selected.current?.close?.(); api.stop(id); } else clearJob();
     const subscription = { id };
     selected.current = subscription;
     const started = performance.now();
-    const first = await api.readJob(id);
-    if (selected.current !== subscription || api.signal.aborted) return;
+    const first = await api.readJob(id).catch(error => { if (selected.current === subscription) throw error; });
+    // Another request was opened meanwhile. What became of this one is no news any more.
+    if (!first || selected.current !== subscription || api.signal.aborted) return;
     display(subscription,first,started);
     const current = first.job;
     if (current.state !== "Running" && current.state !== "Queued") return;
@@ -256,11 +303,10 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
 
   useEffect(() => {
     // The request history stays behind its button. The export service refuses a sign-in older than five minutes.
-    if (area === "security") void run(async () => {
-      await list(1);
-      // Without an answer the heading stands alone, and the setup stays in reach.
-      setFactor(await api.twoStep().catch(() => undefined));
-    });
+    if (area !== "security") return;
+    void run("sessions","read",() => list(1),"sessions");
+    // Without an answer the heading stands alone, and the setup stays in reach.
+    void run("factor","read",async () => setFactor(await api.twoStep().catch(() => undefined)),"factor");
   }, [api, area]);
 
   useEffect(() => {
@@ -269,18 +315,18 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     setChecking(true);
     void (inbox ? listed(api.notifications()) : api.notifications()).then(rows => {
       if (sequence !== notificationSequence.current || api.signal.aborted) return;
-      onUnread(rows.filter(n => !n.read).length);
       if (inbox) setNotes(rows);
+      else onUnread(rows.filter(n => !n.read).length);
     }).catch(error => { if (sequence === notificationSequence.current && inbox) failed(error); })
       .finally(() => { if (sequence === notificationSequence.current && !api.signal.aborted) setChecking(false); });
     // An open report comes back first after a return to this tab.
     if (archive && reading.current) setMissing(true);
-    else if (archive) void run(() => loadLibrary());
-    if (watch) void run(async () => setWatches(await listed(api.watches())));
-    return () => { notificationSequence.current++; };
+    else if (archive) void run("library","read",() => loadLibrary());
+    if (watch) void run("list","read",alerts);
+    return () => { notificationSequence.current++; setChecking(false); };
   }, [api, premium, inbox, watch, archive, onUnread]);
 
-  const waiting = job?.state === "Queued" || job?.state === "Running";
+  const waiting = unfinished(job?.state);
   const topicName = (value:typeof watchTopics[number]) => ({
     price:tr ? "Fiyat" : "Price", restock:tr ? "Stok" : "Restock", alternative:tr ? "Alternatif" : "Alternative",
     launch:tr ? "Çıkış" : "Launch", update:tr ? "Güncelleme" : "Update", issue:tr ? "Sorun" : "Issue",
@@ -297,10 +343,10 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     "promotion-end":tr ? "İndirim sonu duyuruldu" : "Promotion end announced"
   })[value];
   return <>
-    {(busy || checking || waiting) && <Pending tr={tr} compact/>}
-    {area === "security" && <><div className={c.block} onClickCapture={() => setOrigin("sessions")}>
+    {(busy.reading || checking || waiting) && <Pending tr={tr} compact/>}
+    {area === "security" && <><div className={c.block}>
     <h2>{tr ? "Oturumlar" : "Sessions"}</h2>
-    {missing && <button disabled={busy} onClick={() => void run(() => list(1))}>{tr ? "Oturumları göster" : "List sessions"}</button>}
+    {missing && !sessions && <Send {...busy.send("sessions","list")} onClick={() => void run("sessions","list",() => list(1),"sessions")}>{tr ? "Oturumları göster" : "List sessions"}</Send>}
     {!sessions && !missing && <p className={c.hold}>{"\u00a0"}</p>}
     {sessions && <>
       {!sessions.items.length && <p>{tr ? "Etkin oturum bulunamadı." : "No active sessions."}</p>}
@@ -308,31 +354,30 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         {row.current ? tr ? "Bu oturum" : "Current session" : tr ? "Diğer oturum" : "Other session"} <span className={c.when}>· {row.issuedAt ? <>{tr ? "Başlangıç" : "Started"} <LocalTime value={row.issuedAt} tr={tr}/></> :
           tr ? "Başlangıç bilinmiyor" : "Unknown start"}</span> <span className={c.when}>· {tr ? "Bitiş" : "Ends"} <LocalTime value={row.expiresAt} tr={tr}/></span>
       </p>)}
-      {sessions.hasMore && <button disabled={busy} onClick={() => void run(() => list(page + 1))}>{tr ? "Sonraki oturumlar" : "Next sessions"}</button>}
+      {sessions.hasMore && <Send {...busy.send("sessions","next")} onClick={() => void run("sessions","next",() => list(page + 1),"sessions")}>{tr ? "Sonraki oturumlar" : "Next sessions"}</Send>}
     </>}
-    <button disabled={busy} onClick={() => {
-      if (window.confirm(tr ? "Tüm oturumlar ve bekleyen girişler kapatılsın mı?" : "Sign out everywhere and close pending sign-ins?")) void exit("all");
-    }}>{tr ? "Tüm oturumları kapat" : "Sign out everywhere"}</button>
+    <Send {...busy.send("exit","all")} onClick={() => {
+      if (window.confirm(tr ? "Tüm oturumlar ve bekleyen girişler kapatılsın mı?" : "Sign out everywhere and close pending sign-ins?")) void exit("all","all","sessions");
+    }}>{tr ? "Tüm oturumları kapat" : "Sign out everywhere"}</Send>
     {said("sessions")}
     </div>
-    <div className={c.block} onClickCapture={() => setOrigin("factor")}>
+    <div className={c.block}>
     <h2>{tr ? "İki adımlı doğrulama" : "Two-step verification"}</h2>
     <p>{factor === undefined ? "\u00a0" : factor ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>
     {/* An authenticator that is on cannot be set up a second time. */}
-    {!factor && !spent && <button disabled={busy} onClick={() => void run(async () => {
-      setCodes([]);
-      setSecret("");
-      setSecret(await api.setup());
-    })}>{tr ? "Doğrulayıcı kur" : "Set up authenticator"}</button>}
+    {!factor && !spent && <Send {...busy.send("factor","setup")} onClick={() => void run("factor","setup",async () => {
+      // The key stays until the next one comes. A setup that fails takes it away, because no code of it is accepted any more.
+      setSecret(await api.setup().catch(error => { setSecret(""); throw error; }));
+    },"factor")}>{tr ? "Doğrulayıcı kur" : "Set up authenticator"}</Send>}
     {secret && <>
       <p>{tr ? "Anahtarı doğrulayıcıya gir. Onaylayınca diğer oturumlar kapanır." : "Enter this key in your authenticator. Confirming signs out other sessions."}</p>
       <code data-enrollment="">{secret}</code>
       <button onClick={() => void copy(secret)}>{tr ? "Anahtarı kopyala" : "Copy key"}</button>
     </>}
-    {secret && <form onSubmit={event => {
+    {secret && <form key={secret} onSubmit={event => {
       event.preventDefault();
       const field = event.currentTarget.elements.namedItem("code") as HTMLInputElement;
-      void run(async () => {
+      void run("factor","confirm",async () => {
         let recovery: string[];
         try { recovery = await api.confirm(field.value); }
         catch (error) {
@@ -342,7 +387,7 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
           if (status === 422) {
             field.focus();
             field.select();
-            return setNotice(tr ? "Kodu yeniden dene. Olmazsa kurulumu yeniden başlat." : "Try the code again. If it fails, start the setup again.");
+            return say(tr ? "Kodu yeniden dene. Olmazsa kurulumu yeniden başlat." : "Try the code again. If it fails, start the setup again.","factor");
           }
           // The service also refuses a setup after the sign-in grew older than five minutes. A reload would not help, so the page asks for a fresh sign-in.
           if (status === 409) return refused(403);
@@ -350,18 +395,17 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
           // The count belongs to this session, and a new setup does not clear it. The setup closes and the way out takes its place.
           setSecret("");
           setSpent(true);
-          return setNotice(tr ? "Çok deneme oldu. Çıkış yapıp yeniden giriş yap." : "Too many attempts. Sign out, then sign in again.");
+          return say(tr ? "Çok deneme oldu. Çıkış yapıp yeniden giriş yap." : "Too many attempts. Sign out, then sign in again.","factor");
         }
         setSecret("");
-        setSessions(undefined);
         setCodes(recovery);
         setFactor(true);
-        // Confirming signs out other sessions, so the list has changed.
-        await list(1);
-      });
+        // Confirming signs out other sessions, so the list has changed. Without the new one the old one goes as well.
+        void list(1).catch(error => { setSessions(undefined); failed(error,"sessions"); });
+      },"factor");
     }}>
       <label>{tr ? "Kurulum kodu" : "Setup code"} <input name="code" required pattern="[0-9]{6}" autoComplete="one-time-code" /></label>
-      <button disabled={busy}>{tr ? "Doğrulayıcıyı onayla" : "Confirm authenticator"}</button>
+      <Send {...busy.send("factor","confirm")}>{tr ? "Doğrulayıcıyı onayla" : "Confirm authenticator"}</Send>
     </form>}
     {codes.length > 0 && <>
       <p>{tr ? "Kodları sakla. Yalnızca bir kez gösterilir." : "Keep these single-use codes safe. They appear only once."}</p>
@@ -372,9 +416,9 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
       <button onClick={() => setCodes([])}>{tr ? "Kurtarma kodlarını gizle" : "Hide recovery codes"}</button>
     </>}
     {said("factor")}
-    {spent && <button autoFocus disabled={busy} onClick={() => void exit("current")}>{tr ? "Çıkış yap" : "Sign out"}</button>}
+    {spent && <Send {...busy.send("exit","spent")} autoFocus onClick={() => void exit("spent","current","factor")}>{tr ? "Çıkış yap" : "Sign out"}</Send>}
     </div>
-    <div className={c.block} onClickCapture={() => setOrigin("erase")}>
+    <div className={c.block}>
     <h2>{tr ? "Hesabı sil" : "Delete account"}</h2>
     <p>{tr ? "Hesabın ve şu veriler kalıcı olarak silinir:" : "Your account and this data are deleted for good:"}</p>
     <ul>{(tr ? ["Oturumlar","Koleksiyon","Takipler ve bildirimler","Yorumlar ve beğeniler","Araştırma ve asistan istekleri","Premium üyelik ve kalan süresi"] :
@@ -382,25 +426,25 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
     ).map(item => <li key={item}>{item}</li>)}</ul>
     {erasing ? <>
       <p role="alert">{tr ? "Bu işlem geri alınamaz." : "This cannot be undone."}</p>
-      <button data-final disabled={busy} onClick={() => void exit("erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</button>
-      <button autoFocus disabled={busy} onClick={() => setErasing(false)}>{tr ? "Vazgeç" : "Cancel"}</button>
-    </> : <button data-final autoFocus={erasing === false} disabled={busy} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
+      <Send {...busy.send("exit","erase")} data-final onClick={() => void exit("erase","erase","erase")}>{tr ? "Kalıcı olarak sil" : "Delete for good"}</Send>
+      <button autoFocus disabled={busy.leaving} onClick={() => setErasing(false)}>{tr ? "Vazgeç" : "Cancel"}</button>
+    </> : <button data-final autoFocus={erasing === false} disabled={busy.leaving} onClick={() => setErasing(true)}>{tr ? "Hesabı sil" : "Delete account"}</button>}
     {said("erase")}
     </div></>}
     {archive && <div className={c.block}>
     <p>{tr ? "Önceki isteklerini burada görür ve silersin." : "See and delete your earlier requests here."}</p>
-    <button disabled={busy} onClick={() => void run(() => requests(true))}>{tr ? "İstek geçmişi" : "Past requests"}</button>
-    {!!history?.items.length && <ul>{history.items.map(item => <li key={item.id}>
+    <Send {...busy.send("requests","list")} onClick={() => void run("requests","list",() => requests(true))}>{tr ? "İstek geçmişi" : "Past requests"}</Send>
+    {!!left(history?.items).length && <ul>{left(history?.items).map(item => <li key={item.id}>
       <span>{(item.operation === "research" ? ["Araştırma","Research"] : ["Asistan","Assistant"])[tr ? 0 : 1]} · <LocalTime value={item.createdAt} tr={tr}/></span>
-      <button disabled={busy} onClick={() => void run(() => erase(item.id))}>{tr ? "İsteği sil" : "Delete request"}</button></li>)}</ul>}
-    {history?.more && <button disabled={busy} onClick={() => void run(() => requests(false))}>{tr ? "Sonraki istekler" : "Next requests"}</button>}
-    {history && !history.items.length && <p>{tr ? "Geçmiş boş." : "No requests."}</p>}
+      <Send {...busy.send("request " + item.id,"erase")} onClick={event => erase(event.currentTarget, item.id)}>{tr ? "İsteği sil" : "Delete request"}</Send></li>)}</ul>}
+    {history?.more && <Send {...busy.send("requests","next")} onClick={() => void run("requests","next",() => requests(false))}>{tr ? "Sonraki istekler" : "Next requests"}</Send>}
+    {history && !left(history.items).length && !history.more && !history.later && <p>{tr ? "Geçmiş boş." : "No requests."}</p>}
     </div>}
     {premium && <>
       {!!ids.length && !watch && <div className={c.links+" "+s.row}>{ids.map(id => <ProductLink key={id} id={id} page={market} resolve/>)}</div>}
       {(watch || inbox) && <div className={c.block}>
-      {missing && <button disabled={busy} onClick={() => void run(alerts)}>{
-        watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</button>}
+      {missing && !(watch ? watches : notes) && <Send {...busy.send("list","list")} onClick={() => void run("list","list",alerts)}>{
+        watch ? tr ? "Takipleri getir" : "List watches" : tr ? "Bildirimleri getir" : "List notifications"}</Send>}
       {watch && <>
       {!ids.length ? <><p>{tr ? "Takip için katalogdan bir model seç." : "Choose a model in the catalog to watch it."}</p>
         <div className={c.links+" "+s.row}><a href={browseUrl(market,{})}>{tr ? "Kataloğa git" : "Open catalog"}</a></div></> : <form {...refusals(tr, (name, why) =>
@@ -410,9 +454,9 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         const form = new FormData(event.currentTarget);
         const field = (key: string) => String(form.get(key) ?? "").trim();
         const price = event.currentTarget.elements.namedItem("maximum");
-        void run(async () => {
+        void run("new watch","save",async () => {
           try {
-            await api.saveWatch({ variantId: field("variant"), topic: field("topic") as typeof watchTopics[number],
+            await keep({ variantId: field("variant"), topic: field("topic") as typeof watchTopics[number],
               maximum: field("maximum") ? Number(field("maximum")) : null,
               alternative: null, seller: null,
               destination: { market: field("market").toUpperCase(), shipTo: field("shipTo").toUpperCase(),
@@ -420,11 +464,10 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
           } catch (error) {
             if (!(error instanceof AccountError) || error.status !== 422) throw error;
             // The price is the only value typed here. A watch without one has nothing to correct.
-            if (!(price instanceof HTMLInputElement)) return setNotice(tr ? "Bu takip kaydedilemedi." : "This watch could not be saved.");
+            if (!(price instanceof HTMLInputElement)) return say(tr ? "Bu takip kaydedilemedi." : "This watch could not be saved.");
             price.focus();
-            return setNotice(tr ? "Fiyatı kontrol et." : "Check the price.");
+            say(tr ? "Fiyatı kontrol et." : "Check the price.");
           }
-          await alerts();
         });
       }}>
         <input type="hidden" name="variant" value={ids[0]} />
@@ -439,21 +482,18 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
         <input type="hidden" name="market" value={market.market} />
         <input type="hidden" name="shipTo" value={market.shipTo} />
         <input type="hidden" name="currency" value={market.currency} />
-        <button disabled={busy}>{tr ? "Takibi kaydet" : "Save watch"}</button>
+        <Send {...busy.send("new watch","save")}>{tr ? "Takibi kaydet" : "Save watch"}</Send>
       </form>}
-      {watches && !watches.length && <p>{tr ? "Henüz takip yok." : "No watches yet."}</p>}
-      {!!watches?.length && <ul>{watches.map(row => <li key={row.id}>
+      {watching && !watching.length && <p>{tr ? "Henüz takip yok." : "No watches yet."}</p>}
+      {!!watching?.length && <ul>{watching.map(row => <li key={row.id}>
         <span><ProductLink id={row.variantId} page={market} target={row.destination} resolve/> · {row.paused ? tr ? "Duraklatıldı" : "Paused" : tr ? "Etkin" : "Active"} · {topicName(row.topic)}{row.maximum != null && <> · {tr ? "Hedef" : "Target"} {money(row.maximum, row.destination.currency, tr)}</>} · {row.destination.market} / {row.destination.shipTo} · {row.destination.currency}</span>
         {/* Saving a paused watch again resumes it, with its own topic, price and destination. */}
-        {row.paused && <button disabled={busy} onClick={() => void run(async () => {
-          const { id, paused, ...watch } = row;
-          await api.saveWatch(watch);
-          await alerts();
-        })}>{tr ? "Devam ettir" : "Resume"}</button>}
-        <button disabled={busy} onClick={() => void run(async () => {
-          await api.removeWatch(row.id);
-          await alerts();
-        })}>{tr ? "Takibi kaldır" : "Remove watch"}</button></li>)}</ul>}
+        {row.paused && <Send {...busy.send("watch " + row.id,"resume")} onClick={event => {
+          const { id, paused, ...watch } = row, button = event.currentTarget;
+          void run("watch " + id,"resume",async () => { await keep(watch); passFocus(button,true); });
+        }}>{tr ? "Devam ettir" : "Resume"}</Send>}
+        <Send {...busy.send("watch " + row.id,"remove")} onClick={event =>
+          drop(event.currentTarget,"watch " + row.id,"remove",row.id,() => api.removeWatch(row.id))}>{tr ? "Takibi kaldır" : "Remove watch"}</Send></li>)}</ul>}
       </>}
       {inbox && <>
       {notes && !notes.length && <p>{tr ? "Yeni bildirim yok." : "No notifications."}</p>}
@@ -464,24 +504,28 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
           <Sale tr={tr} currency={row.destination.currency} source={row.details.alternativeSource}
             condition={row.details.alternativeCondition} total={row.details.alternativeTotal} url={row.details.alternativeUrl} />
         </>}</span>
-        {!row.read && <button disabled={busy} onClick={() => void run(async () => {
-          await api.markRead(row.id);
-          await alerts();
-        })}>{tr ? "Okundu işaretle" : "Mark read"}</button>}</li>)}</ul>}
+        {!row.read && <Send {...busy.send("notification " + row.id,"read it")} onClick={event => {
+          const button = event.currentTarget;
+          void run("notification " + row.id,"read it",async () => {
+            await api.markRead(row.id);
+            passFocus(button,true);
+            setNotes(rows => rows?.map(one => one.id === row.id ? { ...one, read:true } : one));
+          });
+        }}>{tr ? "Okundu işaretle" : "Mark read"}</Send>}</li>)}</ul>}
       </>}
       </div>}
       {archive && <div className={c.block}>
       <h2>{tr ? "Araştırma raporları" : "Research reports"}</h2>
-      {missing && <button disabled={busy} onClick={() => void run(() => loadLibrary())}>{tr ? "Araştırma kütüphanesi" : "Research library"}</button>}
-      {library && !library.items.length && <p>{tr ? "Kütüphane boş." : "No reports yet."}</p>}
+      {(library ? library.later && !left(library.items).length && !library.next : missing) && <Send {...busy.send("library","list")} onClick={() => void run("library","list",() => loadLibrary())}>{tr ? "Araştırma kütüphanesi" : "Research library"}</Send>}
+      {library && !left(library.items).length && !library.next && !library.later && <p>{tr ? "Kütüphane boş." : "No reports yet."}</p>}
       {/* The service sends no allowance while new jobs are closed. That is a state and no failed read, so nothing is offered to try again. */}
       {library && !library.allowance && <p>{tr ? "Yeni araştırma şu an kapalı." : "New research is closed right now."}</p>}
-      {library?.items.map(item => <p className={c.entry} key={item.id}>
+      {left(library?.items).map(item => <p className={c.entry} key={item.id}>
         <LocalTime value={item.createdAt} tr={tr}/>
         {jobLabels[item.state][tr ? 0 : 1]}
-        <button disabled={busy} onClick={() => void run(() => show(item.id))}>{tr ? "Araştırmayı aç" : "Read research"}</button></p>)}
-      {library?.next && <button disabled={busy} onClick={() => void run(() => loadLibrary(library.next!))}>
-        {tr ? "Sonraki araştırmalar" : "Next research page"}</button>}
+        <Send {...busy.send("request " + item.id,"open")} onClick={() => void run("request " + item.id,"open",() => show(item.id))}>{tr ? "Araştırmayı aç" : "Read research"}</Send></p>)}
+      {library?.next && <Send {...busy.send("library","next")} onClick={() => void run("library","next",() => loadLibrary(library.next!))}>
+        {tr ? "Sonraki araştırmalar" : "Next research page"}</Send>}
       {library?.allowance && <>
         <dl className={c.limits}>
           <div><dt>{tr ? "Günlük bakiye" : "Daily balance"}</dt>
@@ -505,15 +549,17 @@ export function AccountTools({ api, premium, target, onUnread, reading, refused 
           {c.offer && <Sale {...c.offer} tr={tr} currency={c.offer.destination.currency} />}</p>)}
         {job.report?.gaps.map((gap, i) => <p key={i}>{tr ? "Eksik" : "Missing"} · {gapLabels[gap][tr ? 0 : 1]}</p>)}
         {job.reassessment && <Reading evidence={job.reassessment} page={market}/>}
-        {(job.state === "Queued" || job.state === "Running") &&
-          <button disabled={busy} onClick={() => void run(async () => {
-            if (!window.confirm(tr ? "İstek iptal edilsin mi? Mevcut ücretler geçerli kalır." : "Cancel this request? Existing charges still count.")) return;
-            await api.cancel(job.id);
-            await show(job.id);
-          })}>{tr ? "İsteği iptal et" : "Cancel request"}</button>}
+        {waiting &&
+          <Send {...busy.send("request " + job.id,"cancel")} onClick={() => {
+            if (window.confirm(tr ? "İstek iptal edilsin mi? Mevcut ücretler geçerli kalır." : "Cancel this request? Existing charges still count."))
+              void run("request " + job.id,"cancel",async () => {
+                await api.cancel(job.id);
+                if (selected.current?.id === job.id) await show(job.id,true);
+              });
+          }}>{tr ? "İsteği iptal et" : "Cancel request"}</Send>}
       </>}
       </div>}
     </>}
-    <p role="status">{area === "security" && origin ? "" : notice}</p>
+    {said("page")}
   </>;
 }

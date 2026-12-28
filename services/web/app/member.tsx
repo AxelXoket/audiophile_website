@@ -14,7 +14,7 @@ import entry from "./starlight.module.css";
 import { usedChallenge } from "./challenge";
 import { SignIn } from "./sign-in";
 import { actions } from "./actions";
-import { Pending, retryName } from "./Pending";
+import { passFocus, Pending, retryName, Send, useBusy } from "./Pending";
 import { Driver, Guest, Plans, Preview, useRegistration } from "./Studio";
 import { AccountTools, saveFile } from "./tools";
 import { createAccount, AccountError, premiumVisible, type Panel, type Section } from "./account";
@@ -41,7 +41,6 @@ export default function Member() {
   // Rechecking identity discards the form. The motion choice lasts until this page closes.
   const playback = usePlayback();
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
   const [generation, advance] = useState(0);
   const [onward, setOnward] = useState("");
   const [again, setAgain] = useState(false);
@@ -52,6 +51,7 @@ export default function Member() {
   const signed = useRef(false);
   const reading = useRef<{id:string; tag:string} | null>(null);
   const [tools, setTools] = useState<ReturnType<typeof actions> | null>(null);
+  const { area, page } = target, tr = page.lang === "tr", busy = useBusy(tr);
 
   useEffect(() => {
     reading.current = null;
@@ -74,17 +74,24 @@ export default function Member() {
       setUnread(null);
       move(0);
       setNotice("");
-      setBusy(false);
       if (document.visibilityState === "hidden") return;
       if (usedChallenge()) return window.location.reload();
+      let held: AbortSignal | undefined;
       const current = createAccount(fetch, state => {
         if (active.current !== current) return;
         signed.current = state.kind === "member";
+        const session = signed.current ? current.session() : undefined;
+        // News within one sign-in, such as a removed model, leaves the lists, the forms and the downloads of the page alone.
+        const same = !!session && session.signal === held;
+        held = session?.signal;
         if (signed.current) setAgain(false);
         // The account drops its download cursors whenever it leaves the member view, also for a moment while it reads again.
         else setFurther([]);
-        setUnread(null);
-        advance(n => n + 1);
+        if (!same) {
+          busy.clear();
+          setUnread(null);
+          advance(n => n + 1);
+        }
         if (state.kind === "signed-out") {
           reading.current = null;
         }
@@ -115,11 +122,11 @@ export default function Member() {
             location.replace(back ?? workspaceUrl(area, page, ids)!);
             return;
           }
-          if (state.collection) move(n => n < state.collection!.length ? n : 0);
-          const session = current.session();
+          if (state.collection) move(n => n < state.collection!.length ? n : Math.max(0,n-6));
           const premium = premiumVisible(state, Date.now());
-          if (!premium || reading.current?.tag !== session.scopeTag) reading.current = null;
-          setTools(actions(session));
+          if (!premium || reading.current?.tag !== session!.scopeTag) reading.current = null;
+          // A refused step reads the account again. Here that read is a quiet one, so the lists and what else runs stay.
+          if (!same) setTools(actions({ ...session!, recheck:() => current.renew() }));
         } else setTools(null);
         // The sign-in form stays while a guest's account is read again. What was typed must not go when the tab returns.
         const form = mode || selection().area === "account";
@@ -134,7 +141,6 @@ export default function Member() {
       setUnread(null);
       move(0);
       setNotice("");
-      setBusy(false);
     };
     // Only a page restored from the back-forward cache has left and come back.
     const resume = (event: PageTransitionEvent) => {
@@ -184,11 +190,11 @@ export default function Member() {
     setNotice(fresh);
   }
 
-  async function run(action: (controller: NonNullable<typeof active.current>) => Promise<unknown>) {
+  const run = (thing: string, own: string, action: (controller: NonNullable<typeof active.current>) => Promise<unknown>) => busy.hold(thing, own, async () => {
     const current = active.current;
-    if (!current || busy) return;
-    setNotice("");
-    setBusy(true);
+    if (!current) return;
+    // The advice to sign in again holds the button of the way out. Both stay while that button waits.
+    if (thing !== "exit") setNotice("");
     try {
       // A change that closed the session asks for no second try. The page already says why it closed.
       if (await action(current) === false && current === active.current && signed.current)
@@ -200,15 +206,25 @@ export default function Member() {
       // A closed session has already changed the page, and the page says why.
       setNotice(status === 401 ? "" : status === 409 ? tr ? "Bu bölümü baştan indir." : "Restart this export section." :
         tr ? "İstek tamamlanamadı." : "Request failed.");
-    } finally {
-      if (current === active.current) setBusy(false);
     }
+  });
+
+  // The account is read again beside whatever else runs. The page itself says what is still missing after it.
+  const reread = () => run("account","read again",async current => { await current.renew(); });
+  const signOut = () => run("exit","current",async () => tools?.leave("current"));
+
+  function remove(button: HTMLElement, id: string) {
+    void run("model " + id,"remove",async current => {
+      const done = await current.setCollected(id, false);
+      if (done) passFocus(button);
+      return done;
+    });
   }
 
   function download(section: Section) {
     // A part keeps its mark until its last page, or until the server asks to start it over.
     const mark = (more: boolean) => setFurther(list => [...list.filter(item => item !== section), ...(more ? [section] : [])]);
-    return run(async current => {
+    return run("part " + section, "load", async current => {
       const { file, more } = await current.exportPage(section).catch(error => {
         if (error instanceof AccountError && error.status === 409) mark(false);
         throw error;
@@ -220,8 +236,6 @@ export default function Member() {
     });
   }
 
-  const { area, page } = target;
-  const tr = page.lang === "tr";
   const fresh = tr ? "Çıkış yapıp yeniden giriş yap. Bu işlem yeni giriş ister." : "Sign out, then sign in again. This step needs a fresh sign-in.";
   const title = sections[area][tr ? 0 : 1];
   const place = topPlace(area);
@@ -260,7 +274,7 @@ export default function Member() {
   const signIn = access && guest;
   const heading = mode ? mode === "login" ? tr ? "Giriş yap" : "Sign in" : tr ? "Hesap oluştur" : "Create account" : title;
   const loginPage = mode && view.kind !== "member";
-  const ready = !signIn && !loginPage && !busy && (guest || view.kind === "member");
+  const ready = !signIn && !loginPage && (guest || view.kind === "member");
   const sky = mode && signIn;
   return <div className={sky ? s.site + " " + entry.cosmos : ready ? s.site + " " + m.ready : s.site}>
     <Masthead tr={tr} page={page} other={language} back={catalog} place={loginPage ? undefined : place} inside={area !== place} member={reader.current}/>
@@ -277,7 +291,7 @@ export default function Member() {
         <div className={c.sheet}>
           <h1>{heading}</h1>
           {view.kind === "loading" ? <Pending tr={tr}/> :
-            <><p role="alert">{identity}</p><button onClick={() => void run(c => c.refresh())}>{retryName(tr)}</button></>}
+            <><p role="alert">{identity}</p><Send {...busy.send("account","read again")} onClick={() => void reread()}>{retryName(tr)}</Send></>}
         </div>
       </>}
     </div> : access && view.kind === "loading" ? <><Pending tr={tr}/><div className={s.wrap + " " + c.unsettled}><h1>{title}</h1>
@@ -298,10 +312,9 @@ export default function Member() {
         {preview && <Preview target={target} premium={view.kind === "loading" ? undefined : premium} guest={guest && !over}/>}
         {view.kind === "loading" ? preview && <Pending tr={tr} compact/> : (access || gap || view.kind === "unavailable") && <div className={c.status}>
           <output>{access ? identity : gap || identity}</output>
-          {view.kind === "member" && access && <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
-          {(gap || view.kind !== "member") && <button disabled={busy} onClick={() => void run(c => usedChallenge() ? Promise.resolve(window.location.reload()) : c.refresh())}>{retryName(tr)}</button>}
+          {view.kind === "member" && access && <Send {...busy.send("exit","current")} onClick={() => void signOut()}>{tr ? "Çıkış yap" : "Sign out"}</Send>}
+          {(gap || view.kind !== "member") && <Send {...busy.send("account","read again")} onClick={() => usedChallenge() ? window.location.reload() : void reread()}>{retryName(tr)}</Send>}
         </div>}
-        {busy && view.kind !== "loading" && <Pending tr={tr} compact/>}
         {area === "premium" && guest && <p>{tr ? "Yeni üyelik satışı kapalı." : "New membership sales are closed."}</p>}
         {view.kind === "member" && <>
           {shown("account","premium") && <div className={c.block}>
@@ -321,7 +334,7 @@ export default function Member() {
               {art && <img className={c.portrait} src={art} alt="" width="384" height="384" decoding="async"/>}
               {/* One item of the row: the name and, under it, the line on what the model is. */}
               <span><ProductLink id={item.variantId} page={page} resolve about gone={!item.available}/></span>
-              <button disabled={busy} onClick={() => void run(c => c.setCollected(item.variantId, false))}>{tr ? "Kaldır" : "Remove"}</button>
+              <Send {...busy.send("model " + item.variantId,"remove")} onClick={event => remove(event.currentTarget, item.variantId)}>{tr ? "Kaldır" : "Remove"}</Send>
             </li>)}</ul>}
             {saved.some(row => row.art) && <p><small>{drawingNote(tr)}</small></p>}
             {offset > 0 && <button onClick={() => move(offset-6)}>{tr ? "Önceki" : "Previous"}</button>}
@@ -330,26 +343,26 @@ export default function Member() {
           {shown("privacy") && <div className={c.block}>
             <p>{tr ? "Kaydedilmeyen sohbetler 24 saat sonra silinir." : "Unsaved chats are deleted after 24 hours."}</p>
             {view.save !== null && <p>{tr ? "Sohbet kaydı" : "Chat saving"} · {view.save ? tr ? "Açık" : "On" : tr ? "Kapalı" : "Off"}</p>}
-            {view.save !== null && <button disabled={busy} onClick={() => void run(c => c.setHistory(!view.save))}>
+            {view.save !== null && <Send {...busy.send("chats","save")} onClick={() => void run("chats","save",c => c.setHistory(!view.save))}>
               {view.save ? tr ? "Sohbet kaydını durdur" : "Stop saving new chats" : tr ? "Yeni sohbetleri kaydet" : "Save new chats"}
-            </button>}
+            </Send>}
             <h2>{tr ? "Verilerini indir" : "Download your data"}</h2>
             <p>{tr ? "Her düğme bir bölümü JSON dosyası olarak indirir." : "Each button downloads one part as a JSON file."}</p>
             {(Object.keys(parts) as Section[]).map(section =>
-              <button key={section} disabled={busy} onClick={() => void download(section)}>
+              <Send key={section} {...busy.send("part " + section,"load")} onClick={() => void download(section)}>
                 {further.includes(section) ? tr ? parts[section] + " · sonraki sayfa" : "Next page of " + section :
-                  tr ? parts[section] + " · JSON" : "Export " + section}</button>)}
+                  tr ? parts[section] + " · JSON" : "Export " + section}</Send>)}
           </div>}
           {!preview && target.invalid ? <p role="alert">{tr ? "Seçim geçersiz. Katalogdan yeniden seç." : "Invalid selection. Select again in the catalog."}</p> :
             restricted && !premium ? period && <p>{tr ? "Bu bölüm için etkin Premium üyelik gerekiyor." : "This section requires active Premium."}{" "}
               <a href={workspaceUrl("premium",page)!}>{tr ? "Üyeliği incele" : "View membership"}</a></p> :
-            !preview && tools && <AccountTools key={generation} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
+            !preview && tools && <AccountTools key={generation} busy={busy} reading={reading} api={tools} premium={premium} target={target} onUnread={setUnread} refused={refused}/>}
         </>}
         {area === "premium" && <Plans target={target}/>}
         <p role="status">{told}</p>
         {/* The account page has its own sign-out button. Every other page gets one with this advice. */}
         {told === fresh && view.kind === "member" && !access &&
-          <button disabled={busy} onClick={() => void run(async () => tools?.leave("current"))}>{tr ? "Çıkış yap" : "Sign out"}</button>}
+          <Send {...busy.send("exit","current")} onClick={() => void signOut()}>{tr ? "Çıkış yap" : "Sign out"}</Send>}
       </div>
     </div>}
     {view.kind === "loading" && !access && !preview && <Pending tr={tr}/>}

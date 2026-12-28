@@ -23,6 +23,39 @@ const words = {
     unwatched:"No watches yet.",silent:"No notifications.",setup:"Set up authenticator",confirm:"Confirm authenticator",gate:/active Premium/,
     noCollection:"Collection unavailable",noPlan:"Membership unavailable",noChoice:"History preference unavailable"}
 };
+/** An answer that waits until the scenario lets it go. */
+function gate() {
+  let open;
+  const shut = new Promise(done => { open = done; });
+  return {open,shut};
+}
+/** From here on, every control that changes, comes or goes in any drawn frame is noted by its words, and so is a page-wide wait. */
+const watch = page => page.evaluate(() => {
+  const all = () => document.querySelectorAll("button,input,select,header a,nav a"), state = node => [node.disabled,node.getAttribute("aria-busy"),node.textContent].join();
+  const known = new Map([...all()].map(node => [node,[node.textContent.trim(),state(node)]]));
+  window.noted = new Map(); window.waits = 0; window.frames = 0;
+  (function look() {
+    frames++;
+    for (const [node,[name,was]] of known) if (!node.isConnected || state(node) !== was) noted.set(node,name);
+    for (const node of all()) if (!known.has(node)) noted.set(node,"new "+node.textContent.trim());
+    if ([...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility())) waits++;
+    requestAnimationFrame(look);
+  })();
+});
+const noted = async page => {
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const [names,waits,frames] = await page.evaluate(() => [[...window.noted.values()],window.waits,window.frames]);
+  assert.ok(frames > 1);
+  assert.equal(waits,0,"a wait of the whole page");
+  return names.sort();
+};
+/** The button waits by itself: the wave stands in it, it keeps its box and the focus, and nothing else is shut. */
+async function waiting(page,button,shut = 0) {
+  await button.locator("[data-signal]").waitFor();
+  assert.deepEqual(await button.evaluate(node => [node.getAttribute("aria-busy"),node.disabled,node === document.activeElement]),["true",false,true]);
+  assert.equal(await page.locator("button:disabled").count(),shut);
+}
+const box = button => button.evaluate(node => { const {width,height} = node.getBoundingClientRect(); return [width,height]; });
 const checks = [];
 for (const lang of ["tr","en"]) {
   const w = words[lang], tr = lang === "tr";
@@ -69,13 +102,17 @@ for (const lang of ["tr","en"]) {
   }
   check("a new authenticator keeps the session list","free","/security",async ({page,button}) => {
     await page.getByText(w.current).waitFor();
+    await button(tr ? "Sonraki oturumlar" : "Next sessions").click();
+    await page.getByText(w.current).waitFor({state:"detached"});
     await button(w.setup).click();
     await page.locator("input[name=code]").fill("123456");
     await button(w.confirm).click();
     await page.locator("[data-recovery]").nth(7).waitFor();
     await page.getByText(w.current).waitFor();
     assert.equal(await button(w.list).count(),0);
-  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? {headers,json:{enrollment:"synthetic",
+  },(request,url) => url.pathname === "/api/v1/sessions" ? {headers,json:{hasMore:url.searchParams.get("page") === "1",items:[
+    {current:url.searchParams.get("page") === "1",issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]}} :
+    url.pathname === "/api/v1/authenticator/setup" ? {headers,json:{enrollment:"synthetic",
       uri:"otpauth://totp/Catalog?secret="+"A".repeat(32)+"&algorithm=SHA1&digits=6&period=30"}} :
     url.pathname === "/api/v1/authenticator/confirm" ? {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}} : undefined);
   check("a page that reads the account again forgets the next page","premium","/privacy",async ({page,button}) => {
@@ -99,8 +136,11 @@ for (const lang of ["tr","en"]) {
     await page.getByRole("status").filter({hasText:tr ? "İstekler: sonraki sayfayı indir." : "Download the next page of requests."}).waitFor();
     // Only the part with more pages changes its button.
     assert.equal(await button(nextPage).count()+await button(tr ? "Profil \u00b7 JSON" : "Export profile").count(),2);
+    const last = page.waitForEvent("download");
     await button(nextPage).click();
     await button(firstPage).waitFor();
+    // The page may close only once the file is written.
+    assert.equal(await (await last).failure(),null);
     assert.equal(await button(nextPage).count(),0);
     assert.deepEqual(asked,[undefined,uuid(9)]);
   },(request,url) => {
@@ -121,18 +161,21 @@ for (const lang of ["tr","en"]) {
     return restarted++ ? {status:409,headers,body:""} : {...page,json:{...page.json,next:uuid(9)}};
   });
   const chats = {save:false};
-  check("a download forgets its next page when the account is read again in place","premium","/privacy",async ({button,text}) => {
+  check("a download keeps its next page while the chat choice is saved, and forgets it with the account","premium","/privacy",async ({page,button,text}) => {
     await button(firstPage).click();
     await button(nextPage).waitFor();
-    // Saving the choice reads the account again on the same page, and the account starts every download over.
+    // Saving the choice is no business of the download.
     const saving = state => text((tr ? "Sohbet kaydı · " : "Chat saving · ")+state);
     await saving(tr ? "Kapalı" : "Off").waitFor();
     await button(tr ? "Yeni sohbetleri kaydet" : "Save new chats").click();
     await button(tr ? "Sohbet kaydını durdur" : "Stop saving new chats").waitFor();
     // The state above the button follows the change, and only one state shows.
     assert.deepEqual([await saving(tr ? "Açık" : "On").count(),await saving(tr ? "Kapalı" : "Off").count()],[1,0]);
+    assert.equal(await button(nextPage).count(),1);
+    // A sign-in in another tab reads the account anew, and every download starts over with it.
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await button(firstPage).waitFor();
     assert.equal(await button(nextPage).count(),0);
-    assert.equal(await button(firstPage).count(),1);
   },(request,url) => {
     if (url.pathname === "/api/v1/preferences/chat-history") {
       if (request.method() === "PUT") chats.save = true;
@@ -184,16 +227,13 @@ for (const lang of ["tr","en"]) {
     assert.equal(await page.getByText(tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.").count(),0);
   },(request,url) => url.pathname === "/api/v1/authenticator" ? (twoStep.asked++,{status:503,headers,body:""}) : undefined);
   check("a notice on the security page stands in the block that was used","free","/security",async ({page,button}) => {
-    // The card with the heading of a block holds the notice of that block, and no other place repeats it.
-    const held = async (text,title) => {
-      await page.getByRole("status").filter({hasText:text}).waitFor();
-      assert.equal(await page.getByRole("status").filter({hasText:text}).count(),1,title);
-      assert.equal(await page.evaluate(([text,title]) => {
-        const box = node => node.getBoundingClientRect();
-        const note = box([...document.querySelectorAll("[role=status]")].find(node => node.textContent === text));
-        const card = box([...document.querySelectorAll("h2")].find(node => node.textContent === title).parentElement);
-        return note.height > 0 && note.top >= card.top && note.bottom <= card.bottom;
-      },[text,title]),true,title);
+    // The card with the heading of a block holds the notice of that block, and a press in another block leaves it there.
+    const told = {}, held = async (text,title) => {
+      const card = page.locator("div").filter({has:page.getByRole("heading",{name:title,exact:true})}).last();
+      await card.getByRole("status").filter({hasText:text}).waitFor();
+      told[title] = text;
+      assert.deepEqual(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("p[role=status]")].filter(node => node.textContent)
+        .map(node => [node.parentElement.querySelector("h2")?.textContent ?? "",node.textContent]))),told,title);
     };
     const failed = tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again.";
     await button(w.setup).click();
@@ -283,7 +323,6 @@ for (const lang of ["tr","en"]) {
   }
 
   // The export service refuses a sign-in older than five minutes, so the history is asked for only on its button.
-  let left = 2;
   check("reports arrive by themselves and the request history waits for its button","premium","/history",async ({page,calls,button,text}) => {
     await text(w.empty).waitFor();
     await page.waitForTimeout(300);
@@ -293,19 +332,19 @@ for (const lang of ["tr","en"]) {
     await button(w.erase).nth(1).waitFor();
     // Each request is a row of its own: its kind, its own time, and the button at the end.
     const rows = await page.locator("li").filter({has:button(w.erase)}).evaluateAll(nodes => nodes.map(node =>
-      [node.firstElementChild.innerText.split(" · ")[0],node.querySelectorAll("time").length,node.lastElementChild.tagName]));
+      [node.firstElementChild.innerText.split(" · ")[0],node.querySelectorAll("time").length,node.querySelector("button").getBoundingClientRect().left > node.firstElementChild.getBoundingClientRect().right]));
     assert.ok(rows.length > 1);
-    for (const row of rows) assert.deepEqual(row,[tr ? "Araştırma" : "Research",1,"BUTTON"]);
-    left = 1;
-    const before = calls.filter(call => call === "GET research").length;
+    for (const row of rows) assert.deepEqual(row,[tr ? "Araştırma" : "Research",1,true]);
+    const before = calls.length;
     await button(w.erase).first().click();
     await page.waitForFunction(name => [...document.querySelectorAll("button")].filter(node => node.innerText === name).length === 1,w.erase);
     await text(w.empty).waitFor();
-    assert.equal(calls.filter(call => call === "GET research").length,before+1);
+    // The row goes by itself. Neither list is read again.
+    assert.deepEqual(calls.slice(before),["DELETE history/"+uuid(1)]);
     assert.equal(await button(w.library).count(),0);
   },(request,url) => {
     if (request.method() === "DELETE" && url.pathname.startsWith("/api/v1/history/")) return {status:204,headers,body:""};
-    if (url.pathname === "/api/v1/export") return requests(left);
+    if (url.pathname === "/api/v1/export") return requests(2);
   });
 
   check("a watch starts from a model in the catalog","premium","/watches",async ({page,button}) => {
@@ -712,7 +751,7 @@ for (const lang of ["tr","en"]) {
     // Only the paused watch offers to go on, and it stands on its own row.
     assert.deepEqual([await resume.count(),await rows.nth(0).locator("button").count(),await rows.nth(1).locator("button").count()],[1,2,1]);
     await resume.click();
-    await page.waitForFunction(() => !document.querySelector("li button + button"));
+    await page.waitForFunction(() => !document.querySelector("li button ~ button"));
     assert.deepEqual([await states(),await resume.count()],[tr ? ["Etkin","Etkin"] : ["Active","Active"],0]);
     // What was saved is the watch itself: no row number and no state. A target saved with four decimals goes back whole.
     assert.deepEqual(stopped.sent,[{variantId:"one",topic:"price",maximum:1234.5678,alternative:null,seller:null,destination:place}]);
@@ -728,7 +767,7 @@ for (const lang of ["tr","en"]) {
     assert.equal(await row.count(),1);
     assert.doesNotMatch(await row.innerText(),/\btwo\b/);
     // At this width the button stands beside the words, at the end of their line.
-    const [words,press] = await row.evaluate(node => [node.firstElementChild,node.lastElementChild].map(part => {
+    const [words,press] = await row.evaluate(node => [node.firstElementChild,node.querySelector("button")].map(part => {
       const {left,right,top,bottom} = part.getBoundingClientRect(); return {left,right,top,bottom}; }));
     assert.ok(press.left >= words.right && press.top < words.bottom && press.bottom > words.top,JSON.stringify([words,press]));
   },(request,url) => url.pathname === "/api/v1/watchlist" ? {headers,json:[{id:uuid(3),variantId:"two",topic:"restock",maximum:null,
@@ -747,6 +786,9 @@ for (const lang of ["tr","en"]) {
     await box.getByRole("button",{name:erase,exact:true}).click();
     await box.getByRole("alert").filter({hasText:tr ? "Bu işlem geri alınamaz." : "This cannot be undone."}).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.textContent),cancel);
+    // The button that deletes for good keeps its distance from the one that does not.
+    const [red,calm] = [await button(sure).boundingBox(),await button(cancel).boundingBox()];
+    assert.ok(calm.y > red.y || calm.x-red.x-red.width >= 16,JSON.stringify([red,calm]));
     await button(cancel).click();
     await button(erase).waitFor();
     assert.equal(await button(sure).count(),0);
@@ -804,18 +846,20 @@ for (const lang of ["tr","en"]) {
     assert.ok(calls.includes("DELETE sessions"));
     assert.equal(await text(w.invite).count(),0);
   },(request,url) => url.pathname === "/api/v1/sessions" && request.method() === "DELETE" ? {status:403,headers,body:""} : undefined);
-  const old = {out:false};
+  const old = {out:false,gate:gate()};
   check("a download refused for an old sign-in keeps the page and offers the way out","premium","/privacy",async ({page,button,text}) => {
     await button(tr ? "Profil \u00b7 JSON" : "Export profile").click();
     await page.getByRole("status").filter({hasText:fresh}).waitFor();
     assert.equal(await page.getByText(over).count()+await text(w.invite).count(),0);
-    // The advice comes with its button, and the button signs out.
+    // The advice comes with its button, and the button signs out. Nothing else can be asked for meanwhile.
     await button(w.out).click();
+    await waiting(page,button(w.out),7);
+    old.gate.open();
     await text(w.invite).waitFor();
     assert.equal(await page.getByText(fresh).count(),0);
-  },(request,url) => {
+  },async (request,url) => {
     if (url.pathname === "/api/v1/export") return {status:403,headers,body:""};
-    if (url.pathname === "/api/v1/logout") { old.out = true; return {status:204,headers,body:""}; }
+    if (url.pathname === "/api/v1/logout") { await old.gate.shut; old.out = true; return {status:204,headers,body:""}; }
     if (url.pathname === "/api/v1/me" && old.out) return {status:401,headers,body:""};
   });
   check("a watch that must wait shows the wait","premium","/watches#market=DE&shipTo=FR&currency=EUR&id=one",async ({page,button}) => {
@@ -887,6 +931,569 @@ for (const lang of ["tr","en"]) {
     assert.equal(await page.getByText(refusal).count(),0);
   },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:[{variantId:"one",available:true}]} :
     url.pathname === "/api/v1/collection/one" ? {status:shut.now ? 401 : 403,headers,body:""} : undefined);
+  // A press belongs to the thing it changes. Everything else on the page stays open and stays as it is.
+  const name = (part,more) => more ? tr ? part[0]+" \u00b7 sonraki sayfa" : "Next page of "+part[1] : tr ? part[0]+" \u00b7 JSON" : "Export "+part[1];
+  const drop = tr ? "Kaldır" : "Remove", taken = {one:gate(),two:gate(),withdrawn:gate()};
+  check("removing a model takes its row alone, also two at once","premium","/collection",async ({page,calls,button}) => {
+    const rows = page.locator("li"), names = () => rows.evaluateAll(list => list.map(row => row.querySelector("a,[data-gone]").textContent.trim()));
+    await rows.nth(2).locator("[data-gone]").waitFor();
+    const all = await names(), first = button(drop).first(), second = button(drop).nth(1), size = await box(first), before = calls.length;
+    await watch(page);
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await waiting(page,first);
+    assert.deepEqual(await box(first),size);
+    await second.focus();
+    await page.keyboard.down("Enter");
+    await waiting(page,second);
+    assert.equal(await page.locator("li button[aria-busy=true]").count(),2);
+    assert.deepEqual(calls.slice(before),["DELETE collection/one","DELETE collection/two"]);
+    taken.one.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 2);
+    assert.deepEqual(await names(),all.slice(1));
+    // The focus stands in the second row, and that one goes now. The row after it takes the focus.
+    await rows.first().locator("a").focus();
+    taken.two.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 1);
+    assert.deepEqual(await names(),[all[2]]);
+    assert.equal(await button(drop).evaluate(node => node === document.activeElement),true);
+    // The key is still held down there. It removes nothing more.
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    assert.match(await page.locator("h1").innerText(),/1$/);
+    assert.deepEqual(await noted(page),[drop,drop]);
+    assert.equal(calls.length,before+2);
+    // After the last row the first control of the block has the focus.
+    taken.withdrawn.open();
+    await button(drop).click();
+    await page.waitForFunction(() => !document.querySelector("li"));
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()),tr ? "Katalogdan ekle" : "Add from catalog");
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/collection") return {headers,json:["one","two","withdrawn"].map(variantId => ({variantId,available:variantId !== "withdrawn"}))};
+    const id = /^\/api\/v1\/collection\/(\w+)$/.exec(url.pathname)?.[1];
+    if (id) { await taken[id].shut; return {status:204,headers,body:""}; }
+  });
+  check("a later page that loses its last model gives way to the page before it","premium","/collection",async ({page,button}) => {
+    const further = button(tr ? "Sonraki" : "Next"), names = () => page.locator("li [data-gone]").evaluateAll(all => all.map(node => node.textContent.trim()));
+    await further.click();
+    await further.click();
+    assert.equal((await names()).length,1);
+    await button(drop).click();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 6);
+    assert.equal(await further.count(),0);
+    assert.equal(await button(tr ? "Önceki" : "Previous").count(),1);
+  },(request,url) => url.pathname === "/api/v1/collection" ? {headers,json:Array.from({length:13},(_,n) => ({variantId:"gone-"+n,available:false}))} :
+    url.pathname.startsWith("/api/v1/collection/") ? {status:204,headers,body:""} : undefined);
+  const unsaved = gate();
+  check("a model that could not be removed keeps its row and its button","premium","/collection",async ({page,button}) => {
+    await watch(page);
+    await button(drop).first().click();
+    await waiting(page,button(drop).first());
+    unsaved.open();
+    await page.getByRole("status").filter({hasText:tr ? "İstek tamamlanamadı." : "Request failed."}).waitFor();
+    assert.equal(await page.locator("li").count(),2);
+    assert.deepEqual(await button(drop).first().evaluate(node => [node.disabled,node.hasAttribute("aria-busy"),node === document.activeElement]),[false,false,true]);
+    assert.deepEqual(await noted(page),[drop]);
+    // The network goes away while the second one is removed.
+    await page.route("**/api/v1/collection/two",route => route.abort("internetdisconnected"));
+    await button(drop).nth(1).click();
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    await page.getByRole("status").filter({hasText:tr ? "İstek tamamlanamadı." : "Request failed."}).waitFor();
+    assert.equal(await page.locator("li").count(),2);
+    assert.deepEqual(await noted(page),[drop,drop]);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/collection") return {headers,json:["one","two"].map(variantId => ({variantId,available:true}))};
+    if (url.pathname === "/api/v1/collection/one") { await unsaved.shut; return {status:503,headers,body:""}; }
+  },{viewport:{width:390,height:844}});
+  const pack = {profile:gate(),comments:gate(),chats:gate()}, profile = name(["Profil","profile"]), comments = name(["Yorumlar","comments"]);
+  check("two downloads and the chat choice run side by side","premium","/privacy",async ({page,calls,button}) => {
+    const choice = button(tr ? "Yeni sohbetleri kaydet" : "Save new chats"), before = calls.length, files = [];
+    await choice.waitFor();
+    // The heading of the downloads keeps its distance from the button above it.
+    const near = await choice.evaluate(node => document.querySelector("main h2").getBoundingClientRect().top-node.getBoundingClientRect().bottom);
+    assert.ok(near >= 26,String(near));
+    await watch(page);
+    for (const press of [button(profile),button(comments),choice]) { await press.click(); await waiting(page,press); }
+    assert.equal(await page.locator("button[aria-busy=true]").count(),3);
+    const arrives = async part => { const file = page.waitForEvent("download"); part.open(); files.push((await file).suggestedFilename()); };
+    await arrives(pack.comments);
+    await page.waitForFunction(() => document.querySelectorAll("button[aria-busy=true]").length === 2);
+    pack.chats.open();
+    await button(tr ? "Sohbet kaydını durdur" : "Stop saving new chats").waitFor();
+    // The change of the choice leaves the download that still runs alone.
+    assert.equal(await button(profile).getAttribute("aria-busy"),"true");
+    await arrives(pack.profile);
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    assert.deepEqual(files,["comments.json","profile.json"]);
+    assert.deepEqual(await noted(page),[tr ? "Yeni sohbetleri kaydet" : "Save new chats",profile,comments].sort());
+    assert.deepEqual(calls.slice(before),["POST export","POST export","PUT preferences/chat-history"]);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/preferences/chat-history" && request.method() === "PUT") { await pack.chats.shut; return {headers,json:{save:true}}; }
+    if (url.pathname !== "/api/v1/export") return;
+    const {section} = request.postDataJSON(), page = requests(0);
+    await pack[section].shut;
+    return {...page,json:{...page.json,section,items:section === "profile" ? [{signIn:"password",authenticator:false,membership:{plan:"free",state:"none",paidUntil:null,cadence:null}}] : []}};
+  });
+  for (const [path,press] of [["/collection",drop],["/privacy",profile]]) {
+    const side = {down:true,held:gate(),read:gate()};
+    check("trying again beside a running press ends neither on "+path,"premium",path,async ({page,button,calls}) => {
+      const again = button(w.refresh);
+      await again.waitFor();
+      await button(press).first().click();
+      await waiting(page,button(press).first());
+      side.down = false;
+      await again.click();
+      await waiting(page,again);
+      assert.equal(await page.locator("button[aria-busy=true]").count(),2);
+      if (path === "/collection") assert.equal(await page.locator("li").count(),2);
+      side.read.open();
+      await again.waitFor({state:"detached"});
+      assert.equal(await button(press).first().getAttribute("aria-busy"),"true");
+      const file = path === "/privacy" && page.waitForEvent("download");
+      side.held.open();
+      await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+      if (file) assert.equal((await file).suggestedFilename(),"profile.json");
+      else assert.equal(await page.locator("li").count(),1);
+      assert.deepEqual(await page.locator("p[role=status]").allInnerTexts().then(all => all.filter(Boolean)),[]);
+      assert.equal(calls.filter(call => /^(DELETE|POST)/.test(call)).length,1);
+    },async (request,url) => {
+      if (url.pathname === "/api/v1/membership") {
+        if (side.down) return {status:503,headers,body:""};
+        await side.read.shut;
+        return;
+      }
+      if (url.pathname === "/api/v1/collection") return {headers,json:["one","two"].map(variantId => ({variantId,available:true}))};
+      if (url.pathname.startsWith("/api/v1/collection/")) { await side.held.shut; return {status:204,headers,body:""}; }
+      if (url.pathname !== "/api/v1/export") return;
+      const page = requests(0);
+      await side.held.shut;
+      return {...page,json:{...page.json,section:"profile",items:[{signIn:"password",authenticator:false,membership:{plan:"free",state:"none",paidUntil:null,cadence:null}}]}};
+    });
+  }
+  const keyed = [gate(),gate()], parted = gate();
+  check("the way out shuts the page, and a setup shuts only itself","free","/security",async ({page,calls,button,text}) => {
+    const setup = button(w.setup), out = button(everywhere), erase = tr ? "Hesabı sil" : "Delete account";
+    await page.getByText(w.current).waitFor();
+    await watch(page);
+    await setup.click();
+    await waiting(page,setup);
+    keyed[0].open();
+    await page.locator("[data-enrollment]").waitFor();
+    assert.deepEqual((await noted(page)).filter(name => !name.startsWith("new ") && name),[w.setup]);
+    // The key stays until the next one comes. The code cannot be sent meanwhile.
+    await setup.click();
+    await waiting(page,setup,1);
+    assert.equal(await page.locator("[data-enrollment]").count(),1);
+    assert.equal(await button(w.confirm).isDisabled(),true);
+    keyed[1].open();
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    const before = calls.length;
+    await out.click();
+    // Each button that asks something of the account is shut now. Copying the key asks nothing.
+    await waiting(page,out,3);
+    assert.deepEqual(await page.locator("button:disabled").allInnerTexts(),[w.setup,w.confirm,erase]);
+    parted.open();
+    await text(w.invite).waitFor();
+    assert.deepEqual(calls.slice(before).filter(call => call !== "GET me"),["DELETE sessions"]);
+  },async (request,url,calls) => {
+    if (url.pathname === "/api/v1/authenticator/setup") { await keyed[calls.filter(call => call === "POST authenticator/setup").length-1].shut; return enrol; }
+    if (url.pathname === "/api/v1/me" && parted.done) return {status:401,headers,body:""};
+    if (url.pathname === "/api/v1/sessions" && request.method() === "DELETE") { await parted.shut; parted.done = true; return {status:204,headers,body:""}; }
+  });
+  const asks = {count:0};
+  check("a second setup that fails takes the old key away","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    await page.locator("[data-enrollment]").waitFor();
+    await button(w.setup).click();
+    await page.getByRole("status").filter({hasText:tr ? "İstek tamamlanamadı. Yeniden dene." : "Request failed. Try again."}).waitFor();
+    assert.equal(await page.locator("[data-enrollment],input[name=code]").count(),0);
+  },(request,url) => url.pathname === "/api/v1/authenticator/setup" ? asks.count++ ? {status:503,headers,body:""} : enrol : undefined);
+  const proof = {code:gate(),page:gate()};
+  check("the way out waits for the recovery codes, and a hidden page forgets them","free","/security",async ({page,button}) => {
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("123456");
+    await button(tr ? "Hesabı sil" : "Delete account").click();
+    // The next sessions are asked for first and answered last. By then the list of the new authenticator is there.
+    const further = button(tr ? "Sonraki oturumlar" : "Next sessions");
+    await further.click();
+    await waiting(page,further);
+    await button(w.confirm).click();
+    await waiting(page,button(w.confirm),3);
+    assert.deepEqual(await page.locator("button:disabled").allInnerTexts(),[everywhere,w.setup,tr ? "Kalıcı olarak sil" : "Delete for good"]);
+    proof.code.open();
+    await page.locator("[data-recovery]").nth(7).waitFor();
+    assert.equal(await button(everywhere).isEnabled(),true);
+    const last = page.waitForResponse(answer => answer.url().endsWith("sessions?page=2"));
+    proof.page.open();
+    await last;
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    assert.equal(await page.getByText(w.current).count(),1);
+    await page.evaluate(() => { Object.defineProperty(document,"visibilityState",{configurable:true,get:() => "hidden"}); document.dispatchEvent(new Event("visibilitychange")); });
+    await page.waitForFunction(() => !document.querySelector("[data-recovery]"));
+    assert.equal(await page.getByText(w.current).count(),0);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return enrol;
+    if (url.pathname === "/api/v1/authenticator/confirm") { await proof.code.shut; return {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}}; }
+    if (url.pathname !== "/api/v1/sessions") return;
+    const own = url.searchParams.get("page") === "1";
+    if (!own) await proof.page.shut;
+    return {headers,json:{hasMore:own,items:[{current:own,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]}};
+  });
+  const unlisted = {reads:0,page:gate()};
+  check("sessions that cannot be read after a new authenticator leave no old row","free","/security",async ({page,button}) => {
+    const further = button(tr ? "Sonraki oturumlar" : "Next sessions");
+    await button(w.setup).click();
+    await page.locator("input[name=code]").fill("654321");
+    // The code of the old key goes with the key.
+    await button(w.setup).click();
+    await page.waitForFunction(() => document.querySelector("[data-enrollment]")?.textContent.startsWith("B"));
+    assert.equal(await page.locator("input[name=code]").inputValue(),"");
+    await page.locator("input[name=code]").fill("123456");
+    await further.click();
+    await waiting(page,further);
+    await button(w.confirm).click();
+    await button(w.list).waitFor();
+    assert.equal(await page.getByText(w.current).count(),0);
+    // The page that was asked for before the confirmation comes now, and it is out of date.
+    const last = page.waitForResponse(answer => answer.url().endsWith("sessions?page=2"));
+    unlisted.page.open();
+    await last;
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    assert.equal(await page.getByText(tr ? /Diğer oturum/ : /Other session/).count(),0);
+    await button(w.list).click();
+    await page.getByText(w.current).waitFor();
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/authenticator/setup") return unlisted.set ? {headers,json:{...enrol.json,uri:enrol.json.uri.replace("A".repeat(32),"B".repeat(32))}} : (unlisted.set = true,enrol);
+    if (url.pathname === "/api/v1/authenticator/confirm") return {headers,json:{recoveryCodes:Array.from({length:8},(_,i) => String(i).repeat(32))}};
+    if (url.pathname !== "/api/v1/sessions") return;
+    const own = url.searchParams.get("page") === "1";
+    if (!own) await unlisted.page.shut;
+    else if (++unlisted.reads === 2) return {status:503,headers,body:""};
+    return {headers,json:{hasMore:own,items:[{current:own,issuedAt:"2026-12-20T12:00:00Z",expiresAt:"2026-12-21T12:00:00Z",mobile:false}]}};
+  });
+  const listed = {one:gate(),two:gate(),new:gate()};
+  check("each watch waits for itself, and a saved one takes its place in the list","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,calls,button}) => {
+    const rows = page.locator("li"), resume = tr ? "Devam ettir" : "Resume", lift = button(w.remove), price = page.locator("form [name=maximum]");
+    await rows.nth(1).locator("a").waitFor();
+    // The two buttons of a row stand together: beside the words on a wide page, and under them on a phone.
+    for (const [width,height,under] of [[390,844,true],[1000,800,false]]) {
+      await page.setViewportSize({width,height});
+      const [words,left,right] = await rows.nth(0).evaluate(node => [node.firstElementChild,...node.querySelectorAll("button")].map(part => {
+        const {left,right,top,bottom} = part.getBoundingClientRect(); return {left,right,top,bottom}; }));
+      assert.ok(right.left-left.right > 0 && right.left-left.right <= 16 && left.top === right.top,JSON.stringify([width,left,right]));
+      assert.equal(left.top >= words.bottom,under,JSON.stringify([width,words,left]));
+    }
+    const before = calls.length, size = await box(lift.nth(1));
+    await price.fill("500");
+    await watch(page);
+    // The two buttons of one row wait for each other. The other row and the form do not.
+    await button(resume).click();
+    await waiting(page,button(resume),1);
+    await button(resume).click();
+    assert.equal(await rows.nth(0).locator("button:disabled").innerText(),w.remove);
+    await lift.nth(1).click();
+    await button(w.save).click();
+    await waiting(page,button(w.save),1);
+    assert.deepEqual(await box(lift.nth(1)),size);
+    listed.two.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 1);
+    listed.one.open();
+    await button(resume).waitFor({state:"detached"});
+    listed.new.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 2);
+    // The new watch has a lower number than the other one, so it stands first, as after a reload.
+    assert.deepEqual(await rows.evaluateAll(list => list.map(row => /500/.test(row.textContent))),[true,false]);
+    assert.equal(await price.inputValue(),"500");
+    assert.deepEqual(await noted(page),["new "+w.remove,resume,w.remove,w.remove,w.save].sort());
+    // The new row asks for the name of its model, and nothing reads the list again.
+    assert.deepEqual(calls.slice(before),["POST watchlist","DELETE watchlist/"+uuid(8),"POST watchlist","GET products/one"]);
+  },async (request,url) => {
+    if (!url.pathname.startsWith("/api/v1/watchlist")) return;
+    if (request.method() === "DELETE") { await listed.two.shut; return {status:204,headers,body:""}; }
+    if (request.method() === "POST") {
+      const old = request.postDataJSON().maximum === 1234.5678;
+      await listed[old ? "one" : "new"].shut;
+      return {status:old ? 200 : 201,headers,json:{id:uuid(old ? 7 : 6)}};
+    }
+    return {headers,json:[{id:uuid(7),variantId:"one",topic:"price",maximum:1234.5678,alternative:null,seller:null,destination:place,paused:true},
+      {id:uuid(8),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]};
+  });
+  const first = {saved:false};
+  check("a watch saved before the list was there is read with it","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button}) => {
+    await button(w.alerts).waitFor();
+    await page.locator("form [name=maximum]").fill("500");
+    await button(w.save).click();
+    await page.locator("li").filter({hasText:/500/}).waitFor();
+    assert.equal(await button(w.alerts).count(),0);
+  },(request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") { first.saved = true; return {status:201,headers,json:{id:uuid(6)}}; }
+    return first.saved ? {headers,json:[{id:uuid(6),variantId:"one",topic:"price",maximum:500,alternative:null,seller:null,destination:place,paused:false}]} : {status:503,headers,body:""};
+  });
+  const race = {reads:0,first:gate()};
+  check("a watch saved while the list was read stands in it, also when the list comes late","premium","/watches#market=TR&shipTo=TR&currency=TRY&id=one",async ({page,button}) => {
+    await button(w.alerts).click();
+    await waiting(page,button(w.alerts));
+    await page.locator("form [name=maximum]").fill("500");
+    // The list that is read after the save fails. The one that was asked for before it comes last.
+    const failed = page.waitForResponse(answer => answer.request().method() === "GET" && answer.url().endsWith("/watchlist"));
+    await button(w.save).click();
+    assert.equal((await failed).status(),503);
+    race.first.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 2);
+    // The save went through, so nothing is said about the list.
+    assert.equal(await page.getByRole("status").filter({hasText:/./}).count(),0);
+    assert.deepEqual(await page.locator("li").evaluateAll(list => list.map(row => /500/.test(row.textContent))),[true,false]);
+  },async (request,url) => {
+    if (url.pathname !== "/api/v1/watchlist") return;
+    if (request.method() === "POST") return {status:201,headers,json:{id:uuid(6)}};
+    if (++race.reads !== 2) return {status:503,headers,body:""};
+    await race.first.shut;
+    return {headers,json:[{id:uuid(8),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]};
+  });
+  check("a watch that another tab removed goes here as well","premium","/watches",async ({page,button}) => {
+    await button(w.remove).click();
+    await page.getByText(w.unwatched).waitFor();
+    assert.equal(await page.getByRole("status").filter({hasText:/./}).count(),0);
+  },(request,url) => request.method() === "DELETE" ? {status:404,headers,body:""} : url.pathname === "/api/v1/watchlist" ?
+    {headers,json:[{id:uuid(8),variantId:"two",topic:"restock",maximum:null,alternative:null,seller:null,destination:place,paused:false}]} : undefined);
+  const seen = gate(), news = (n,read) => ({id:uuid(n),watchId:uuid(n+3),variantId:"one",topic:"restock",occurredAt:"2026-12-20T12:00:00Z",read,destination:place,details:{source:"Studio"}});
+  check("a notification that was read loses its button alone","premium","/notifications",async ({page,calls,button}) => {
+    const rows = page.locator("li"), tab = page.locator("nav a[aria-current=page]").last(), count = () => tab.innerText();
+    await rows.nth(1).locator("a").waitFor();
+    assert.match(await count(),/2$/);
+    const before = calls.length;
+    await watch(page);
+    await button(w.read).first().click();
+    await waiting(page,button(w.read).first());
+    seen.open();
+    await page.waitForFunction(() => document.querySelectorAll("li button").length === 1);
+    assert.equal(await rows.count(),2);
+    assert.match(await count(),/1$/);
+    assert.equal(await rows.nth(0).locator("a").evaluate(node => node === document.activeElement),true);
+    const changed = await noted(page);
+    assert.deepEqual([changed.length,changed.filter(name => name === w.read).length],[2,1],changed.join());
+    assert.deepEqual(calls.slice(before),["PUT notifications/"+uuid(1)+"/read"]);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/notifications") return {headers,json:[news(1,false),news(2,false)]};
+    if (url.pathname.startsWith("/api/v1/notifications/")) { await seen.shut; return {status:204,headers,body:""}; }
+  });
+  const book = {erase:gate()};
+  check("a deleted request goes from both lists, and a next page that began after it starts the list over","premium","/history",async ({page,calls,button,text}) => {
+    const rows = page.locator("li"), report = page.locator("p").filter({has:button(tr ? "Araştırmayı aç" : "Read research")});
+    await report.first().waitFor();
+    await button(w.history).click();
+    await rows.nth(1).waitFor();
+    const before = calls.length;
+    await watch(page);
+    await button(w.erase).nth(1).click();
+    // The report of the same request waits with it. The other request and the other report stay open.
+    await waiting(page,button(w.erase).nth(1),1);
+    assert.equal(await report.nth(1).locator("button").isDisabled(),true);
+    book.erase.open();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 1);
+    assert.equal(await report.count(),1);
+    assert.equal(await button(w.erase).evaluate(node => node === document.activeElement),true);
+    assert.deepEqual(calls.slice(before),["DELETE history/"+uuid(2)]);
+    assert.deepEqual(await noted(page),[w.erase,tr ? "Araştırmayı aç" : "Read research"].sort());
+    // The next page would start after the request that is gone. The list starts over instead of asking for a reload.
+    await button(tr ? "Sonraki istekler" : "Next requests").click();
+    await page.waitForFunction(() => document.querySelectorAll("li").length === 1 && !document.querySelector("button[aria-busy=true]"));
+    assert.equal(await page.getByRole("status").filter({hasText:/./}).count(),0);
+    assert.deepEqual(calls.slice(before+1),["POST export","POST export"]);
+    await button(tr ? "Sonraki araştırmalar" : "Next research page").click();
+    await button(tr ? "Sonraki araştırmalar" : "Next research page").waitFor({state:"detached"});
+    assert.equal(await report.count(),1);
+    assert.equal(await page.getByRole("status").filter({hasText:/./}).count(),0);
+    assert.deepEqual(calls.slice(before+3),["GET research","GET research"]);
+  },async (request,url) => {
+    if (url.searchParams.has("before")) return {status:404,headers,body:""};
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:book.gone ? null : uuid(2),allowance:null,items:(book.gone ? [1] : [1,2]).map(n => ({id:uuid(n),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"}))}};
+    if (request.method() === "DELETE" && url.pathname.startsWith("/api/v1/history/")) { await book.erase.shut; book.gone = true; return {status:204,headers,body:""}; }
+    if (url.pathname !== "/api/v1/export") return;
+    if (request.postDataJSON().after) return {status:409,headers,body:""};
+    const page = requests(book.gone ? 1 : 2);
+    return {...page,json:{...page.json,next:book.gone ? null : uuid(2)}};
+  });
+  check("an emptied later page does not say that nothing is left","premium","/history",async ({page,button,text}) => {
+    const library = tr ? "Sonraki araştırmalar" : "Next research page";
+    await button(library).click();
+    await button(library).waitFor({state:"detached"});
+    await button(w.history).click();
+    await button(tr ? "Sonraki istekler" : "Next requests").click();
+    await button(tr ? "Sonraki istekler" : "Next requests").waitFor({state:"detached"});
+    // The one request of the last page stands in both lists.
+    await button(w.erase).click();
+    await button(w.erase).waitFor({state:"detached"});
+    assert.equal(await text(w.empty).count()+await text(tr ? "Geçmiş boş." : "No requests.").count(),0);
+    await button(w.library).click();
+    await button(library).waitFor();
+    assert.equal(await button(w.library).count(),0);
+  },(request,url) => {
+    const one = n => [{id:uuid(n),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"}];
+    if (url.pathname === "/api/v1/research") return {headers,json:{allowance:null,...url.searchParams.has("before") ? {items:one(1),next:null} : {items:one(2),next:uuid(2)}}};
+    if (request.method() === "DELETE" && url.pathname.startsWith("/api/v1/history/")) return {status:204,headers,body:""};
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(1);
+    return request.postDataJSON().after ? page : {...page,json:{...page.json,items:[{...page.json.items[0],id:uuid(2)}],next:uuid(2)}};
+  });
+  const freed = {slots:0};
+  check("a deleted request gives its slot back","premium","/history",async ({page,calls,button}) => {
+    const slots = page.locator("dl dd").last();
+    await slots.waitFor();
+    assert.equal(await slots.innerText(),"0");
+    await button(w.history).click();
+    await button(w.erase).nth(1).waitFor();
+    const before = calls.length;
+    // The second one is no research, so the list of the reports does not know it.
+    await button(w.erase).nth(1).click();
+    await page.waitForFunction(() => [...document.querySelectorAll("dl dd")].at(-1).innerText === "1");
+    assert.deepEqual(calls.slice(before),["DELETE history/"+uuid(2),"GET research"]);
+  },(request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:{asOf:new Date().toISOString(),researchCeilingMicros:1000000,dailyRemainingMicros:5000000,monthlyRemainingMicros:9000000,openSlots:freed.slots},
+      items:[{id:uuid(1),operation:"research",state:"Completed",createdAt:"2026-12-20T12:00:00Z"}]}};
+    if (request.method() === "DELETE" && url.pathname.startsWith("/api/v1/history/")) { freed.slots = 1; return {status:204,headers,body:""}; }
+    if (url.pathname !== "/api/v1/export") return;
+    const page = requests(2);
+    page.json.items[1].operation = "assistant";
+    return page;
+  });
+  // The first request runs until it is cancelled, and the second one has failed. Nobody tells the state of the first one by itself.
+  const cancelled = {asked:gate(),read:gate(),late:gate()}, never = new Promise(() => {});
+  const files = [1,2].map(n => ({id:uuid(n),operation:"research",state:n === 1 ? "Running" : "Failed",createdAt:"2026-12-20T12:00:00Z"}));
+  const sheet = (n,state) => ({headers,json:{id:uuid(n),operation:"research",sequence:5,state,events:null,
+    cost:{state:state === "Running" ? "Reserved" : "Settled",spentMicros:state === "Running" ? null : 12,ceilingMicros:100},report:null}});
+  const standing = page => page.getByText(tr ? /^İstek durumu/ : /^Request status/), stop = tr ? "İsteği iptal et" : "Cancel request", read = tr ? "Araştırmayı aç" : "Read research";
+  check("a cancelled request stays in its place until its new state is there","premium","/history",async ({page,button}) => {
+    await button(read).first().click();
+    await button(stop).click();
+    await waiting(page,button(stop),1);
+    const again = page.waitForRequest(request => request.method() === "GET" && request.url().endsWith("/research/"+uuid(1)));
+    cancelled.asked.open();
+    await again;
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await waiting(page,button(stop),1);
+    cancelled.read.open();
+    await button(stop).waitFor({state:"detached"});
+    assert.match(await standing(page).innerText(),tr ? /İptal edildi$/ : /Cancelled$/);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
+    if (url.pathname.endsWith("/events")) return never;
+    if (request.method() === "DELETE") { await cancelled.asked.shut; cancelled.now = true; return {status:204,headers,body:""}; }
+    if (url.pathname !== "/api/v1/research/"+uuid(1)) return;
+    if (cancelled.now) await cancelled.read.shut;
+    return sheet(1,cancelled.now ? "Cancelled" : "Running");
+  });
+  check("a late cancellation leaves the report that was opened after it alone","premium","/history",async ({page,calls,button}) => {
+    await button(read).first().click();
+    await button(stop).click();
+    await waiting(page,button(stop),1);
+    await button(read).nth(1).click();
+    await page.getByText(tr ? /^İstek durumu · Başarısız$/ : /^Request status · Failed$/).waitFor();
+    cancelled.late.open();
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    assert.match(await standing(page).innerText(),tr ? /Başarısız$/ : /Failed$/);
+    assert.deepEqual(calls.filter(call => /^GET research\/[^/]+$/.test(call)),["GET research/"+uuid(1),"GET research/"+uuid(2)]);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
+    if (url.pathname.endsWith("/events")) return never;
+    if (request.method() === "DELETE") { await cancelled.late.shut; return {status:204,headers,body:""}; }
+    if (url.pathname === "/api/v1/research/"+uuid(1)) return sheet(1,"Running");
+    if (url.pathname === "/api/v1/research/"+uuid(2)) return sheet(2,"Failed");
+  });
+  check("a deletion refused for an old sign-in leaves the list and says what to do","premium","/history",async ({page,button}) => {
+    await button(w.history).click();
+    await button(w.erase).nth(1).waitFor();
+    await watch(page);
+    await button(w.erase).first().click();
+    await page.getByRole("status").filter({hasText:fresh}).waitFor();
+    assert.equal(await button(w.erase).count(),2);
+    // The advice brings its own button. Nothing else on the page changes.
+    assert.deepEqual(await noted(page),["new "+w.out,w.erase].sort());
+  },(request,url) => request.method() === "DELETE" ? {status:403,headers,body:""} : url.pathname === "/api/v1/export" ? requests(2) : undefined);
+  const plan = {reads:0,told:0};
+  check("Premium that goes and comes back closes the open report and leaves no wait","premium","/history",async ({page,button}) => {
+    const lose = async () => { await button(w.history).click(); await button(w.library).or(button(read)).first().waitFor({state:"detached"}); };
+    await button(read).nth(1).click();
+    await standing(page).waitFor();
+    // The refused export reads the account again, and that read does not get the membership.
+    await lose();
+    assert.equal(await standing(page).count(),0);
+    await button(w.refresh).click();
+    await button(read).nth(1).waitFor();
+    // Nothing follows that report any more, so it does not come back by itself.
+    assert.equal(await standing(page).count(),0);
+    // The membership goes again while the notifications are still read.
+    await page.waitForFunction(() => [...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
+    await lose();
+    await page.waitForFunction(() => ![...document.querySelectorAll("[role=status] [data-signal]")].some(node => node.checkVisibility()));
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/membership") return plan.reads++ % 2 ? {status:503,headers,body:""} : undefined;
+    if (url.pathname === "/api/v1/notifications") return plan.told++ ? never : undefined;
+    if (url.pathname === "/api/v1/export") return {status:403,headers,body:""};
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:files}};
+    if (url.pathname === "/api/v1/research/"+uuid(2)) return sheet(2,"Failed");
+  });
+  const overtaken = gate();
+  check("the report that was opened last is the one that shows","premium","/history",async ({page,calls}) => {
+    const open = page.getByRole("button",{name:tr ? "Araştırmayı aç" : "Read research",exact:true}), state = page.getByText(tr ? /^İstek durumu/ : /^Request status/);
+    await open.nth(1).waitFor();
+    await watch(page);
+    await open.first().click();
+    await waiting(page,open.first());
+    await open.nth(1).click();
+    await state.waitFor();
+    overtaken.open();
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    // The first one is refused only now. Nobody waits for it any more, so nothing is said about it.
+    assert.deepEqual(await page.locator("p[role=status]").allInnerTexts().then(all => all.filter(Boolean)),[]);
+    assert.equal(await state.count(),1);
+    assert.deepEqual(await noted(page),Array(2).fill(tr ? "Araştırmayı aç" : "Read research"));
+    assert.equal(calls.filter(call => call.startsWith("GET research/")).length,2);
+  },async (request,url) => {
+    if (url.pathname === "/api/v1/research") return {headers,json:{next:null,allowance:null,items:[1,2].map(n => ({id:uuid(n),operation:"research",state:"Failed",createdAt:"2026-12-20T12:00:00Z"}))}};
+    if (url.pathname === "/api/v1/research/"+uuid(1)) { await overtaken.shut; return {status:404,headers,body:""}; }
+    if (url.pathname === "/api/v1/research/"+uuid(2)) return {headers,json:{id:uuid(2),operation:"research",sequence:5,state:"Failed",events:null,
+      cost:{state:"Settled",spentMicros:12,ceilingMicros:100},report:null}};
+  });
+  const held = [gate(),gate()];
+  check("a hidden page keeps nothing private, and a press that was running does not stay","premium","/collection",async ({page,button,calls}) => {
+    const turn = state => page.evaluate(state => { Object.defineProperty(document,"visibilityState",{configurable:true,get:() => state}); document.dispatchEvent(new Event("visibilitychange")); },state);
+    await button(drop).first().click();
+    await waiting(page,button(drop).first());
+    await turn("hidden");
+    await page.waitForFunction(() => !document.querySelector("li"));
+    await turn("visible");
+    await button(drop).nth(1).waitFor();
+    assert.equal(await page.locator("button[aria-busy=true],main button:disabled").count(),0);
+    // Another tab signs in while a press runs here. The page starts anew, and no button stays shut.
+    await button(drop).first().click();
+    await waiting(page,button(drop).first());
+    // The answer to the press before the return comes now. It ends nothing that began after it.
+    const answered = page.waitForResponse("**/api/v1/collection/one");
+    held[0].open();
+    await answered;
+    await page.waitForTimeout(100);
+    await waiting(page,button(drop).first());
+    await page.evaluate(() => new BroadcastChannel("account-change").postMessage("refresh"));
+    await button(drop).nth(1).waitFor();
+    await page.waitForFunction(() => !document.querySelector("button[aria-busy=true]"));
+    const last = page.waitForResponse("**/api/v1/collection/one");
+    held[1].open();
+    await last;
+    await page.waitForTimeout(100);
+    // The refusal belongs to the page before, so this one says nothing about it.
+    assert.equal(await page.getByRole("status").filter({hasText:/./}).count()+await page.locator("button[aria-busy=true]").count(),0);
+    assert.equal(await page.locator("li").count(),2);
+    assert.equal(calls.filter(call => call === "DELETE collection/one").length,2);
+  },async (request,url,calls) => {
+    if (url.pathname === "/api/v1/collection") return {headers,json:["one","two"].map(variantId => ({variantId,available:true}))};
+    if (url.pathname === "/api/v1/collection/one") {
+      const second = calls.filter(call => call === "DELETE collection/one").length > 1;
+      await held[+second].shut;
+      return {status:second ? 503 : 204,headers,body:""};
+    }
+  });
   check("a guest who never signed in sees no ended session","guest","/account",async ({page}) => {
     await page.locator("input[name=password]").waitFor();
     assert.equal(await page.getByText(over).count(),0);
