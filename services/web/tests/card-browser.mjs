@@ -100,9 +100,12 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
       // Another session answers with its own tag.
       if (talk.other) return { headers:{ ...headers, "X-Session-Scope":"E".repeat(64) }, json:{ plan:"free", csrfToken:"synthetic" } };
     }
-    if (url.pathname === "/api/v1/products/one") {
+    // A scenario may give the second model the same story.
+    const told = { "/api/v1/products/one":["one","Reference 01"], ...talk.pair && { "/api/v1/products/two":["two","Monitor 02"] } }[url.pathname];
+    if (told) {
       await talk.wait;
-      const answer = send(item("one","Reference 01",{ ...story(context,talk.words), photo:talk.picture, ...talk.price?.(context) }));
+      const answer = send(item(...told,{ ...story(context,talk.words), photo:talk.picture, ...talk.price?.(context) }));
+      if (told[0] !== "one") answer.json = JSON.parse(JSON.stringify(answer.json).replaceAll('"variantId":"one"',`"variantId":"${told[0]}"`));
       if (talk.clip) Object.assign(answer.json.data.reviewVideo,talk.clip);
       if (talk.early) delete answer.json.data.opinions;
       answer.json.publicationVersion += talk.ahead;
@@ -135,6 +138,11 @@ async function visit(path,{ role = "free", talk = conversation(), clock = false,
   const page = await context.newPage();
   if (clock) await clocked(page);
   if (early) await page.addInitScript(early);
+  // The box that a part of the page scrolls in.
+  await page.addInitScript(() => { window.boxOf = node => {
+    do node = node.parentElement; while (node !== document.documentElement && !/auto|scroll/.test(getComputedStyle(node).overflowY));
+    return node;
+  }; });
   await page.goto(address(path));
   return { page, talk };
 }
@@ -346,6 +354,9 @@ const scenarios = {
       assert.deepEqual([shut.box,shut.stars],["rgba(0, 0, 0, 0) | none | 0px | 0px | 100% 1px","0"],fail);
       await row.click();
       await settle(page);
+      // The heading may have gone to the top of its box, away from the pointer.
+      await row.hover();
+      await settle(page);
       const lit = await look();
       assert.deepEqual([lit.box,lit.stars],[shut.box,"1"],fail+" under the pointer");
       assert.ok(shut.line.startsWith("linear-gradient") && lit.line.startsWith("linear-gradient") && lit.line !== shut.line,fail+" open line "+lit.line);
@@ -354,7 +365,7 @@ const scenarios = {
       await page.context().close();
     }
   },
-  async "a panel grows step by step under a heading that stays, and stands at once with less motion"() {
+  async "a panel grows step by step under its heading, and stands at once with less motion"() {
     for (const where of Object.keys(places)) {
       const { page, place } = await placed(where,{ reducedMotion:"no-preference" }), forum = panel(place,"Forum opinions"), cdp = await page.context().newCDPSession(page);
       await settle(page);
@@ -371,12 +382,14 @@ const scenarios = {
           while (Math.abs(node.offsetHeight-end()) > 1 && performance.now()-from < 6000) { await new Promise(requestAnimationFrame); heights.push(node.offsetHeight); at.push(top()); }
           return heights;
         };
-        return { opening:await run(), closing:await run(), at:[...new Set(at)] };
+        const opening = await run(), up = [...new Set(at)];
+        return { opening, closing:await run(), up };
       });
       const steps = (heights,way) => heights.slice(1).every((height,i) => (height-heights[i])*way >= 0) && new Set(heights).size >= 7;
       assert.ok(steps(seen.opening,1),where+" opens "+seen.opening);
       assert.ok(steps(seen.closing,-1),where+" closes "+seen.closing);
-      assert.equal(seen.at.length,1,where+" heading at "+seen.at);
+      // The heading stays, or it goes up to the top of its box.
+      assert.ok(seen.up.every((y,i) => !i || where !== "product" && y < seen.up[i-1]),where+" heading at "+seen.up);
       await page.context().close();
     }
     const { page, place } = await placed("product"), still = await panel(place,"Forum opinions").evaluate(node => { node.firstElementChild.click(); const from = node.offsetHeight, inside = node.lastElementChild; return inside.offsetHeight >= inside.scrollHeight && from > inside.offsetHeight; });
@@ -488,17 +501,190 @@ const scenarios = {
     assert.ok(asked.length);
     await page.context().close();
   },
-  async "a video does not play on in a closed panel"() {
-    const { page, place } = await placed("product"), video = panel(place,"Video review"), row = video.locator("summary");
-    await page.route("https://www.youtube-nocookie.com/**",route => route.fulfill({ body:"" }));
-    await row.click();
-    await video.getByRole("button",{ name:"Open video review" }).click();
-    assert.equal(await video.locator("iframe").count(),1);
-    await row.click();
-    await video.locator("iframe").waitFor({ state:"detached" });
-    await row.click();
-    assert.equal(await video.getByRole("button",{ name:"Open video review" }).getAttribute("aria-expanded"),"false");
-    await page.context().close();
+  async "a panel that the reader opens shows its text from the start"() {
+    for (const where of Object.keys(places)) for (const [width,height] of [[1280,800],[390,700]]) for (const reducedMotion of ["reduce","no-preference"]) {
+      const { page, place } = await placed(where,{ viewport:{ width, height }, reducedMotion, hasTouch:width === 390 && reducedMotion === "reduce", talk:conversation(Array.from({length:9},(_,i) => ["Reader "+i])) });
+      const fail = part => [where,width,reducedMotion,part].join(" ");
+      await note(page,4).waitFor({ state:"attached" });
+      await page.waitForTimeout(700);
+      /** How far the heading stands under the top of the box it scrolls in, and whether a bar covers it. Then how far that box and the page were scrolled. */
+      const at = name => panel(place,name).evaluate(node => {
+        const box = boxOf(node);
+        const row = node.firstElementChild.getBoundingClientRect(), top = box === document.documentElement ? 0 : box.getBoundingClientRect().top;
+        const clear = [2,row.height/2,row.height-4].every(y => node.firstElementChild.contains(document.elementFromPoint(row.left+20,row.top+y)));
+        return { head:Math.round(row.top-Math.max(0,top)), clear, box:Math.round(box.scrollTop), room:Math.round(box.scrollHeight-box.clientHeight-box.scrollTop), page:Math.round(scrollY) };
+      });
+      /** Puts the heading in the lower half of its box, and the top of a card at that height of the window. */
+      const lower = (name,height) => panel(place,name).evaluate((node,height) => {
+        const box = boxOf(node);
+        const place = () => box === document.documentElement ? { top:0, height:innerHeight } : box.getBoundingClientRect();
+        if (box !== document.documentElement && !box.closest("dialog")) scrollBy(0,place().top-height);
+        box.scrollTop += node.firstElementChild.getBoundingClientRect().top-place().top-place().height*.6;
+      },height);
+      const press = async (name,key) => { const row = panel(place,name).locator("summary"); if (key === "tap") await row.tap(); else if (key) await row.press(key); else await row.click(); await page.waitForTimeout(800); };
+      // A card and a window on a phone keep their own bar above the text.
+      const first = where === "card" || where === "quick" && width === 390 ? 60 : 12, top = ({ head, clear }) => clear && head >= 0 && head <= first;
+      const start = await at("Description");
+      assert.equal(start.box,where === "card" ? await place.evaluate(box => box.clientHeight) : 0,fail("nothing moves at first"));
+      // The comments are longer than any of the boxes, so their heading reaches the top.
+      await lower("Comments",40);
+      const before = await at("Comments");
+      assert.ok(before.head > 20,fail("the heading stands below the top "+before.head));
+      await press("Comments",width === 1280 ? undefined : reducedMotion === "reduce" ? "tap" : "Enter");
+      const read = await at("Comments");
+      assert.ok(top(read),fail("comments "+JSON.stringify(read)));
+      if (where !== "product") {
+        assert.equal(read.page,before.page,fail("the page behind stays"));
+        for (const name of ["Forum opinions","Video review"]) {
+          await lower(name,40);
+          await press(name);
+          const now = await at(name);
+          assert.ok(top(now),fail(name+" "+JSON.stringify(now)));
+        }
+      }
+      // Closed and opened again, the description starts at the top too. Closing moves nothing.
+      await lower("Description",where === "card" ? -120 : 40);
+      // A card rises a little under the pointer, so the pointer comes first.
+      await panel(place,"Description").locator("summary").hover();
+      await page.waitForTimeout(500);
+      const open = await at("Description");
+      await press("Description");
+      assert.equal((await at("Description")).head,open.head,fail("closing"));
+      if (where === "product") {
+        // The whole text stands in the window, so the page stays where it is.
+        await panel(place,"Description").evaluate(node => node.scrollIntoView({ block:"center" }));
+        const still = await at("Description");
+        await press("Description");
+        assert.deepEqual([await at("Description").then(now => now.head),await panel(place,"Description").evaluate(node => node.getBoundingClientRect().bottom <= innerHeight)],[still.head,true],fail("a text that fits"));
+      } else {
+        // The top of the card stands above the window now. The heading goes to the top of what is seen.
+        await press("Description");
+        const again = await at("Description");
+        assert.ok(top(again),fail("description "+JSON.stringify(again)));
+        assert.equal(again.page,open.page,fail("the page behind stays still"));
+      }
+      // The way there is seen in steps, or not at all with less motion. A move of the reader ends it.
+      await panel(place,"Comments").evaluate(node => { node.firstElementChild.click(); });
+      await page.waitForTimeout(500);
+      await lower("Comments",40);
+      const way = await panel(place,"Comments").evaluate(async (node,stop) => {
+        const seen = [], from = performance.now();
+        node.firstElementChild.click();
+        while (performance.now()-from < 800) {
+          await new Promise(requestAnimationFrame);
+          seen.push(Math.round(node.firstElementChild.getBoundingClientRect().top));
+          if (stop && seen.length === 5) dispatchEvent(new WheelEvent("wheel"));
+        }
+        return seen;
+      },reducedMotion === "no-preference" && width === 390);
+      // A press that gives the heading no keyboard of its own, as in some browsers, gets it from the page.
+      assert.ok(await panel(place,"Comments").locator("summary").evaluate(node => node === document.activeElement),fail("the heading holds the keyboard"));
+      const steps = new Set(way).size;
+      if (where === "card" && width === 1280 && reducedMotion === "no-preference") {
+        // A panel that leaves the page on its way ends the move. Its card stands still.
+        await press("Comments");
+        await lower("Comments",40);
+        const still = await panel(place,"Comments").evaluate(async node => {
+          const box = node.closest("[id^=story-]"), frames = async count => { while (count--) await new Promise(requestAnimationFrame); };
+          node.firstElementChild.click();
+          await frames(6);
+          const mark = document.createComment("");
+          node.replaceWith(mark);
+          await frames(2);
+          const from = box.scrollTop;
+          await frames(30);
+          const to = box.scrollTop;
+          mark.replaceWith(node);
+          return [from,to];
+        });
+        assert.ok(still[0] > 0 && still[0] === still[1],fail("the card moves without its panel "+still));
+      }
+      if (reducedMotion === "reduce") assert.ok(steps <= 2,fail("at once "+[...new Set(way)]));
+      else if (width === 390) assert.ok(way.at(-1) === way[8] && way.at(-1) > 60,fail("the reader ends it "+[...new Set(way)]));
+      else assert.ok(steps > 5,fail("in steps "+[...new Set(way)]));
+      await page.context().close();
+    }
+  },
+  async "a video plays in its place, asks for nothing before the press and stops with its panel, its card and its window"() {
+    for (const where of Object.keys(places)) {
+      const { page, place } = await placed(where,{ talk:Object.assign(conversation(),{ pair:where === "card" }) }), video = panel(place,"Video review"), row = video.locator("summary"), player = video.locator("iframe"), asked = [], loaded = Promise.withResolvers();
+      await page.context().route("https://www.youtube-nocookie.com/**",async route => { asked.push(route.request().url()); await loaded.promise; return route.fulfill({ contentType:"text/html", body:"<p>player</p>" }); });
+      const way = page.url(), open = video.getByRole("button",{ name:"Open video review" });
+      await row.click();
+      await settle(page);
+      assert.ok(await video.getByText("Opening the player connects your browser to YouTube.").isVisible(),where+" says where the browser connects");
+      assert.deepEqual([asked,await video.getByRole("link").count()],[[],1],where+" waits for the press");
+      await open.press("Enter");
+      await player.waitFor();
+      // The wait stands inside the button, so the player keeps its place when it is ready.
+      const stands = () => player.evaluate(node => Math.round(node.getBoundingClientRect().top-node.closest("details").getBoundingClientRect().top));
+      await video.locator("button[aria-busy]").waitFor();
+      const early = await stands();
+      loaded.resolve();
+      await video.locator("button[aria-busy]").waitFor({ state:"detached" });
+      assert.equal(await stands(),early,where+" player moves");
+      // The whole player stands in sight.
+      await page.waitForTimeout(600);
+      const seen = await player.evaluate(node => {
+        const { top, bottom } = node.getBoundingClientRect();
+        const box = boxOf(node);
+        const edge = box === document.documentElement ? { top:0, bottom:innerHeight } : box.getBoundingClientRect();
+        return [top >= Math.max(0,edge.top)-1,bottom <= Math.min(innerHeight,edge.bottom)+1,[top,bottom,edge.top,edge.bottom].map(Math.round).join(" ")];
+      });
+      assert.deepEqual(seen.slice(0,2),[true,true],where+" player in sight "+seen[2]);
+      const gap = await player.evaluate(node => { const button = node.parentElement.querySelector("button").getBoundingClientRect(); return [button.top-node.parentElement.querySelectorAll("p")[1].getBoundingClientRect().bottom,node.getBoundingClientRect().top-button.bottom]; });
+      assert.ok(gap.every(room => room >= 8),where+" room around the button "+gap);
+      await settle(page);
+      assert.deepEqual([asked,page.url()],[["https://www.youtube-nocookie.com/embed/abcdefghijk"],way],where+" plays in its place");
+      // YouTube refuses a player under 200 by 200 pixels, and none may stand out of its box.
+      for (const width of [320,390,600,761,921,1181,1440]) {
+        await page.setViewportSize({ width, height:800 });
+        await settle(page);
+        const size = await player.evaluate(node => { const { width, height, left, right } = node.getBoundingClientRect(), box = node.closest("section").parentElement.getBoundingClientRect(); return [width >= 200,height >= 200,left >= box.left-1 && right <= box.right+1,Math.round(width)+"x"+Math.round(height)]; });
+        assert.deepEqual(size.slice(0,3),[true,true,true],where+" at "+width+" "+size[3]);
+      }
+      // A scrollbar that takes room of its own makes a narrow card narrower still.
+      const slim = await video.evaluate(node => { node.parentElement.style.width = "190px"; const { width } = node.querySelector("iframe").getBoundingClientRect(); node.parentElement.style.width = ""; return width; });
+      assert.ok(slim >= 200,where+" beside a scrollbar "+slim);
+      if (capture) await page.screenshot({ path:join(capture,"video-"+where+".png") });
+      await video.getByRole("button",{ name:"Close player" }).click();
+      assert.equal(await player.count(),0,where+" closes");
+      await open.click();
+      await player.waitFor();
+      await row.click();
+      await player.waitFor({ state:"detached" });
+      await row.click();
+      assert.equal(await open.getAttribute("aria-expanded"),"false",where+" stays closed in a panel that opens again");
+      await open.click();
+      await player.waitFor();
+      if (where === "card") {
+        // A player behind a window could not be stopped, so it closes when the window opens. The window has its own.
+        await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
+        const dialog = page.getByRole("dialog"), other = panel(dialog,"Video review");
+        await other.locator("summary").click();
+        await other.getByRole("button",{ name:"Open video review" }).waitFor();
+        assert.equal(await page.locator("iframe").count(),0,"nothing plays behind the window");
+        await other.getByRole("button",{ name:"Open video review" }).click();
+        await other.locator("iframe").waitFor();
+        assert.equal(await page.locator("iframe").count(),1);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state:"detached" });
+        assert.equal(await page.locator("iframe").count(),0,"the window took its player along");
+        await open.click();
+        await player.waitFor();
+        // Two cards stand open, and one player runs.
+        await more(page,"More Studio Monitor 02").click();
+        await panel(opened(page,"two"),"Video review").getByRole("button",{ name:"Open video review" }).click();
+        await opened(page,"two").locator("iframe").waitFor();
+        assert.equal(await player.count(),0,"one player at a time");
+        await open.click();
+        await player.waitFor();
+        assert.equal(await page.locator("iframe").count(),1);
+        await page.getByRole("button",{ name:"Close Studio Reference 01", exact:true }).click();
+        await page.locator("iframe").waitFor({ state:"detached" });
+      }
+      await page.context().close();
+    }
   },
   async "on a phone an open card takes the whole row and leaves its front and its neighbour in place"() {
     for (const width of [320,390,600]) for (const [id,name,beside] of [["one","Reference 01","two"],["two","Monitor 02","one"]]) {
@@ -2689,10 +2875,10 @@ const scenarios = {
       await more(page).click();
       const inside = opened(page);
       await inside.locator("section[aria-label='Product comments'] article").first().waitFor();
-      const video = inside.getByRole("link",{name:"Watch on the product page"});
+      const video = inside.getByRole("button",{name:"Open video review"});
       assert.ok(await height(video) >= 44,role+" card video");
-      // The line above the link ends with a word. No lone full stop follows it onto a line of its own.
-      assert.match(await video.locator("xpath=preceding-sibling::p[1]").innerText(),/^Review desk · .+ · Listening impressions$/);
+      // The first line ends with a word. No lone full stop follows it onto a line of its own.
+      assert.match(await video.locator("xpath=preceding-sibling::p[last()]").innerText(),/^Review desk · .+ · Listening impressions$/);
       if (role === "guest") assert.ok(await height(inside.getByRole("link",{name:"Sign in to comment"})) >= 44,"card sign-in");
       else {
         // A refused comment: the reason keeps clear of the button above it.
@@ -2714,7 +2900,7 @@ const scenarios = {
       await inside.getByRole("button",{name:"Open wide Studio Reference 01"}).click();
       const dialog = page.getByRole("dialog");
       await dialog.locator("section[aria-label='Product comments'] article").first().waitFor();
-      assert.ok(await height(dialog.getByRole("link",{name:"Watch on the product page"})) >= 44,role+" quick view video");
+      assert.ok(await height(dialog.getByRole("button",{name:"Open video review"})) >= 44,role+" quick view video");
       if (role === "guest") assert.ok(await height(dialog.getByRole("link",{name:"Sign in to comment"})) >= 44,"quick view sign-in");
       // The five parts of the description follow each other at the gap of the column, and the comments are named like the panels beside them.
       const rhythm = await dialog.getByRole("region",{name:"Product information"}).evaluate(el => {
@@ -2908,7 +3094,7 @@ const scenarios = {
     const kinds = { listening:["Dinleme izlenimi","Listening impressions"], measurement:["Ölçüme dayalı","Based on measurements"], comparison:["Karşılaştırma","Comparison"] };
     for (const [method,words] of Object.entries(kinds)) for (const tr of [true,false]) for (const place of ["product","card"]) {
       const fail = part => [method,tr ? "tr" : "en",place,part].join(" | ");
-      // The product page hosts the player. A card links to it. The video speaks the other language and its maker stands apart from the product.
+      // The product page and the card host the same player. The video speaks the other language and its maker stands apart from the product.
       const { page } = await visit((tr ? "/tr" : "/en")+(place === "product" ? "/products/one" : "/catalog"),
         { talk:Object.assign(conversation(),{ clip:{ method, disclosure:"independent", lang:tr ? "en" : "tr" } }), viewport:{width:390,height:844} });
       if (place === "card") await more(page,(tr ? "Devamı" : "More")+" Studio Reference 01").click().catch(() => {});
@@ -2924,8 +3110,7 @@ const scenarios = {
       assert.ok(/2026/.test(day) && !/\d:\d\d/.test(day),fail("day without the hour "+day));
       assert.equal(read.lines[0],maker,fail("maker, day and kind"));
       // Every line of the block is one that a reader needs. A field of the record that came back would be a line more.
-      assert.deepEqual(read.lines,[maker,...(place === "card" ? [tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"] :
-        tr ? ["Oynatıcıyı açınca tarayıcın YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
+      assert.deepEqual(read.lines,[maker,...(tr ? ["Oynatıcıyı açınca tarayıcın YouTube’a bağlanır.","Videoyu aç"] : ["Opening the player connects your browser to YouTube.","Open video review"]),source],fail("the whole block"));
       assert.deepEqual(await video.getByRole("link",{ name:"Review desk · YouTube", exact:true }).evaluateAll(nodes => nodes.map(node => [node.href,node.rel])),
         [["https://www.youtube.com/watch?v=abcdefghijk","noreferrer"]],fail("source"));
       await page.context().close();
@@ -2934,7 +3119,7 @@ const scenarios = {
   async "a video review says how its maker stands to the product and adds no line for an independent one"() {
     const ties = { sponsored:["Sponsorlu","Sponsored"], affiliate:["Satış ortaklığı var","Affiliate links"],
       sample:["Ürünü üretici ya da satıcı verdi","Product supplied by the maker or a seller"], unknown:["Kanalın üreticiyle ilişkisi bilinmiyor","The channel's ties to the maker are unknown"], independent:[] };
-    // A card shows the same block with a link in the place of the player, and says every relationship too.
+    // A card shows the same block, and says every relationship too.
     for (const [disclosure,words] of Object.entries(ties)) for (const tr of [true,false]) for (const place of ["product","card"]) {
       const fail = part => [tr ? "tr" : "en",part].join(" | ");
       const { page } = await visit((tr ? "/tr" : "/en")+(place === "product" ? "/products/one" : "/catalog"),{ talk:Object.assign(conversation(),{ clip:{ disclosure } }), viewport:{width:320,height:800} });
@@ -2945,9 +3130,7 @@ const scenarios = {
       const lines = await video.evaluateAll(nodes => nodes.flatMap(node => node.innerText.split("\n").map(line => line.trim()).filter(Boolean)));
       // The words stand right under the maker, the day and the kind. An independent review has the player there, and one line fewer.
       const player = tr ? "Oynatıcıyı açınca tarayıcın YouTube’a bağlanır." : "Opening the player connects your browser to YouTube.";
-      if (place === "card") assert.deepEqual([lines.length,lines[1]],words.length ? [4,words[+!tr]] : [3,tr ? "Videoyu ürün sayfasında aç" : "Watch on the product page"],
-        fail(words.length ? "a card says "+disclosure : "a card stays silent when independent"));
-      else assert.deepEqual([lines.length,lines[1]],words.length ? [5,words[+!tr]] : [4,player],fail(words.length ? "says "+disclosure : "silent when independent"));
+      assert.deepEqual([lines.length,lines[1]],words.length ? [5,words[+!tr]] : [4,player],fail(place+(words.length ? " says "+disclosure : " is silent when independent")));
       await page.context().close();
     }
   },

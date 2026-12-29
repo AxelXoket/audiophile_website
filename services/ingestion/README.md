@@ -77,7 +77,7 @@ For other markets, [Awin's publisher guide](https://help.awin.com/developers/doc
 
 Before calling `rights.review_video`, verify the channel, publication date, language, [public availability, embed status and region restrictions](https://developers.google.com/youtube/v3/docs/videos), and the source grant including embedding. Renew within seven days. Revoke on a failed check. Approval follows the catalog market. The shipping destination and the viewer's actual playback location can differ. The platform can still deny playback.
 
-The product detail page loads the [privacy-enhanced player](https://support.google.com/youtube/answer/171780?hl=en) only after an explicit click. The channel and source link remain available if playback fails. No video files are mirrored.
+The catalog card, the quick view and the product page load the [privacy-enhanced player](https://support.google.com/youtube/answer/171780?hl=en) only after an explicit click. The channel and source link remain available if playback fails. No video files are mirrored.
 
 ## Product Photos
 

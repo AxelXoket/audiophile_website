@@ -19,7 +19,7 @@ const story = market => ({ photo:picture("a"), gallery:[picture("b")],
     method:"listening", disclosure:"independent" } });
 
 /** The server of one reader. It answers the catalog with a tag, and a question with that tag in a few bytes. `change` holds what differs from the
- * five models of the fixture, `gone` the models that left, and `refuse` a status by the start of a request, "GET products". */
+ * five models of the fixture, `told` what the page of the first one tells otherwise, `gone` the models that left, and `refuse` a status by the start of a request, "GET products". */
 function server(more) {
   const state = { version:1, change:{}, gone:new Set(), refuse:{}, asked:[], signed:true, saved:["one"], tag:"F", ...more,
     async answer(request,url) {
@@ -37,7 +37,7 @@ function server(more) {
       if (key.includes("comments/")) return send(key.startsWith("member") ? { items:[], next:null, myName:null, remainingMs:55000 } : { items:[], next:null });
       const ids = request.postDataJSON()?.ids, reply = catalogReply(url,ids), alone = key.split("/")[1];
       if (alone && state.gone.has(alone) || ids?.some(id => state.gone.has(id))) { tell(404,0); return { status:404, headers, body:"" }; }
-      const now = row => !row.variant ? row : { ...row, ...(alone === "one" ? story(url.searchParams.get("market")) : {}), ...state.change[row.variant.id] };
+      const now = row => !row.variant ? row : { ...row, ...(alone === "one" ? { ...story(url.searchParams.get("market")), ...state.told } : {}), ...state.change[row.variant.id] };
       reply.data = Array.isArray(reply.data) ? reply.data.filter(row => !state.gone.has(row.variant?.id) && (alone || ids || !state.only || state.only.includes(row.variant.id))).map(now) : now(reply.data);
       Object.assign(reply,{ publicationVersion:state.version, displayUntil:"2026-12-20T12:05:00Z" });
       const tag = 'W/"'+createHash("sha256").update(JSON.stringify(reply)).digest("hex")+'"';
@@ -261,12 +261,38 @@ const scenarios = {
     await pass(list,7000); assert.ok(own.heard().includes("GET products 200"),"and then the list"); await nothing(list,"an open card that is up to date");
     // The window over the list does the same.
     await list.getByRole("button",{ name:"Hızlı incele "+models.one, exact:true }).click();
-    const copy = list.getByRole("dialog").getByRole("region",{ name:"Ürün bilgileri" }), said = copy.getByText("Review desk").first(); await said.waitFor(); await wait(400);
-    const deep = await copy.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }), late = Promise.withResolvers(); assert.ok(deep > 0);
-    await rest(list,own); own.version = 4; own.late = { "GET products/one":late.promise };
-    await pass(list,turn); await until(async () => !await said.count(),"the old words leave the window"); assert.equal(await copy.evaluate(node => node.scrollTop),deep);
-    late.resolve(); await said.waitFor(); await wait(200); assert.equal(await copy.evaluate(node => node.scrollTop),deep);
+    const over = list.getByRole("dialog"), copy = over.getByRole("region",{ name:"Ürün bilgileri" }), said = copy.getByText("Review desk").first(); await said.waitFor(); await wait(400);
+    for (const width of [1280,390]) {
+      await list.setViewportSize({ width, height:700 }); await wait(300);
+      // On a phone the whole window scrolls.
+      const box = width > 760 ? copy : over, late = Promise.withResolvers(), deep = await box.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }); assert.ok(deep > 0,width+"");
+      await rest(list,own); own.version++; own.late = { "GET products/one":late.promise };
+      await pass(list,2*turn); await until(async () => !await said.count(),"the old words leave the window"); assert.equal(await box.evaluate(node => node.scrollTop),deep,width+" while it is read");
+      late.resolve(); await said.waitFor(); await wait(200); assert.equal(await box.evaluate(node => node.scrollTop),deep,width+" after it");
+    }
     await third.close();
+  },
+  async "a video plays on in its place through news of the catalog, until its own product takes it back"() {
+    for (const [where,width] of [["card",1280],["window",1280],["window",390]]) {
+      const state = server(), { ctx, page } = await open("/tr/catalog",state,{ viewport:{ width, height:800 }, folded:true }), said = where+" "+width+" ";
+      const place = where === "card" ? page.locator("#story-one").getByRole("region").first() : page.getByRole("dialog"), player = place.locator("iframe"), views = place.locator("[data-artwork]"), press = place.getByRole("button",{ name:"Videoyu aç" });
+      await (where === "card" ? more(page,"one") : page.getByRole("button",{ name:"Hızlı incele "+models.one, exact:true })).click();
+      await place.locator("summary").filter({ hasText:"Video incelemesi" }).click(); await press.click(); await player.waitFor(); await wait(700); await rest(page,state);
+      const top = () => player.evaluate(node => node.getBoundingClientRect().top), before = await top(), stands = async part => { const now = await top(); assert.ok(Math.abs(now-before) <= 1,said+part+" "+[before,now]); };
+      await player.evaluate(node => { node.kept = true; });
+      const slow = Promise.withResolvers(); state.version = 2; state.late = { "GET products/one":slow.promise };
+      // The read of the product gives up after two times eight seconds, so the clock goes in small steps and stops at what it brings.
+      const news = async (done,part) => { for (let i = 0; i < 40 && !await done(); i++) await pass(page,1000); assert.ok(await done(),said+part+" | "+(await place.innerText().catch(() => "closed")).slice(-300)); };
+      await news(async () => !await views.count(),"the pictures leave"); await stands("while its product is read");
+      slow.resolve(); await views.first().waitFor(); await wait(200); await stands("after the answer"); assert.ok(await player.evaluate(node => node.kept),said+"the same player");
+      // Another clip and a clip that was taken back end the player, and what comes after them waits for a press.
+      const waits = async () => await press.isVisible() && !await player.count();
+      state.told = { reviewVideo:{ ...story("TR").reviewVideo, videoId:"zyxwvutsrqp" } }; state.version = 3; await news(waits,"another clip waits for a press");
+      await press.click(); await player.waitFor(); await rest(page,state);
+      state.told = { reviewVideo:undefined }; state.version = 4; await news(async () => !await press.count() && !await player.count() && await views.count(),"a clip that was taken back leaves");
+      state.told = {}; state.version = 5; await news(waits,"a clip that comes back waits for a press"); await wait(300); assert.ok(await waits(),said+"and goes on waiting");
+      await ctx.close();
+    }
   },
   async "a model leaves a comparison in its place, and the reader's own choice keeps the others"() {
     const state = server(), market = "market=TR&shipTo=TR&currency=TRY", { ctx, page } = await open("/tr/compare?"+market+"&id=one&id=two&id=three",state,{ viewport:{ width:1280, height:500 } });

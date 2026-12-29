@@ -237,6 +237,9 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
   .fold::details-content{transition:grid-template-rows .32s var(--motion),content-visibility .32s allow-discrete}
   .fold>summary>svg{transition:rotate .32s var(--motion)}
 }
+/* YouTube needs at least 200 by 200 pixels. */
+.player{display:block;width:100%;min-width:200px;aspect-ratio:16/9;min-height:200px;max-height:270px;border:0}
+.play{margin-block:10px}
 .total,.offer,.discussion article{border-top:1px solid var(--line);padding-block:16px;font-variant-numeric:tabular-nums}
 .detail .offerSummary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:16px;padding:10px 16px;border-radius:6px;background:var(--soft)}
 .offerSummary a{display:inline-flex;min-height:44px;gap:8px;align-items:center;font-weight:550}
@@ -299,7 +302,7 @@ a.add{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px 
   >*{margin:0}
   h2{font-size:20px;min-width:7em}
 }
-.discussion a[href$="/login"],.toVideo{display:inline-flex;min-height:44px;align-items:center}
+.discussion a[href$="/login"]{display:inline-flex;min-height:44px;align-items:center}
 @media(max-width:540px){
   .detail .product>.compact{gap:12px}
   .detail .product>.compact>div:has([data-artwork=empty]){width:88px}

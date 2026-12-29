@@ -457,6 +457,13 @@ try {
   assert.equal(frames[0].cookie, undefined);
   await button("Close player").click();
   assert.equal(await page.locator('iframe[title="Review by Review desk"]').count(), 0);
+  // The same player opens inside the card, under the policy that the gateway gives the catalog.
+  await page.goto(origin + "/en/catalog?market=DE&shipTo=FR&currency=EUR");
+  await button("More HIFIMAN Ananda Stealth").click();
+  await button("Open video review").click();
+  await player.getByText("Fixture player").waitFor();
+  assert.equal(frames.length, 2);
+  await page.goto(discussion);
   await fill("Display name", "Scope One");
   await fill("Comment", "Sound <b>stage</b>");
   await button("Post comment").click();

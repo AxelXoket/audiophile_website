@@ -257,14 +257,15 @@ internal static class WebGateway
             {
                 var login = path == "/account" || accountPage;
                 var forms = login ? "'self' https://accounts.google.com" : "'self'";
+                var home = path is "/" or "/en" or "/tr";
+                // A video review plays in its place: on a product and in a card or a window over a page of cards.
                 var frames = login ? "https://challenges.cloudflare.com" :
-                    status == 200 && path.Contains("/products/", StringComparison.Ordinal)
-                        ? "https://www.youtube-nocookie.com" : "'none'";
+                    status == 200 && (detail || list || home) ? "https://www.youtube-nocookie.com" : "'none'";
                 response.Headers.ContentSecurityPolicy = $"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
                     $"form-action {forms}; frame-src {frames}; script-src 'nonce-{nonce}' 'strict-dynamic' 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'";
                 // Search engines may keep the home page, the whole catalog and a product that exists. An address with a filter
                 // shows a part of the catalog again, and every other page belongs to an account, a comparison or a fault.
-                if (!indexed || status != 200 || compare || !(priced || path is "/" or "/en" or "/tr") ||
+                if (!indexed || status != 200 || compare || !(priced || home) ||
                     !request.Query.Keys.All(key => key is "market" or "shipTo" or "currency"))
                     response.Headers["X-Robots-Tag"] = "noindex";
             }

@@ -9,7 +9,7 @@ import { capacity, selection } from "./selection";
 import { Signal } from "./Signal";
 import { Pending, retryName } from "./Pending";
 import { Comments, type useDrafts } from "./Comments";
-import { Story, VideoReview } from "./Story";
+import { stopVideo, Story, VideoReview } from "./Story";
 import { LocalTime } from "./Reading";
 import { catalog, CatalogError, displayTime, snapshotOf, type Page } from "./catalog";
 import { hold, watchDisplay } from "./display";
@@ -399,6 +399,7 @@ export function Modal({ title, children, close, tr, move }: {
   title: string; children: ReactNode; close: () => void; tr: boolean; move?: (step: number) => void
 }) {
   const node = useRef<HTMLDialogElement>(null);
+  useEffect(stopVideo,[]);
   useLayoutEffect(() => {
     const opener = document.activeElement;
     const dialog = node.current!;
@@ -434,10 +435,12 @@ export const Saved = ({ id, name, query }: Detail & { name: string }) =>
  * `room` is the part that stays while the product is read again. It fills the place of what left, so the reader keeps the place. */
 function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: RefObject<HTMLElement | null>) {
   const { snapshot } = use(Shared);
-  const [answer, setAnswer] = useState<{ record?: Product | null; missing?: boolean }>({});
+  const [answer, setAnswer] = useState<{ record?: Product | null; missing?: boolean; outdated?: boolean }>({});
   const [enter, start] = useState(true);
   const [attempt, again] = useState(0);
   const watch = useRef<ReturnType<typeof watchDisplay>>(null), last = useRef(snapshot), own = useRef<string>(undefined);
+  // A player that runs keeps its place while the words above it are away.
+  const held = useRef<number>(undefined), stands = () => room.current?.querySelector("iframe")?.getBoundingClientRect().top;
   useEffect(() => {
     let ready = false;
     const stop = watch.current = watchDisplay(async signal => {
@@ -455,13 +458,25 @@ function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: 
   // The list has seen another state of the catalog than this answer, and something may have been taken back. What stands here leaves in the
   // same frame and is read again.
   useLayoutEffect(() => {
-    if (last.current !== snapshot && own.current !== snapshot) { hold(room.current,true,room.current?.parentElement!.scrollHeight); watch.current?.drop(); }
+    if (last.current !== snapshot && own.current !== snapshot) {
+      held.current = stands();
+      hold(room.current,true,room.current?.parentElement!.scrollHeight);
+      watch.current?.drop();
+      setAnswer({ outdated:true });
+    }
     last.current = snapshot;
   }, [snapshot]);
-  useLayoutEffect(() => { if (answer.record !== undefined) hold(room.current,false); }, [answer]);
+  useLayoutEffect(() => {
+    const box = room.current;
+    if (!box) return;
+    box.style.paddingTop = "";
+    if (answer.record !== undefined) hold(box,false);
+    else if (answer.outdated && held.current !== undefined) box.style.paddingTop = Math.max(0,held.current - stands()!) + "px";
+  }, [answer]);
   // Asking again stays where the reader is. It waits like a first request.
   const retry = () => { setAnswer({}); again(count => count + 1); };
-  return { ...answer, enter, retry };
+  // Any news of the catalog outdates the page, so a video that the reader watches waits for the word of its own product.
+  return { ...answer, clip:answer.record ? answer.record.reviewVideo ?? null : answer.outdated ? undefined : null, enter, retry };
 }
 
 /** Why a product has nothing to show here. One that left the catalog cannot be asked for again. */
@@ -564,8 +579,8 @@ export function CardInside({ id, query, name, open, depths, change, expand, chil
 }
 
 function CardStory({ id, name, query, expand }: Detail & { name: string; expand: () => void }) {
-  const tr = query.lang === "tr", href = detailUrl(query,id), { library, drafts } = use(Shared);
-  const room = useRef<HTMLDivElement>(null), { record, missing, retry } = useProduct(id,query,room);
+  const tr = query.lang === "tr", { library, drafts } = use(Shared);
+  const room = useRef<HTMLDivElement>(null), { record, missing, clip, retry } = useProduct(id,query,room);
   // The conversation comes after the first answer. Earlier, the browser would hold it in place and scroll past the story.
   const [met, meet] = useState(false);
   if (record !== undefined && !met) meet(true);
@@ -578,7 +593,8 @@ function CardStory({ id, name, query, expand }: Detail & { name: string; expand:
         <Specs product={record} tr={tr}/>
       </>}
     {met && <div ref={room} className={c.folds}>
-      {record && <><Story product={record} tr={tr}/><VideoReview clip={record.reviewVideo} tr={tr} watch={href}/></>}
+      {record && <Story product={record} tr={tr}/>}
+      <VideoReview clip={clip} tr={tr}/>
       <Comments product={id} drafts={drafts} reader={library} tr={tr}/>
     </div>}
   </>;
@@ -587,7 +603,7 @@ function CardStory({ id, name, query, expand }: Detail & { name: string; expand:
 export function QuickView({ id, query, href, children }: Detail & { href: string; children: ReactNode }) {
   const tr = query.lang === "tr", { library, drafts } = use(Shared);
   const panel = useRef<HTMLDivElement>(null), room = useRef<HTMLDivElement>(null);
-  const { record, missing, enter, retry } = useProduct(id,query,room);
+  const { record, missing, clip, enter, retry } = useProduct(id,query,room);
   const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
   // The product can leave for a while. The conversation next to it stays, with its draft.
   const [met, meet] = useState(false);
@@ -597,7 +613,7 @@ export function QuickView({ id, query, href, children }: Detail & { href: string
     if (!content || !viewer) return;
     if (phase === "ready") meet(true);
     const dialog = viewer.closest("dialog");
-    if (dialog && !content.contains(document.activeElement)) dialog.scrollTop = 0;
+    if (dialog && !met && !content.contains(document.activeElement)) dialog.scrollTop = 0;
     // React may remove focused links before effect cleanup, even on a same-version retry.
     if (dialog?.open && document.activeElement === document.body) viewer.focus({preventScroll: true});
     // Photo failures and source updates can remove a focused link without a phase change.
@@ -614,7 +630,8 @@ export function QuickView({ id, query, href, children }: Detail & { href: string
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
           {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div></>}
       <div ref={room} className={c.folds}>
-        {product && <><Story product={product} tr={tr}/><VideoReview clip={product.reviewVideo} tr={tr} watch={href}/></>}
+        {product && <Story product={product} tr={tr}/>}
+        <VideoReview clip={clip} tr={tr}/>
         <Comments product={id} drafts={drafts} reader={library} tr={tr}/>
       </div>
     </div>}

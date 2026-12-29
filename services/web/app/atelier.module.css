@@ -473,6 +473,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .picks>div button:last-child{flex:1;text-align:start}.picks>div button>span:not([hidden]){flex:1;overflow-wrap:anywhere}
 }
 .modal{background:var(--ground);color:var(--ink);border:0;border-radius:10px;padding:0;width:min(94vw,960px);max-width:94vw;max-height:94dvh;overflow:auto;box-shadow:0 14px 80px #23150538;animation:enter .2s var(--motion)}
+/* The page holds the place of the reader itself. The browser would move it a second time. */
+.modal,.viewer .copy{overflow-anchor:none}
 .modal::backdrop{background:var(--veil);backdrop-filter:blur(4px)}
 .close{position:absolute;top:10px;right:10px;z-index:3;width:44px}
 .modal:has(.panel){width:min(94vw,540px)}

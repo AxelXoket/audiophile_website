@@ -565,6 +565,45 @@ public class WebGatewayTests
         await server.StopAsync(ct);
     }
 
+    // The player of a video review may open where a review stands, and nowhere else. Every other permission is the same on all of these pages.
+    [Theory]
+    [InlineData("/", 200, true)]
+    [InlineData("/en", 200, true)]
+    [InlineData("/tr", 200, true)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 200, true)]
+    [InlineData("/en/catalog?market=US&shipTo=US&currency=USD&brand=Focal&page=2", 200, true)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD", 200, true)]
+    [InlineData("/en/products/focal-bathys?market=US&shipTo=US&currency=USD", 404, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 400, false)]
+    [InlineData("/tr/catalog?market=TR&shipTo=TR&currency=TRY", 503, false)]
+    [InlineData("/tr", 503, false)]
+    [InlineData("/en/compare?market=US&shipTo=US&currency=USD", 200, false)]
+    [InlineData("/none", 404, false)]
+    public async Task OnlyAPageWithAReviewMayOpenItsPlayer(string typed, int status, bool plays)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var server = builder.Build();
+        server.Run(context => Results.Content("<html>page</html>", "text/html", statusCode: status).ExecuteAsync(context));
+        await server.StartAsync(ct);
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",
+            routes: app => WebGateway.Map(app, server.Urls.Single(), "http://127.0.0.1:2"));
+        using var client = await host.Client();
+        using var request = new HttpRequestMessage(HttpMethod.Get, typed);
+        request.Headers.Add("Accept", "text/html");
+        using var response = await client.SendAsync(request, ct);
+        Assert.Equal(status, (int)response.StatusCode);
+        var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy")).Split("; ");
+        Assert.StartsWith("form-action 'self'", Assert.Single(policy, part => part.StartsWith("form-action", StringComparison.Ordinal)));
+        Assert.Equal(["default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+            "frame-src " + (plays ? "https://www.youtube-nocookie.com" : "'none'"), "style-src 'self'", "font-src 'self'", "connect-src 'self'", "img-src 'self'"],
+            policy.Where(part => !part.StartsWith("script-src 'nonce-", StringComparison.Ordinal) && !part.StartsWith("form-action", StringComparison.Ordinal)));
+        Assert.EndsWith(" 'strict-dynamic' 'self'", Assert.Single(policy, part => part.StartsWith("script-src", StringComparison.Ordinal)));
+        await server.StopAsync(ct);
+    }
+
     [Theory]
     [InlineData("https://catalog.example", "max-age=2592000")]
     [InlineData("https://localhost", null)]

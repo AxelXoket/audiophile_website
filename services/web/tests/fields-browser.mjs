@@ -381,13 +381,13 @@ try {
     await ctx.close(); return [lang,width,...ends,...hidden].join(" ");
   });
   assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" cut whole whole whole")),"lists of the filters");
-  // The button of a video review opens a player, so it is a whole button and not a small one inside a line. It and the facts above it stand apart.
+  // The button of a video review opens a player, so it is a whole button and not a small one inside a line. It and the facts above it stand apart. The line that is only heard takes no room.
   const clip = {variantId:"one",revision:"r1",market:"TR",videoId:"abcdefghijk",channel:"Review desk",lang:"tr",publishedAt:"2026-12-01T12:00:00Z",checkedAt:"2026-12-20T11:00:00Z",expiresAt:"2026-12-22T12:00:00Z",method:"listening",disclosure:"sample"};
   const film = await site.context("free",{...finger,viewport:{width:320,height:568}},(request,url) => { if (url.pathname !== "/api/v1/products/one") return; const reply = productReply(url,{id:"one",brand:"Studio",model:"Reference 01",form:"over-ear"}); reply.json.data.reviewVideo = clip; return reply; }), review = await film.newPage();
   await review.goto(address("/tr/products/one")); await settled(review);
   const shape = place => place.evaluate(el => { const css = getComputedStyle(el), words = document.createRange(); words.selectNodeContents(el); return [css.borderRadius,Math.round(words.getBoundingClientRect().left-el.getBoundingClientRect().left) >= 12]; });
   assert.deepEqual(await shape(review.getByRole("button",{name:"Videoyu aç"})),[await review.evaluate(() => getComputedStyle(document.querySelector("[class*=_site_]")).getPropertyValue("--corner").trim()),true],"the video button");
-  const facts = await review.getByRole("region",{name:"Video incelemesi"}).evaluate(el => [...el.children].slice(1).map((part,i) => Math.round(part.getBoundingClientRect().top-el.children[i].getBoundingClientRect().bottom))); assert.ok(facts.length === 4 && facts.every(gap => gap >= 8),"the parts of a video review "+facts); await film.close();
+  const facts = await review.getByRole("region",{name:"Video incelemesi"}).evaluate(el => { const seen = [...el.children].filter(part => getComputedStyle(part).position !== "absolute"); return seen.slice(1).map((part,i) => Math.round(part.getBoundingClientRect().top-seen[i].getBoundingClientRect().bottom)); }); assert.ok(facts.length === 4 && facts.every(gap => gap >= 8),"the parts of a video review "+facts); await film.close();
   // Small parts of eight screens. Each one hid a choice, a word or an edge, or stood too close to its neighbour.
   const parts = await parallel(["light","dark"].flatMap(theme => [320,360,390,1440].map(width => [theme,width])),4,async ([theme,width]) => {
     const hand = width < 600, ctx = await site.context("premium",{theme,...finger,isMobile:hand,viewport:{width,height:844}},(request,url) => request.method() === "GET" ? rich(url) : url.pathname === "/api/v1/authenticator/setup" ? setup : url.pathname.startsWith("/api/v1/collection") ? {status:503,headers,json:{}} : undefined), page = await ctx.newPage(), faults = [];

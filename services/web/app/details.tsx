@@ -272,9 +272,7 @@ function DetailPage({ params }: DetailProps) {
       </p>)}
       {params.id && <div className={c.folds}>
         <Story product={row} tr={tr}/>
-        <VideoReview tr={tr} clip={row.reviewVideo}
-          key={row.reviewVideo && [row.variant.id,row.reviewVideo.market,row.reviewVideo.revision,row.reviewVideo.videoId,
-            row.reviewVideo.checkedAt].join(":")}/>
+        <VideoReview clip={row.reviewVideo ?? null} tr={tr}/>
         <Comments key={params.id} product={params.id} drafts={drafts} reader={library} tr={tr} waits={hidden}/>
       </div>}
       </div>

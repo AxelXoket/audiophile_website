@@ -29,12 +29,17 @@ export const turned = () => panels ??= kept<Record<string, boolean>>("catalog.pa
 export function turn(name: string, open: boolean) {
   if (turned()[name] !== open) keep("catalog.panels", Object.assign(turned(), { [name]: open }));
 }
+/** Ends with the first move of the reader. */
+export function untilMoved() {
+  const way = new AbortController();
+  for (const move of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(move, () => way.abort(), { signal: way.signal, passive: true });
+  return way;
+}
 /** Go to a place of the page. The comments come after the rest, so the page may still grow until the place is there. A move of the reader ends the wait. */
 function goTo(top: number) {
-  const way = new AbortController(), { signal } = way;
+  const way = untilMoved(), { signal } = way;
   const grown = new ResizeObserver(() => { scrollTo({ top, behavior: "instant" }); if (Math.abs(scrollY - top) <= 1) way.abort(); });
   signal.addEventListener("abort", () => grown.disconnect());
-  for (const move of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(move, () => way.abort(), { signal, passive: true });
   setTimeout(() => way.abort(), 5000);
   scrollTo({ top, behavior: "instant" });
   grown.observe(document.body);
