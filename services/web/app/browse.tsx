@@ -6,8 +6,8 @@ import type { Route } from "./+types/browse";
 import { keep as keepHere, kept, useCatalog } from "./useCatalog";
 import { homeAddress, homeMarket, keepList } from "./journey";
 import { distinguishTab } from "./selection";
-import { catalog, CatalogError, displayTime, optionalSection, parsePage, snapshotOf, publicQuery, readOrigin, type Page } from "./catalog";
-import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, type Field } from "./catalogDesign";
+import { catalog, CatalogError, displayTime, optionalSection, parsePage, snapshotOf, publicQuery, readOrigin, valueLimit, type Page } from "./catalog";
+import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, weights, type Field } from "./catalogDesign";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
 import { CardInside, Compare, Connections, Full, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Saved, Shared, useChosen, useLibrary } from "./CatalogViews";
@@ -110,35 +110,87 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 }
 
-/** A group that no model can answer is left out. A choice that the address already carries stays, so it can be taken back.
-    `marked` hears of every mark, so the form can open again as it was. */
-function Filters({ query:given, brands, forms, offered, close, marked }: {query: Page; brands: string[]; forms: string[]; offered: string[]; close: () => void; marked: (query: Page) => void}) {
+const titles = { brand:["Marka","Brand"], form:["Yerleşim","Fit"], driver:["Sürücü","Driver"], enclosure:["Kabin","Enclosure"] } as const;
+const asked = ["inStock","brand","form","driver","enclosure","maxWeight","maxTotal"] as const;
+
+/** The filters of the list. A group that no model can answer is left out. Each choice asks how many models would stay, and the button at the end
+    says it. `marks` keeps what the form holds, as names and values, so the form can open again as it was. */
+function Filters({ query, brands, forms, offered, total, snapshot, open, close, marks }: {
+  query: Page; brands: string[]; forms: string[]; offered: string[]; total?: number | null; snapshot: string; open: boolean; close: () => void; marks: RefObject<string[][] | undefined>;
+}) {
+  const { market, shipTo, currency, lang, sort, q, limit } = query, tr = lang === "tr", form = useRef<HTMLFormElement>(null);
   // Once the form stands, its marks belong to the reader.
-  const [query] = useState(given), tr = query.lang === "tr";
-  function read(form: HTMLFormElement) {
-    const { market, shipTo, currency, lang, sort, q, limit } = query;
-    const params = new URLSearchParams(publicQuery({ market, shipTo, currency, lang, sort, q, limit }));
-    for (const [key, value] of new FormData(form)) if (String(value).trim()) params.append(key, String(value).trim());
-    return parsePage(lang, params);
+  const [start] = useState(() => marks.current ?? asked.flatMap(key => [query[key] || []].flat().map(value => [key as string, String(value)])));
+  const [chosen, choose] = useState(start);
+  const read = () => choose(marks.current = [...new FormData(form.current!)].filter(([, value]) => value)
+    .map(([key, value]) => [key, key.startsWith("max") ? String(+value) : String(value)]));
+  const first = (key: string) => start.filter(([name]) => name === key).map(([, value]) => value);
+  const params = new URLSearchParams(publicQuery({ market, shipTo, currency, lang, sort, q, limit }));
+  for (const [key, value] of chosen) params.append(key, value);
+  let picked: Page | undefined;
+  // The browser names a number that no list reads when the button is pressed.
+  try { picked = parsePage(lang, params); } catch {}
+  // An address may say that stock does not matter. That is no choice.
+  const here = browseUrl({ ...query, inStock:query.inStock || undefined },{}), address = picked && browseUrl(picked,{});
+  const [count, tell] = useState<{ address: string; snapshot: string; total?: number | null }>({ address:here, snapshot, total });
+  // One question follows a pause of the hand, and the next choice takes it back. A list that changed meanwhile asks again.
+  // Without an answer in three seconds the button only applies the choices.
+  useEffect(() => {
+    if (!picked || !address || address === count.address && snapshot === count.snapshot) return;
+    if (address === here) return tell({ address, snapshot, total });
+    const request = new AbortController(), question = { ...picked, limit:1 };
+    const timer = setTimeout(() => catalog(location.origin).browse(question, AbortSignal.any([request.signal, AbortSignal.timeout(3000)]))
+      .then(page => tell({ address, snapshot, total:page.total }), () => { if (!request.signal.aborted) tell({ address, snapshot }); }), 250);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [address, snapshot]);
+  // While the answer is on its way the last one stays, dimmed.
+  const waiting = !!address && (address !== count.address || snapshot !== count.snapshot), models = address ? count.total : undefined, none = models === 0;
+  const held = (key: string) => chosen.filter(([name]) => name === key), many = held("brand").length > valueLimit;
+  const answer = many ? tr ? "En çok " + valueLimit + " marka seçilebilir" : "Choose at most " + valueLimit + " brands" :
+    none ? tr ? "Bu seçimle model yok" : "No model matches" :
+    models ? tr ? models + " modeli göster" : "Show " + models + (models === 1 ? " model" : " models") : tr ? "Uygula" : "Apply filters";
+  const shut = many || none && !waiting, tally = chosen.length > 0 && chosen.length + (tr ? " seçili" : " chosen");
+  function fill(change: (field: HTMLInputElement) => void) {
+    form.current!.querySelectorAll("input").forEach(change);
+    read();
   }
-  return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} close={close}>
-    <form className={s.panel} onChange={event => { try { marked(read(event.currentTarget)); } catch { /* A number that is not whole yet. */ } }}
-      onSubmit={event => { event.preventDefault(); location.assign(browseUrl(read(event.currentTarget), {})); }}>
-      <h2>{tr ? "Filtreler" : "Filters"}</h2>
-      {(offered.includes("inStock") || query.inStock) && <label><input name="inStock" type="checkbox" value="true" defaultChecked={query.inStock}/>{tr ? "Yalnız stoktakiler" : "In stock"}</label>}
-      {(["brand","form","driver","enclosure"] as const).map((key,i) => {
-        const entries = key === "brand" ? brands : key === "form" ? forms : offered.includes(key) ? Object.keys(options[key]) : [];
-        const values = new Map([...(query[key] ?? []), ...entries].map(v => [v.toLowerCase(),v]));
-        return !values.size ? null : <fieldset key={key}>
-          <legend>{(tr ? ["Marka","Yerleşim","Sürücü","Kabin"] : ["Brand","Fit","Driver","Enclosure"])[i]}</legend>
-          <div className={s.options}>{[...values].map(([value,text]) =>
-            <label key={value}><input type="checkbox" name={key} value={value}
-              defaultChecked={query[key]?.includes(value)}/>{key === "brand" ? text : label(key,value,tr)}</label>)}</div>
-        </fieldset>;
-      })}
-      {(offered.includes("maxWeight") || query.maxWeight !== undefined) && <label>{tr ? "En fazla ağırlık (g)" : "Maximum weight (g)"}<input name="maxWeight" type="number" step="any" min="0" defaultValue={query.maxWeight}/></label>}
-      {(offered.includes("maxTotal") || query.maxTotal !== undefined) && <label>{tr ? "En yüksek toplam" : "Maximum total"} ({query.currency})<input name="maxTotal" type="number" step="any" min="0" defaultValue={query.maxTotal}/></label>}
-      <button className={s.primary}>{tr ? "Uygula" : "Apply filters"}<Icon name="arrow"/></button>
+  const title = (words: readonly [string,string], key: string) => <legend>{words[tr ? 0 : 1]}<b aria-hidden="true">{held(key).length || ""}</b></legend>;
+  const choice = (name: string, value: string, text: string, on?: boolean) =>
+    <label key={value} className={s.pick}><input type="checkbox" name={name} value={value} defaultChecked={on}/><span>{text}</span><Icon name="check" size={15}/></label>;
+  const choices = (key: keyof typeof titles, entries: string[]) => {
+    const names = new Map(entries.map(value => [value.toLowerCase(),value]));
+    // An address may name a value that no model has. It stays, so it can be taken back.
+    for (const value of first(key)) if (!names.has(value)) names.set(value,value);
+    const list = [...names];
+    if (key === "brand") list.sort(([a],[b]) => a < b ? -1 : 1);
+    return list.length > 0 && <fieldset data-group={key}>{title(titles[key],key)}<div className={s.options}>
+      {list.map(([value,text]) => choice(key,value,key === "brand" ? text : label(key,value,tr),first(key).includes(value)))}</div></fieldset>;
+  };
+  const most = (name: "maxWeight" | "maxTotal", words: readonly [string,string], unit: string, stops: number[]) =>
+    (offered.includes(name) || first(name).length > 0) && <fieldset data-group={name}>{title(words,name)}<div className={s.options}>
+      {stops.map(String).map(stop => { const on = held(name)[0]?.[1] === stop; return <button key={stop} type="button" aria-pressed={on}
+        onClick={() => fill(field => { if (field.name === name) field.value = on ? "" : stop; })}>{stop} {unit}<Icon name="check" size={15}/></button>; })}
+      <label className={s.amount}><input name={name} type="number" step="any" min="0.01" max="1000000000" defaultValue={first(name)[0]} placeholder={stops.length ? tr ? "Başka" : "Other" : undefined}
+        aria-label={words[tr ? 0 : 1] + " (" + unit + ")"}/><span aria-hidden="true">{unit}</span></label></div></fieldset>;
+  const every = (key: "driver" | "enclosure") => offered.includes(key) ? Object.keys(options[key]) : [];
+  return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} open={open} close={close}>
+    <form ref={form} className={s.panel} onChange={read} onSubmit={event => {
+      event.preventDefault();
+      if (address && !shut) location.assign(address);
+    }}>
+      <header><h2>{tr ? "Filtreler" : "Filters"}</h2>
+        <p>{tally}</p><span role="status">{!waiting && [tally, answer].filter(Boolean).join(", ")}</span>
+        <button type="button" aria-disabled={!chosen.length} onClick={() => fill(field => { field.checked = false; if (field.type === "number") field.value = ""; })}>{tr ? "Temizle" : "Clear"}</button></header>
+      <div className={s.choices}><div>
+        {(offered.includes("inStock") || first("inStock").length > 0) && <div className={s.options} data-group="inStock">{choice("inStock","true",tr ? "Yalnız stoktakiler" : "In stock",first("inStock").length > 0)}</div>}
+        {choices("brand",brands)}
+        {choices("form",forms)}
+        {choices("driver",every("driver"))}
+        {choices("enclosure",every("enclosure"))}
+        {most("maxWeight",["En fazla ağırlık","Maximum weight"],"g",weights)}
+        {most("maxTotal",["Teslimat dahil en yüksek fiyat","Maximum delivered price"],currency,[])}
+      </div></div>
+      <footer><button className={s.primary} aria-disabled={shut} data-asking={waiting || undefined}>{answer}{!many && !none && <Icon name="arrow"/>}</button></footer>
     </form>
   </Modal>;
 }
@@ -204,7 +256,8 @@ export default function Browse({ params }: Route.ComponentProps) {
   const [replacement, setReplacement] = useState("");
   const [tray, showTray] = useState(false);
   const [list, setList] = useState(false);
-  const [filters, setFilters] = useState(false);
+  // The panel is made when the pointer or the keyboard comes to its button, so most presses only have to show it. Shutting it drops what was not applied.
+  const [filters, setFilters] = useState<boolean>();
   const [current, view] = useState("");
   const [opened, open] = useState<string[]>([]);
   // How far each open card was read. A page can take its cards away and bring them back.
@@ -212,7 +265,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   // The cards of a visit that Back or a reload returns to. They come back open where they were read, and ask for nothing.
   const [visited, revisit] = useState<string[]>([]);
   // What was typed and marked but not sent. Content that leaves for a while takes the fields with it.
-  const typed = useRef<string>(undefined), marks = useRef<Page>(undefined);
+  const typed = useRef<string>(undefined), marks = useRef<string[][]>(undefined);
   const drafts = useDrafts();
   const grid = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -374,7 +427,7 @@ export default function Browse({ params }: Route.ComponentProps) {
     </div></div>
     <div className={filters || index >= 0 || hidden ? s.wrap : s.wrap + " " + m.ready}>
       <div className={s.bar}>
-        <button className={s.filters} disabled={!page.facets} onClick={() => setFilters(true)}><Icon name="filter" size={18}/>{tr ? "Filtreler" : "Filters"}</button>
+        <button className={s.filters} disabled={!page.facets} onPointerEnter={() => setFilters(now => now ?? false)} onFocus={() => setFilters(now => now ?? false)} onClick={() => setFilters(true)}><Icon name="filter" size={18}/>{tr ? "Filtreler" : "Filters"}</button>
         <div className={s.group}>
           {!query.form ? <span aria-current="true">{tr ? "Tümü" : "All"}</span> :
             (!emptyReset || allFits !== clean) && <a href={allFits}>{tr ? "Tümü" : "All"}</a>}
@@ -455,8 +508,8 @@ export default function Browse({ params }: Route.ComponentProps) {
         <button className={s.primary} disabled={chosen.length < 2}>
           {chosen.length < 2 ? oneMore(tr) : tr ? "Karşılaştır" : "Compare products"}</button>}
     </form>}
-    {filters && page.facets && <Filters query={marks.current ?? query} {...page.facets} offered={offered} close={() => { marks.current = undefined; setFilters(false); }}
-      marked={now => { marks.current = now; }}/>}
+    {filters !== undefined && page.facets && <Filters query={query} {...page.facets} offered={offered} total={page.total} snapshot={page.snapshot} open={filters} marks={marks}
+      close={() => { marks.current = undefined; setFilters(undefined); }}/>}
     {index >= 0 && <Modal tr={tr} title={items[index].variant.model} close={() => view("")} move={items.length > 1 ? change : undefined}>
       <div className={s.viewer} tabIndex={-1} role="region" aria-label={tr ? "Hızlı inceleme" : "Quick view"}>
         <QuickView key={current} id={current} query={query} href={detailUrl(query,current)}>

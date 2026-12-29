@@ -24,6 +24,9 @@ export const options = {
     unknown: ["Durum belirtilmedi","Condition unknown"] }
 } as const;
 
+/** Where the ready weights of the filters stop, in grams. The in-ears of the catalog weigh a few grams, and most of the other models lie between 200 and 400. */
+export const weights = [10, 50, 250, 300, 400];
+
 export function label(group: keyof typeof options, key: string, tr: boolean) {
   const values: Record<string, readonly string[]> = options[group];
   return Object.hasOwn(values, key) ? values[key][tr ? 0 : 1] : key;

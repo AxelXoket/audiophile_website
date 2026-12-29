@@ -109,7 +109,7 @@ async function phone({name,main,view:[width,height]}) {
   say("two lines",buttons.filter(el => el.innerText?.trim() && lines(el) > 1).map(label));
   if (!dialog && lines(document.querySelector("[class*=_logo_]").lastChild) !== (width <= 600 ? 2 : 1)) say("name",[width]);
   // The words of a button keep clear of its rim, and each date of a session stands beside its own word, in one piece from 390 px.
-  const words = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
+  const words = el => { const range = document.createRange(); range.selectNodeContents(el.matches("label") ? el.querySelector("span") : el); return range.getBoundingClientRect(); };
   say("tight",buttons.filter(el => el.innerText?.trim() && !el.matches("[class*=_name_],[class*=_photo_]>button") && Math.min(words(el).left-box(el).left,box(el).right-words(el).right) < 5.5).map(label));
   if (name === "security") { const dates = [...root.querySelectorAll("main time")].filter(shown); if (dates.length < 2) say("dates",[dates.length]);
     say("dates",dates.filter(el => { const word = document.createRange(); word.selectNode(el.parentElement.firstChild); return Math.abs(word.getClientRects()[0].top-el.getClientRects()[0].top) > 2 || width >= 390 && el.getClientRects().length > 1; }).map(el => el.parentElement.innerText)); }
@@ -134,7 +134,7 @@ async function phone({name,main,view:[width,height]}) {
   if (["catalog","compare"].includes(name) && box(document.querySelector("main article")).top > 400) say("first product",[box(document.querySelector("main article")).top]);
   // The heading, the close button and the main action of the filters stay where they are while the choices scroll.
   if (name === "filters") {
-    const fixed = () => [dialog.querySelector("h2"),dialog.querySelector("button[aria-label]"),dialog.querySelector("form button")].map(el => Math.round(box(el).top)), first = fixed(), form = dialog.querySelector("form");
+    const fixed = () => [dialog.querySelector("h2"),dialog.querySelector("button[aria-label]"),dialog.querySelector("footer button")].map(el => Math.round(box(el).top)), first = fixed(), form = dialog.querySelector("[class*=_choices_]");
     form.scrollTop = 1e5; if (!form.scrollTop) say("filters",["nothing scrolls"]); if (fixed().some((y,i) => Math.abs(y-first[i]) > 1)) say("filters",[first+" > "+fixed()]); form.scrollTop = 0;
   }
   // A finger that lands 21 px from the middle still finds its target. A link inside a sentence is as high as its line.
@@ -314,9 +314,9 @@ try {
     assert.deepEqual([words,edge],[title,true],theme+" last question before a deletion"); assert.ok(paper !== plain && paper !== "rgba(0, 0, 0, 0)",theme+" the tone of a last question "+[paper,plain]); assert.deepEqual(await page.evaluate(browns),[],theme+" brown beside a last question");
     // The control: the tone that a refusal had before must show up.
     if (theme === "dark") { const old = await page.addStyleTag({content:"[role=alert]{background:#32292b!important}"}); assert.equal((await page.evaluate(browns)).length,1,"the control for brown"); await old.evaluate(node => node.remove()); }
-    // A shadow over Apply says that the choices go on below it.
+    // A shadow over the strip of Apply says that the choices go on below it.
     const [role,path,open] = rooms.filters, hand = await site.context(role,{theme,hasTouch:true,isMobile:true,viewport:{width:320,height:568},reducedMotion:"reduce"}), small = await hand.newPage(); await small.goto(address(path)); await settled(small); await open(small); await frames(small);
-    const apply = await small.getByRole("button",{name:"Uygula"}).boundingBox(), column = (await pixels(small,{x:apply.x+apply.width-18,y:apply.y-12,width:1,height:12})).flat(), tones = [column[2][0],column[8][0]];
+    const strip = await small.locator("dialog[open] footer").boundingBox(), column = (await pixels(small,{x:strip.x+6,y:strip.y-14,width:1,height:14})).flat(), tones = [column[1][0],column[11][0]];
     assert.ok(Math.abs(tones[0]-tones[1]) >= 16,theme+" shadow above Apply "+tones); await hand.close();
     await ctx.close();
   }
@@ -356,31 +356,27 @@ try {
     if (["login","register","watches","product","story"].includes(name)) assert.ok(send && Math.abs(send[0]) <= 1 && send[1] <= 220,at+" send button "+send);
     // A finger leaves no color behind on what it touched.
     if (["catalog","security"].includes(name)) { const link = name === "catalog" ? page.locator("[class*=_group_] a").first() : page.getByRole("button",{name:"Hesabı sil"}), tone = () => link.evaluate(el => getComputedStyle(el).color+getComputedStyle(el).backgroundImage), rest = await tone(); await link.hover(); assert.equal(await tone(),rest,at+" keeps the color of what was touched"); }
-    // Whatever scrolls past, the strip above Apply shows one color from side to side.
-    if (name === "filters") { const apply = await page.getByRole("button",{name:"Uygula"}).boundingBox(); for (const top of [0,60,120,180,240]) {
-      await page.locator("dialog[open] form").evaluate((form,top) => { form.scrollTop = top; },top); await frames(page);
-      const most = Math.max(...(await pixels(page,{x:apply.x+24,y:apply.y-6,width:apply.width-48,height:4})).map(spread));
-      assert.ok(most <= 6,at+" strip above Apply "+top+" "+most); } }
     await ctx.close(); return faults.map(row => at+" "+row);
   });
   assert.equal(screens.length,34); assert.deepEqual(screens.flat(),[],"phone screens "+screens.flat().slice(0,5).join(", "));
   // The English words of the longest menu have other lengths.
   const english = await site.context("premium",{...finger,viewport:{width:320,height:568}}), plan = await english.newPage(); await plan.goto(address("/en/notifications")); await settled(plan);
   assert.deepEqual((await plan.evaluate(phone,{name:"notifications",view:[320,568]})).faults.filter(row => row.startsWith("menu")),[],"the English menu"); assert.equal(await plan.locator("[class*=_side_] a").count(),5); await english.close();
-  // A list that does not fit ends in the middle of a row, so it never looks complete. One that fits leaves no spare room. The keyboard brings every hidden row into sight.
+  // A long list has no scrolling place of its own: every group shows all its rows, and the keyboard brings each with its outline into the one place that scrolls.
   const brands = Array.from({length:24},(_,i) => (i%3 ? "Brand " : "A longer brand ")+(i+1)), widths = [320,390,768,1440], languages = ["tr","en"];
   const lists = await parallel(languages.flatMap(lang => widths.map(width => [lang,width])),4,async ([lang,width]) => {
     const ctx = await site.context("free",{...finger,isMobile:width < 600,viewport:{width,height:width < 600 ? 568 : 900}},(request,url) => { if (url.pathname !== "/api/v1/filters") return; const reply = productReply(url); reply.json.data = {brands,forms:["over-ear"]}; return reply; }), page = await ctx.newPage(), hidden = [];
     await page.goto(address("/"+lang+"/catalog")); await settled(page); await page.getByRole("button",{name:lang === "tr" ? "Filtreler" : "Filters"}).click(); await page.getByLabel(brands.at(-1),{exact:true}).waitFor({state:"attached"});
     const ends = await page.locator("dialog fieldset>div").evaluateAll(list => list.map(box => { const end = box.getBoundingClientRect().bottom, rows = [...box.children].map(el => el.getBoundingClientRect());
       return box.scrollHeight > box.clientHeight ? rows.some(row => row.top < end-12 && row.bottom > end+12) ? "cut" : "looks complete" : Math.abs(end-Math.max(...rows.map(row => row.bottom))) <= 4 ? "whole" : "spare room"; }));
-    await page.getByLabel(brands[0],{exact:true}).focus();
-    for (const brand of brands) {
-      const [value,seen] = await page.evaluate(() => { const el = document.activeElement, row = el.closest("label").getBoundingClientRect(), box = el.closest("fieldset").querySelector("div").getBoundingClientRect(); return [el.value,row.top >= box.top-1 && row.bottom <= box.bottom+1]; });
-      if (value !== brand.toLowerCase() || !seen) hidden.push(value); await page.keyboard.press("Tab"); }
+    // The brands stand in the order of the alphabet.
+    await page.locator("dialog[open] [data-group=brand] input").first().focus();
+    for (const brand of brands.map(name => name.toLowerCase()).sort()) {
+      const [value,seen] = await page.evaluate(() => { const el = document.activeElement, row = el.closest("label").getBoundingClientRect(), box = el.closest("[class*=_choices_]").getBoundingClientRect(); return [el.value,row.top-5 >= box.top && row.bottom+5 <= box.bottom]; });
+      if (value !== brand || !seen) hidden.push(value); await page.keyboard.press("Tab"); }
     await ctx.close(); return [lang,width,...ends,...hidden].join(" ");
   });
-  assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" cut whole whole whole")),"lists of the filters");
+  assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" whole whole whole whole whole whole")),"lists of the filters");
   // The button of a video review opens a player, so it is a whole button and not a small one inside a line. It and the facts above it stand apart. The line that is only heard takes no room.
   const clip = {variantId:"one",revision:"r1",market:"TR",videoId:"abcdefghijk",channel:"Review desk",lang:"tr",publishedAt:"2026-12-01T12:00:00Z",checkedAt:"2026-12-20T11:00:00Z",expiresAt:"2026-12-22T12:00:00Z",method:"listening",disclosure:"sample"};
   const film = await site.context("free",{...finger,viewport:{width:320,height:568}},(request,url) => { if (url.pathname !== "/api/v1/products/one") return; const reply = productReply(url,{id:"one",brand:"Studio",model:"Reference 01",form:"over-ear"}); reply.json.data.reviewVideo = clip; return reply; }), review = await film.newPage();

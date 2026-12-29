@@ -71,8 +71,9 @@ function check(ok: unknown, status = 502): asserts ok {
   if (!ok) throw new CatalogError(status);
 }
 
-/** The most models one answer may hold, as the contract says. */
+/** The most models one answer may hold, and the most values one filter may name, as the contract says. */
 const pageLimit = 50;
+export const valueLimit = 16;
 
 export function parsePage(lang: string, params: URLSearchParams): Page {
   check(lang === "tr" || lang === "en", 400);
@@ -81,7 +82,7 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
     const values = params.getAll(key);
     // A form that is sent before the page has started also sends a search without words.
     if (key === "q" && values.length === 1 && !values[0].trim()) continue;
-    check(values.length <= 16 && values.every(v => v.trim() && v.length <= (key === "after" ? 1024 : 100)), 400);
+    check(values.length <= valueLimit && values.every(v => v.trim() && v.length <= (key === "after" ? 1024 : 100)), 400);
     if (["form", "brand", "driver", "enclosure"].includes(key)) {
       page[key] = [...new Set(values.map(value => value.trim().toLowerCase()))].sort();
       continue;
@@ -97,7 +98,7 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
       case "sort": check(value === "name" || value === "price-asc", 400); page.sort = value; break;
       case "inStock": check(value === "true" || value === "false", 400); page.inStock = value === "true"; break;
       case "limit": case "maxTotal": case "maxWeight":
-        check(/^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)), 400);
+        check(/^\d+(\.\d+)?$/.test(value) && +value > 0 && +value <= 1e9, 400);
         if (key === "limit") check(/^\d+$/.test(value) && Number.isInteger(+value) && +value >= 1 && +value <= pageLimit, 400);
         page[key] = Number(value);
         break;
@@ -406,9 +407,9 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       products([page.data], page, [id]);
       return page;
     },
-    async filters(context: Page, signal: AbortSignal) {
-      const { brand, form, driver, enclosure, maxWeight, maxTotal, inStock, sort } = context;
-      const query = ordered({ ...base(context), brand, form, driver, enclosure, maxWeight, maxTotal, inStock, sort });
+    /** Every brand and every fit of a market, also for a list that is narrowed. */
+    async filters(context: Context, signal: AbortSignal) {
+      const query = ordered(base(context));
       const page = await result(client.GET("/filters", { ...options(signal), params: { query } }), query, signal);
       check([page.data?.brands, page.data?.forms].every(x => Array.isArray(x) && x.every(v => typeof v === "string")));
       return page;

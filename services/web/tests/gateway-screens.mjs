@@ -565,8 +565,8 @@ async function expectedFilters(doc,lang) {
 // Keep physical references. A hidden last row must not silently promote its predecessor.
 function filterObserver(dialog) {
   const close=dialog.querySelector(":scope > button"),form=dialog.querySelector("form");
-  const apply=form.querySelector(":scope > button"),heading=form.querySelector("h2");
-  const fields=[...form.querySelectorAll("fieldset")].map(field=>{
+  const apply=form.querySelector("footer > button"),heading=form.querySelector("h2"),room=form.querySelector("[class*=_choices_]");
+  const fields=[...form.querySelectorAll("fieldset")].filter(field=>field.querySelector("[type=checkbox]")).map(field=>{
     const inputs=[...field.querySelectorAll("input[type=checkbox]")];
     const last=inputs.at(-1),label=last?.closest("label");
     return {inputs,last,label,list:label?.parentElement,legend:field.querySelector("legend")?.textContent.trim()};
@@ -577,7 +577,7 @@ function filterObserver(dialog) {
   const events=[],abort=new AbortController();
   const zoom=Number(getComputedStyle(document.documentElement).zoom);
   const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
-  const scroller=target=>target===document?"document":target===dialog?"dialog":
+  const scroller=target=>target===document?"document":target===room?"dialog":
     fields.findIndex(f=>f.list===target);
   for(const type of ["scroll","scrollend","wheel","touchstart","touchend","change","focusin"]) {
     document.addEventListener(type,e=>{
@@ -612,7 +612,7 @@ function filterObserver(dialog) {
       ring:el.matches(":focus-visible") && css.outlineStyle!=="none" && parseFloat(css.outlineWidth)>=2};
   };
   const base=()=>({ms:performance.now(),zoom,root:scrollY,doc:document.scrollingElement.scrollTop,
-    dialog:rect(dialog),scroll:scroll(dialog),focus:steps.indexOf(document.activeElement),screen});
+    dialog:rect(dialog),scroll:scroll(room),focus:steps.indexOf(document.activeElement),screen});
   const observe=async (kind,i)=>{
     await frame();
     const view=base();
@@ -626,7 +626,7 @@ function filterObserver(dialog) {
       title:inspect(heading,null,true),close:inspect(close),limit:getComputedStyle(dialog).maxHeight};
   };
   const info={groups,zoom,origin:performance.timeOrigin,root:scrollY,
-    steps:steps.map(el=>el===close?"close":el===apply?"apply":el.name),
+    steps:steps.map(el=>el===close?"close":el===apply?"apply":el.name || el.textContent.trim()),
     end:fields.map(f=>steps.indexOf(f.last)),enabled:steps.every(el=>!el.disabled && el.tabIndex>=0),
     heading:heading.textContent.trim(),apply:apply.textContent.trim(),close:close.getAttribute("aria-label"),
     normal:fields.every(f=>f.inputs.every(el=>el.name===f.last.name && !el.checked))};
@@ -645,10 +645,10 @@ function filterObserver(dialog) {
   return {info,observe,events,change,stop:()=>abort.abort(),focus:()=>steps.indexOf(document.activeElement),
     chosen:()=>fields.flatMap(f=>f.inputs.filter(el=>el.checked).map(el=>el.name+"="+el.value)),
     wheelPoint:(index)=>{
-      const el=index==="dialog"?dialog:fields[index].list,box=rect(el);
+      const el=index==="dialog"?room:fields[index].list,box=rect(el);
       const x=index==="dialog"?box.left+7*zoom:box.left+box.width/2,y=box.top+box.height/2;
       const hit=document.elementFromPoint(x,y);
-      return {x,y,belongs:el.contains(hit) && (el!==dialog || !fields.some(f=>f.list.contains(hit))),
+      return {x,y,belongs:el.contains(hit) && (el!==room || !fields.some(f=>f.list.contains(hit))),
         start:events.length,scroll:scroll(el)};
     }};
 }
@@ -896,10 +896,10 @@ async function inspectFilterAccess({page,open,settle,evidence},plan,previous) {
       assert.equal(info.zoom,zoom);
       assert.equal(info.heading,lang==="tr"?"Filtreler":"Filters");
       assert.equal(info.close,lang==="tr"?"Kapat":"Close");
-      assert.equal(info.apply,lang==="tr"?"Uygula":"Apply filters");
+      assert.match(info.apply,lang==="tr"?/^\d+ modeli göster$/:/^Show \d+ models?$/);
       assert.deepEqual(info.groups,row.expected.groups);
-      assert.deepEqual(info.steps,["close","inStock",...info.groups.flatMap(g=>g.items.map(()=>g.name)),
-        "maxWeight","maxTotal","apply"]);
+      assert.deepEqual(info.steps,["close",lang==="tr"?"Temizle":"Clear","inStock",...info.groups.flatMap(g=>g.items.map(()=>g.name)),
+        ...(await import("../app/catalogDesign.ts")).weights.map(stop=>stop+" g"),"maxWeight","maxTotal","apply"]);
       assert.ok(info.enabled && info.normal && info.end.every(n=>n>0));
       const initial=await watch.evaluate(w=>w.observe("header"));
       const issues=filterFindings(initial,info.root,mode==="keyboard");

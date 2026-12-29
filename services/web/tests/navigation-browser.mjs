@@ -2082,7 +2082,7 @@ check("the stock choice opens the filter form",async () => {
     const form = page.locator("dialog[open] form");
     await form.waitFor();
     assert.deepEqual(await form.evaluate(node => {
-      const first = node.querySelector("input,select,textarea,button");
+      const first = node.querySelector("input,select,textarea");
       return [first.name,first.type,first.closest("label")?.innerText.trim()];
     }),["inStock","checkbox",words]);
     await ctx.close();
@@ -2100,7 +2100,7 @@ const facts = (held,{price = null,fail = {},asked = []} = {}) => (url,request) =
 const everyFact = ["inStock","driver","enclosure","maxWeight"], everyField = ["inStock","brand","form","driver","enclosure","maxWeight","maxTotal"];
 // Each form opens in a market of its own, because the renderer keeps what it has learned about a market.
 let markets = 0;
-const ownMarket = () => "?market=TR&shipTo=A"+String.fromCharCode(65+markets++)+"&currency=TRY";
+const ownMarket = () => "?market=TR&shipTo="+String.fromCharCode(65+markets/26,65+markets++%26)+"&currency=TRY";
 /** The names of the fields in the open filter form, the choices it carries and the number of lists for the order. */
 const filterForm = async (lang,server,own = ownMarket(),act,answer) => {
   const w = lang === "tr" ? { open:"Filtreler",sort:"Sırala" } : { open:"Filters",sort:"Sort" };
@@ -2155,6 +2155,130 @@ check("each group of the filter form returns with the first model that has its f
   const first = listed(() => [invented("first","First",{lowestTotal:100,lowestOffer:{source:"Studio shop",currency:"TRY",condition:"new",observedAt:"2026-12-20T11:00:00Z"}})]);
   const later = await filterForm("tr",facts([]),undefined,undefined,first);
   assert.deepEqual([later.names,later.sorts],[["inStock","brand","form","maxTotal"],1]);
+});
+// The filter panel over a list of its own: 60 models of twelve brands, four fits and weights from 10 to 600 grams. Every question that counts models is kept.
+const panelRows = Array.from({length:60},(_,i) => ({brand:["Alder","beyerdynamic","Cedar","Audio-Technica","Elm","Fir","Austrian Audio","Hazel","Ivy","Juniper","Kapok","Larch"][i%12],form:["in-ear","on-ear","over-ear","wireless-in-ear"][i%4],weight:10+i*10}));
+const panelStays = asked => panelRows.filter(({brand,form,weight}) => (!asked.has("brand") || asked.getAll("brand").includes(brand.toLowerCase())) && (!asked.has("form") || asked.getAll("form").includes(form)) &&
+  (!asked.has("maxWeight") || weight <= +asked.get("maxWeight")) && (!asked.has("inStock") || weight%20) && !asked.has("driver"));
+// Like the catalog, the filter answer names only what the asked list holds. `less` takes models away and makes a new state of the catalog.
+const panelList = (questions,late = () => undefined,more = [],less = () => 0) => async (request,url) => {
+  const data = url.pathname === "/api/v1/filters" ? {brands:[...new Set(panelStays(url.searchParams).map(row => row.brand)),...more].sort(),forms:[...new Set(panelStays(url.searchParams).map(row => row.form))].sort()} : undefined, reply = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"}); reply.json.publicationVersion += less();
+  if (data) return {...reply,json:{...reply.json,data}};
+  if (!/^\/api\/v1\/(products|search)$/.test(url.pathname)) return undefined;
+  const stay = panelStays(url.searchParams).slice(less()), counted = url.searchParams.get("limit") === "1";
+  if (counted) { questions.push([...url.searchParams].filter(([key]) => ["inStock","brand","form","driver","maxWeight"].includes(key)).map(pair => pair.join("=")).join(" ")); const other = await late(url.searchParams,questions.length); if (other) return other === "no total" ? {...reply,json:{...reply.json,data:[],total:null}} : other; }
+  return {...reply,json:{...reply.json,data:stay.slice(0,counted ? 1 : 4).map((row,i) => ({...reply.json.data,variant:{id:"row-"+i,brand:row.brand,model:"Row "+i,form:row.form}})),total:stay.length}};
+};
+const panelWords = { tr:{open:"Filtreler",show:n => n+" modeli göster",none:"Bu seçimle model yok",apply:"Uygula",clear:"Temizle",chosen:n => n+" seçili",many:"En çok 16 marka seçilebilir",weight:"En fazla ağırlık (g)",shut:"Kapat"},
+  en:{open:"Filters",show:n => "Show "+n+(n === 1 ? " model" : " models"),none:"No model matches",apply:"Apply filters",clear:"Clear",chosen:n => n+" chosen",many:"Choose at most 16 brands",weight:"Maximum weight (g)",shut:"Close"} };
+/** Opens the panel and gives short ways to its parts. The renderer has learned that weights and drivers can be asked. */
+const panelOn = async (lang,options,answer,more = "") => {
+  const place = ownMarket()+more, server = facts(["inStock","driver","enclosure","maxWeight"]), w = panelWords[lang]; await learn("/"+lang+"/catalog"+place,server);
+  const {ctx,page} = await open("guest",{server,...options},"/"+lang+"/catalog"+place,answer); await page.locator("article").first().waitFor();
+  // The document of the page counts nothing. The list that the browser reads does.
+  await conceal(page,true); await conceal(page,false); await page.waitForTimeout(100);
+  const opener = page.getByRole("button",{name:w.open,exact:true}), form = page.locator("dialog[open] form"), go = form.locator("footer button");
+  const said = (text,timeout = 8000) => page.waitForFunction(text => document.querySelector("dialog[open] footer button").innerText.trim() === text,text,{timeout}).catch(async () => assert.fail(lang+" button says "+await go.innerText()+", expected "+text));
+  const pick = value => form.locator(`input[value="${value}"]`).click(); await opener.click(); await form.waitFor();
+  return {ctx,page,w,opener,form,go,said,pick,status:() => form.locator("header p").textContent(),heard:() => form.getByRole("status").textContent(),// Choices of one hand, a tenth of a second apart by the clock of the page.
+    both:(...values) => form.evaluate(async (node,values) => { for (const value of values) { node.querySelector(`input[value="${value}"]`).click(); await new Promise(ok => setTimeout(ok,100)); } },values),group:key => form.locator(`[data-group=${key}] legend b`).innerText()};
+};
+check("the filter panel says how many models would stay, with one question for each pause of the hand",async () => {
+  for (const lang of ["tr","en"]) {
+    const questions = [], {ctx,page,w,form,go,said,pick,both,status,heard,group} = await panelOn(lang,{},panelList(questions),"&sort=price-asc&page=2"+(lang === "en" ? "&q=row" : ""));
+    await said(w.show(60)); assert.deepEqual([questions,await status()],[[],""],lang+" opening asks nothing");
+    // The brands stand in the order of the alphabet, whatever their first letter is.
+    assert.deepEqual((await form.locator("[data-group=brand] label").allInnerTexts()).map(text => text.trim()).slice(0,5),["Alder","Audio-Technica","Austrian Audio","beyerdynamic","Cedar"]);
+    await both("beyerdynamic","cedar"); await said(w.show(10)); assert.deepEqual([questions.splice(0),await status(),await group("brand"),await group("form")],[["brand=beyerdynamic brand=cedar"],w.chosen(2),"2",""],lang+" two choices"); assert.equal(await heard(),w.chosen(2)+", "+w.show(10));
+    await pick("true"); await said(w.show(5)); await pick("true"); await said(w.show(10)); assert.deepEqual(questions.splice(0),["brand=beyerdynamic brand=cedar inStock=true","brand=beyerdynamic brand=cedar"]);
+    // A press on a ready weight fills the field, and a typed weight presses the ready one.
+    const field = form.getByLabel(w.weight,{exact:true}), ready = form.getByRole("button",{name:"50 g",exact:true}); await ready.click(); await said(w.show(2)); assert.deepEqual([await field.inputValue(),await ready.getAttribute("aria-pressed"),await group("maxWeight")],["50","true","1"]);
+    await field.fill("300"); await said(w.show(6)); assert.deepEqual([await ready.getAttribute("aria-pressed"),await form.getByRole("button",{name:"300 g",exact:true}).getAttribute("aria-pressed")],["false","true"]);
+    await form.getByRole("button",{name:"300 g",exact:true}).click(); await said(w.show(10)); assert.equal(await field.inputValue(),""); assert.deepEqual(questions.splice(0),["brand=beyerdynamic brand=cedar maxWeight=50","brand=beyerdynamic brand=cedar maxWeight=300","brand=beyerdynamic brand=cedar"]);
+    // Nothing stays: the button says so and leads nowhere.
+    await pick("planar"); await said(w.none); assert.equal(await go.getAttribute("aria-disabled"),"true"); const here = page.url(); await go.click({force:true}); await page.waitForTimeout(150); assert.equal(page.url(),here,lang+" no model");
+    const light = color => { const [r,g,b] = color.match(/[\d.]+/g).map(part => +part/255).map(part => part <= .04045 ? part/12.92 : ((part+.055)/1.055)**2.4); return .2126*r+.7152*g+.0722*b; }, tones = (await go.evaluate(node => { const css = getComputedStyle(node); return [css.color,css.backgroundColor,css.opacity]; }));
+    assert.equal(tones[2],"1"); const [dim,bright] = tones.slice(0,2).map(light).sort((a,b) => a-b); assert.ok((bright+.05)/(dim+.05) >= 4.5,lang+" contrast without a match "+tones);
+    // The next choice opens the button again at once, before its number is there.
+    assert.deepEqual(await form.evaluate(async node => { node.querySelector('input[value="planar"]').click(); await new Promise(ok => setTimeout(ok)); const go = node.querySelector("footer button"); return [go.getAttribute("aria-disabled"),go.dataset.asking]; }),["false","true"],lang+" after no model"); await said(w.show(10));
+    // One press takes everything back, keeps the keyboard where it is and asks nothing.
+    await ready.click(); await said(w.show(2)); questions.length = 0; const clear = form.getByRole("button",{name:w.clear,exact:true}); await clear.press("Enter"); await said(w.show(60)); await page.waitForTimeout(350);
+    assert.deepEqual([questions,await status(),await form.locator("input:checked").count(),await clear.evaluate(node => node === document.activeElement),await clear.getAttribute("aria-disabled"),await field.inputValue()],[[],"",0,true,"true",""],lang+" clear"); assert.equal(await heard(),w.show(60));
+    await pick("alder"); await said(w.show(5)); await field.fill("10"); await said(w.show(1)); await go.click(); await page.waitForURL(url => url.searchParams.getAll("brand").join() === "alder"); const there = new URL(page.url()); assert.deepEqual([there.pathname,there.searchParams.get("maxWeight"),there.searchParams.get("sort"),there.searchParams.has("page"),there.searchParams.get("q")],["/"+lang+"/catalog","10","price-asc",false,lang === "en" ? "row" : null]);
+    // The panel of a list that is already narrowed knows its choices and its number.
+    questions.length = 0; await page.locator("article").first().waitFor(); await conceal(page,true); await conceal(page,false); await page.waitForTimeout(100); await page.getByRole("button",{name:w.open,exact:true}).click(); await said(w.show(1)); await page.waitForTimeout(350);
+    assert.deepEqual([questions,await status(),await group("brand"),await group("maxWeight"),await form.locator("input:checked").evaluateAll(nodes => nodes.map(node => node.value))],[[],w.chosen(2),"1","1",["alder"]],lang+" a list already narrowed");
+    // It still offers every brand and fit, so another one can take the place of the chosen one.
+    assert.deepEqual([await form.locator("[data-group=brand] input").count(),await form.locator("[data-group=form] input").count()],[12,4],lang+" beside a narrowed list"); await form.getByRole("button",{name:w.clear,exact:true}).click(); await pick("juniper"); await said(w.show(5));
+    await ctx.close();
+  }
+});
+check("a filter panel without a number still applies, and a late number of an older choice is not told",async () => {
+  const down = {status:503,headers:{"Content-Type":"application/json"},json:{}};
+  for (const silent of [down,"no total"]) { const {ctx,page,w,go,said,pick} = await panelOn("tr",{},panelList([],() => silent)); await pick("elm"); await said(w.apply); assert.notEqual(await go.getAttribute("aria-disabled"),"true"); await go.click(); await page.waitForURL(url => url.searchParams.get("brand") === "elm"); await ctx.close(); }
+  let free; const held = new Promise(ok => { free = ok; }), questions = [];
+  const {ctx,page,w,form,go,said,pick,status,heard} = await panelOn("en",{},panelList(questions,(asked,n) => n === 1 ? held : undefined));
+  await pick("elm"); for (let i = 0; i < 200 && !questions.length; i++) await page.waitForTimeout(20); assert.deepEqual([(await go.innerText()).trim(),await go.getAttribute("data-asking")],[w.show(60),"true"],"while the number is on its way"); assert.equal(await heard(),"","an old number is not heard");
+  // The question that a new choice takes back tells nothing.
+  assert.equal(await form.evaluate(async node => { node.querySelector('input[value="fir"]').click(); await new Promise(ok => setTimeout(ok,80)); return node.querySelector("footer button").innerText.trim(); }),w.show(60),"a question taken back"); await said(w.show(10)); free(); await page.waitForTimeout(200); assert.deepEqual([(await go.innerText()).trim(),questions,await go.getAttribute("data-asking")],[w.show(10),["brand=elm","brand=elm brand=fir"],null]);
+  // A number that no list reads leads nowhere, and the choices beside it can still be taken back. One in another writing is read.
+  const field = form.getByLabel(w.weight,{exact:true}), here = page.url(); for (const wrong of ["-5","0","0.0000001"]) { await field.fill(wrong); await said(w.apply); assert.equal(await status(),w.chosen(3)); assert.equal(await field.evaluate(node => node.validity.rangeUnderflow),true,wrong+" is named by the browser"); await go.click(); await page.waitForTimeout(150); assert.equal(page.url(),here,wrong); }
+  await field.fill("1e2"); await said(w.show(2)); await field.fill("-5"); await form.getByRole("button",{name:w.clear,exact:true}).click(); await said(w.show(60)); assert.deepEqual([await status(),await field.inputValue(),await form.locator("input:checked").count()],["","",0]);
+  await ctx.close();
+  // A question that nobody answers does not hold the button for long.
+  let end; const never = new Promise(ok => { end = ok; }), slow = await panelOn("tr",{},panelList([],() => never)); await slow.pick("elm"); await slow.said(slow.w.apply,5000); assert.equal(await slow.heard(),slow.w.chosen(1)+", "+slow.w.apply); end(down); await slow.ctx.close();
+});
+check("the filter panel follows a list that changes behind it",async () => {
+  let less = 0, free; const held = new Promise(ok => { free = ok; }), questions = [], {ctx,page,w,go,said,heard,pick} = await panelOn("tr",{},panelList(questions,(asked,n) => n === 2 ? held : undefined,[],() => less)), again = async () => { await conceal(page,true); await conceal(page,false); };
+  await said(w.show(60)); less = 1; await again(); await said(w.show(59)); assert.deepEqual(questions,[],"the list itself brings its number");
+  await pick("elm"); await said(w.show(4)); less = 2; await again(); for (let i = 0; i < 200 && questions.length < 2; i++) await page.waitForTimeout(20);
+  assert.deepEqual([(await go.innerText()).trim(),await go.getAttribute("data-asking"),await heard()],[w.show(4),"true",""],"the old number waits for the new one"); free(); await said(w.show(3)); assert.deepEqual(questions,["brand=elm","brand=elm"]); await ctx.close();
+});
+check("the filter panel takes sixteen brands and says so to the next one",async () => {
+  for (const lang of ["tr","en"]) { const more = ["Mica","Nox","Onyx","Pine","Quill","Rune"], {ctx,page,w,form,go,said,pick,both} = await panelOn(lang,{},panelList([],undefined,more)), brands = await form.locator("[data-group=brand] input").evaluateAll(nodes => nodes.map(node => node.value)); assert.equal(brands.length,18);
+    await both(...brands.slice(0,17)); await said(w.many); assert.equal(await go.getAttribute("aria-disabled"),"true"); await pick(brands[0]); await page.waitForFunction(() => !document.querySelector("dialog[open] footer button[aria-disabled=true]")); assert.match(await go.innerText(),/\d+/); await go.click(); await page.waitForURL(url => url.searchParams.getAll("brand").length === 16); await ctx.close(); }
+});
+check("the filter panel stands in even columns, scrolls in one place and shows a choice by more than its color",async () => {
+  for (const [lang,theme,width,height] of [["tr","light",1440,900],["tr","dark",1440,900],["en","light",1280,640],["tr","dark",390,844],["en","light",320,568],["tr","dark",320,568]]) {
+    const {ctx,page,form,pick,both} = await panelOn(lang,{theme,viewport:{width,height},hasTouch:width < 600},panelList([])), at = [lang,theme,width].join(" "); await pick("elm"); if (width === 320) await both("alder","beyerdynamic","cedar","audio-technica","fir","austrian audio","ivy","juniper","kapok"); await form.getByRole("button",{name:"250 g",exact:true}).click(); await page.waitForTimeout(400);
+    // On a busy computer a tick starts late, so its way is waited for to the end.
+    await form.evaluate(form => Promise.all(form.getAnimations({subtree:true}).filter(way => way instanceof CSSTransition).map(way => way.finished.catch(() => {}))));
+    const seen = await form.evaluate(form => { const dialog = form.closest("dialog"), box = node => node.getBoundingClientRect(), rows = [...form.querySelectorAll("[data-group] label,[data-group] button")], part = [...form.querySelectorAll("[data-group=brand] label")];
+      const on = form.querySelector("label:has(:checked)"), off = part.find(label => !label.querySelector(":checked")), tick = label => getComputedStyle(label.querySelector("svg")).opacity, paper = label => getComputedStyle(label).backgroundColor + getComputedStyle(label).backgroundImage;
+      const edges = [box(dialog),box(form.querySelector("footer"))];
+      return { small:rows.filter(row => box(row).height < 43.5 || box(row).width < 43.5).length, widths:new Set(part.map(label => Math.round(box(label).width))).size, lines:new Set(part.map(label => Math.round(box(label).left))).size,
+        scrolls:[dialog,...dialog.querySelectorAll("*")].filter(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight+1).length, wide:[dialog,...dialog.querySelectorAll("*")].filter(node => !node.matches("svg,svg *,input,span,b,p,button") && node.scrollWidth > node.clientWidth+1 && node.clientWidth > 1).map(node => node.className || node.tagName),
+        ticks:[tick(on),tick(off),tick(form.querySelector("button[aria-pressed=true]")),tick(form.querySelector("button[aria-pressed=false]"))],
+        // A name breaks between words only, and the heading stays on one line.
+        torn:[...form.querySelectorAll("h2,header>p,header button,legend,label>span,[data-group] button")].filter(node => { const words = document.createRange(); words.selectNodeContents(node); const lines = new Set([...words.getClientRects()].filter(row => row.width > 1).map(row => Math.round(row.bottom/8))).size; return lines > (node.closest("header") ? 1 : node.textContent.trim().split(/[ -]/).length); }).map(node => node.textContent),
+        crowd:[...form.querySelectorAll("header>:not([role=status])"),dialog.querySelector(":scope>button")].map(box).filter((part,i,all) => i && part.left < all[i-1].right-.5).length,
+        heads:[...form.querySelectorAll("legend")].map(node => { const {left,top} = box(node); return [Math.round(left),Math.round(top)]; }), other:paper(on) !== paper(off), names:part.every(label => label.querySelector("span").getClientRects().length), low:edges[0].bottom-edges[1].bottom, sheet:[Math.round(edges[0].left),Math.round(innerHeight-edges[0].bottom)] }; });
+    assert.deepEqual([seen.small,seen.widths,seen.ticks,seen.other,seen.names,seen.wide,seen.torn,seen.crowd],[0,1,["1","0","1","0"],true,true,[],[],0],at);
+    // The two columns start on one line.
+    const lefts = [...new Set(seen.heads.map(([left]) => left))]; assert.equal(lefts.length,width < 732 ? 1 : 2,at+" columns of groups"); if (lefts.length > 1) { const tops = lefts.map(left => Math.min(...seen.heads.filter(head => head[0] === left).map(head => head[1]))); assert.ok(Math.abs(tops[0]-tops[1]) <= 1,at+" heads "+tops); } assert.ok(seen.lines >= 2,at+" columns "+seen.lines); assert.ok(Math.abs(seen.low) <= 1.5,at+" the button stays at the end "+seen.low);
+    assert.equal(seen.scrolls,width === 1440 ? 0 : 1,at+" scrolling places"); if (width < 600) assert.deepEqual(seen.sheet,[0,0],at+" sheet");
+    // A choice under the pointer keeps the rim of one that is not chosen.
+    if (width === 1440) { const rim = value => form.locator(`label:has([value="${value}"])`).evaluate(node => getComputedStyle(node).backgroundImage.split("conic")[1]), rest = await rim("hazel"); await form.locator('label:has([value="hazel"])').hover(); await page.waitForTimeout(300); assert.equal(await rim("hazel"),rest,at+" under a pointer"); assert.notEqual(await rim("elm"),rest,at+" the rim of a chosen one");
+      // The keyboard lights the rim, also where the pointer rests.
+      await form.locator('input[value="fir"]').focus(); await page.keyboard.press("Tab"); await page.waitForTimeout(300); assert.equal(await rim("hazel"),await rim("elm"),at+" under the keyboard"); }
+    await ctx.close();
+  }
+});
+check("the filter panel is made before the press, leaves softly and drops what was not applied",async () => {
+  for (const reducedMotion of ["no-preference","reduce"]) {
+    const questions = [], {ctx,page,w,opener,form,pick,status} = await panelOn("tr",{reducedMotion},panelList(questions),"&inStock=false"), shut = () => page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    // What moves in the frame after a press: the window and the veil behind it, or nothing.
+    const moves = way => page.evaluate(async way => { (way === "in" ? [...document.querySelectorAll("button")].find(node => node.textContent.trim() === "Filtreler") : document.querySelector("dialog[open]>button")).click(); await new Promise(ok => setTimeout(ok)); return document.getAnimations().filter(one => one.effect.target.matches("dialog") && one.playState === "running").map(one => one.effect.pseudoElement ?? "window").sort(); },way), both = reducedMotion === "reduce" ? [] : ["::backdrop","window"], back = () => opener.evaluate(node => node === document.activeElement);
+    await pick("elm"); await page.waitForTimeout(400); await page.keyboard.press("Escape"); await shut(); assert.equal(await back(),true,"the keyboard returns");
+    assert.deepEqual(await moves("in"),both,reducedMotion+" way in"); await form.waitFor(); await page.waitForTimeout(350); assert.deepEqual(await moves("out"),both,reducedMotion+" way out"); await shut();
+    // A press on the page behind it and the cross shut it as well.
+    for (const way of [() => page.mouse.click(5,5),() => form.locator("xpath=..").getByRole("button",{name:w.shut,exact:true}).click()]) { await opener.click(); await form.waitFor(); assert.deepEqual([await form.locator("input:checked").count(),await status()],[0,""]); await page.waitForTimeout(350); await way(); await shut(); assert.equal(await back(),true,"the keyboard returns from "+way); }
+    questions.length = 0;
+    // The pointer over the button makes the window, and no question leaves for it.
+    await page.locator("h1").click(); await page.evaluate(() => document.activeElement?.blur()); await page.reload(); await settled(page); await page.locator("article").first().waitFor(); assert.equal(await page.locator("dialog form").count(),0); await opener.hover(); await page.locator("dialog:not([open]) form").waitFor({state:"attached"}); assert.equal(await form.count(),0);
+    await page.reload(); await settled(page); await page.locator("article").first().waitFor(); assert.equal(await page.locator("dialog form").count(),0); await opener.focus(); await page.locator("dialog:not([open]) form").waitFor({state:"attached"}); await page.waitForTimeout(350); assert.deepEqual(questions,[]);
+    await ctx.close();
+  }
 });
 check("four Turkish fits share one line of a phone 375 px wide",async () => {
   const {ctx,page} = await open("guest",{viewport:{width:375,height:812},isMobile:true,hasTouch:true},"/tr/catalog");

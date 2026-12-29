@@ -60,10 +60,19 @@ const api = (data, act = () => {}, displayUntil = "2026-12-19T00:01:00Z") => cat
 test("filter values match the normalized public query", async () => {
   const parsed = parsePage("en", new URLSearchParams("market=de&shipTo=TR&currency=EUR&brand=b&brand=A&brand=B&limit=2&after=old"));
   let url;
-  await api({ brands: [], forms: [] }, req => url = new URL(req.url)).filters({ ...parsed, page: 3 }, signal);
+  await api([], req => url = new URL(req.url)).browse(parsed, signal);
   assert.deepEqual(url.searchParams.getAll("brand"), ["a", "b"]);
-  assert.equal(["limit", "after", "page"].some(key => url.searchParams.has(key)), false);
   assert.deepEqual([...url.searchParams.keys()], [...url.searchParams.keys()].sort());
+  // The filter answer covers the market, whatever the list beside it is narrowed by.
+  await api({ brands: [], forms: [] }, req => url = new URL(req.url)).filters(parsed, signal);
+  assert.deepEqual([...url.searchParams.keys()], ["currency", "lang", "market", "shipTo"]);
+});
+test("an amount lies above zero and ends at a billion", () => {
+  for (const name of ["maxWeight", "maxTotal"]) {
+    const read = value => parsePage("en", new URLSearchParams("market=DE&shipTo=TR&currency=EUR&" + name + "=" + value))[name];
+    assert.deepEqual(["0.01", "250", "1000000000"].map(read), [0.01, 250, 1e9]);
+    for (const wrong of ["0", "0.0", "-1", "1e3", "1000000001", ""]) assert.throws(() => read(wrong), { status: 400 }, name + " " + wrong);
+  }
 });
 test("a page has a number from 1 on, and the first one goes without it", async () => {
   const read = words => parsePage("en", new URLSearchParams("market=DE&shipTo=TR&currency=EUR&" + words)).page;

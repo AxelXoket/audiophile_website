@@ -411,8 +411,8 @@ test("a reader keeps the tag of each answer, and the short question needs all of
     return status === 200 ? Response.json(pack(data ?? { brands: [], forms: [] }), { headers: tag ? { ETag: tag } : {} }) : new Response(null, { status });
   };
   const reader = catalog("https://catalog.example", server({ "/api/v1/products": { status: 503 } }));
-  await reader.filters({ ...context, sort: "name" }, signal);
-  assert.deepEqual(reader.asked, [{ path: "/api/v1/filters?currency=TRY&lang=tr&market=TR&shipTo=TR&sort=name", tag: 'W/"a"' }]);
+  await reader.filters(context, signal);
+  assert.deepEqual(reader.asked, [{ path: "/api/v1/filters?currency=TRY&lang=tr&market=TR&shipTo=TR", tag: 'W/"a"' }]);
   await assert.rejects(reader.browse(context, signal));
   assert.equal(reader.asked[1].tag, null);
   // A section that brought no answer is asked for again with the whole read.

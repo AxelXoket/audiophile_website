@@ -660,6 +660,18 @@ const scenarios = {
       await open.click();
       await player.waitFor();
       if (where === "card") {
+        // The pointer over the filter button only makes its window, so the player goes on. It closes when the window shows.
+        const filters = page.getByRole("button",{ name:"Filters", exact:true });
+        await filters.hover();
+        await page.locator("dialog:not([open]) form").waitFor({ state:"attached" });
+        await settle(page);
+        assert.equal(await player.count(),1,"a window that is only made stops nothing");
+        await filters.click();
+        await player.waitFor({ state:"detached" });
+        await page.keyboard.press("Escape");
+        await page.locator("dialog[open]").waitFor({ state:"detached" });
+        await open.click();
+        await player.waitFor();
         // A player behind a window could not be stopped, so it closes when the window opens. The window has its own.
         await page.getByRole("button",{ name:"Quick view Monitor 02" }).click();
         const dialog = page.getByRole("dialog"), other = panel(dialog,"Video review");

@@ -397,30 +397,43 @@ export function Compare({ picked, toggle, tr, name, full = false, lead = false }
   </button>;
 }
 
-export function Modal({ title, children, close, tr, move }: {
-  title: string; children: ReactNode; close: () => void; tr: boolean; move?: (step: number) => void
+/** A window over the page. One that is made before it is needed says with `open` when it shows, and it leaves as softly as it came. */
+export function Modal({ title, children, close, tr, move, open }: {
+  title: string; children: ReactNode; close: () => void; tr: boolean; move?: (step: number) => void; open?: boolean
 }) {
   const node = useRef<HTMLDialogElement>(null);
-  useEffect(stopVideo,[]);
+  function leave() {
+    const dialog = node.current!;
+    if (open === undefined) return close();
+    dialog.dataset.leaving = "";
+    void Promise.allSettled(dialog.getAnimations().map(way => way.finished)).then(close);
+  }
+  // A window that is only made stands over nothing yet, so a player goes on until it shows.
+  useEffect(() => { if (open !== false) stopVideo(); }, [open]);
   useLayoutEffect(() => {
+    if (open === false) return;
     const opener = document.activeElement;
     const dialog = node.current!;
+    if (open) {
+      dialog.dataset.first = "";
+      requestAnimationFrame(() => setTimeout(() => delete dialog.dataset.first));
+    }
     dialog.showModal();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({preventScroll: true});
     };
-  }, []);
-  return <dialog className={s.modal} ref={node} aria-label={title} onCancel={e => { e.preventDefault(); close(); }}
+  }, [open]);
+  return <dialog className={s.modal} ref={node} aria-label={title} onCancel={e => { e.preventDefault(); leave(); }}
     // The second press of a double one opened the window with its first and is not meant for it.
-    onClick={event => { if (event.target === node.current && event.detail < 2) close(); }}
+    onClick={event => { if (event.target === node.current && event.detail < 2) leave(); }}
     onKeyDown={e => {
       if (move && canNavigate(e)) {
         e.preventDefault();
         move(e.key === "ArrowLeft" ? -1 : 1);
       }
     }}>
-    <button className={s.close} type="button" onClick={close} aria-label={tr ? "Kapat" : "Close"}><Icon name="close"/></button>
+    <button className={s.close} type="button" onClick={leave} aria-label={tr ? "Kapat" : "Close"}><Icon name="close"/></button>
     {children}
   </dialog>;
 }

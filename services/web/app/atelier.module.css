@@ -232,7 +232,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   &.lined{border-width:0 0 1px;border-radius:0;padding-inline:2px;background:linear-gradient(90deg,var(--hold)) 0 100%/100% 1px no-repeat border-box}
   [open]>&.lined{--hold:var(--rim)}
   &:is(.pick:has(:checked),[aria-pressed=true]:not(.theme),.raised[aria-current],.pages>[aria-current]){--face:var(--tint);--hold:var(--rim);color:var(--film-ink)}
-  &:is(.tune,.primary,form:not([action="/auth/google"]) button:not([type=button],[aria-label])){--halo:var(--film-halo);color:var(--film-ink);box-shadow:var(--glow),var(--cover,0 0 #0000);background:var(--fill)}
+  &:is(.tune,.primary,form:not([action="/auth/google"]) button:not([type=button],[aria-label])){--halo:var(--film-halo);color:var(--film-ink);box-shadow:var(--glow);background:var(--fill)}
   /* A final one deletes for good. The danger color takes the place of the iridescence and the stars. */
   &[data-final]{
     --rim:var(--danger),var(--danger);--thin:var(--rim);--wave-hi:var(--danger);--stars:none;--bar:#0000;--tip:#0000;color:var(--danger);
@@ -477,17 +477,59 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .modal,.viewer .copy{overflow-anchor:none}
 .modal::backdrop{background:var(--veil);backdrop-filter:blur(4px)}
 .close{position:absolute;top:10px;right:10px;z-index:3;width:44px}
-.modal:has(.panel){width:min(94vw,540px)}
-.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:16px;padding:36px}
-.panel>:not(:has(>[type=number])){grid-column:1/-1}
-.panel fieldset{border:none;min-width:0;padding:0}
-.panel legend{padding:0;font-weight:600;margin-bottom:10px}
-/* Four rows and a half: the cut row says that a longer list goes on. */
-.options{display:flex;gap:8px;flex-wrap:wrap;max-height:233px;overflow:auto;margin-inline:-3px;padding:3px}
-.panel label:has(>[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
-.options label{padding:0 12px;border-radius:var(--corner);background:var(--soft)}
-/* The keyboard brings the whole row into sight, not only its box. */
-.options input{scroll-margin:16px}
+/* The filter panel. Its heading and its button stay, and only the choices between them scroll. It leaves as softly as it came. */
+.modal:has(.panel){
+  --gap:28px;width:min(94vw,860px);overflow:hidden;&::backdrop{animation:veil .2s}
+  &[data-leaving]{animation:leave .16s var(--motion) forwards;&::backdrop{animation:unveil .16s forwards}}
+}
+@keyframes veil{from{opacity:0}}
+@keyframes unveil{to{opacity:0}}
+@keyframes leave{to{opacity:0;transform:var(--away,translateY(5px))}}
+.panel{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:94dvh}
+.panel>header{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 64px 10px var(--gap);border-bottom:1px solid var(--line)}
+.site .panel h2{font-size:28px}
+.panel>header>p{font-size:13px}
+/* What the button at the end came to say is heard here. */
+.panel>header>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.panel>header>button{margin-inline-start:auto;&[aria-disabled=true]{opacity:.5}}
+.panel>footer{position:relative;z-index:1;padding:12px var(--gap) 14px;border-top:1px solid var(--line)}
+.panel .primary{width:100%}
+/* Without a match the button only tells it: the words stay, the film leaves. */
+.panel [aria-disabled=true]{cursor:default;--fill:var(--soft);--glow:0 0 #0000}
+.panel [data-asking]{color:color-mix(in srgb,var(--film-ink) 75%,#0000)}
+.choices{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px var(--gap) 6px}
+/* A new window restyles the whole page. The choices join one frame later, which parts that work in two. */
+@media(prefers-reduced-motion:no-preference){[data-first] .choices>div{display:none}}
+.choices>div>*{break-inside:avoid;margin:0 0 18px}
+.choices fieldset{border:0;min-width:0;padding:0}
+.choices legend{padding:0;margin-bottom:9px;font-weight:600;font-size:14px;b{margin-inline-start:8px;color:var(--signal)}}
+/* A choice takes the look of the comparison choice on a card, as wide as its column. The tick says what the color says. */
+.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:14px}
+.choices [data-group=maxWeight] .options{grid-template-columns:repeat(3,minmax(0,1fr))}
+.choices [data-group=maxTotal] .options{grid-template-columns:none}
+.options .pick{--reach:0px;min-height:44px;justify-content:space-between;padding:5px 14px;line-height:1.25}
+.options button{min-height:var(--field);font-size:inherit;font-weight:inherit;svg{position:absolute;inset:0 min(8px,6%) 0 auto;margin-block:auto}}
+/* The keyboard brings a hidden choice into sight with its outline. */
+.options :is(input,button){scroll-margin:12px}
+.options svg{display:block;flex:none;opacity:0;scale:.5;transition:opacity .18s,scale .18s var(--motion)}
+.options :is(:has(:checked),[aria-pressed=true]) svg{opacity:1;scale:1}
+/* Under a pointer the rim of a chosen one belongs to chosen ones only. */
+.options :is(.pick:not(:has(:checked)),[aria-pressed=false]):hover:not(:focus-visible,:has(:focus-visible)){--hold:var(--thin)}
+.amount{position:relative}
+.amount input{width:100%;padding-inline:14px 34px}
+.amount span{position:absolute;inset:0 14px 0 auto;display:grid;place-items:center;font-size:13px;color:var(--sub);pointer-events:none}
+/* Two columns of one width, filled in the order of the groups. The stock choice stands over both, so their headings start on one line. */
+@media(min-width:732px){.choices>div{columns:2;column-gap:32px}.choices [data-group=inStock]{column-span:all;width:calc(50% - 16px)}}
+/* In one column or in a low window the choices can scroll. A shadow over the button says so. */
+@media(max-width:731px),(max-height:860px){.panel>footer{box-shadow:0 0 12px color-mix(in srgb,var(--sub) 45%,#0000)}}
+@media(max-width:600px){
+  /* On a phone the panel is a sheet at the lower edge, where the thumb is. */
+  .modal:has(.panel){--gap:16px;--away:translateY(100%);width:100%;max-width:none;max-height:none;margin:auto 0 0;border-radius:16px 16px 0 0;animation-name:sheet}
+  .panel{max-height:92dvh}.panel>header{gap:8px}.site .panel h2{font-size:21px}.options .pick{padding-inline:10px;gap:4px}.choices [data-group=maxWeight] input{padding-inline:10px 22px}.amount span{right:10px}
+}
+/* On a narrow phone the groups with long names take one column, so every name keeps to one line. */
+@media(max-width:385px){.choices :is([data-group=inStock],[data-group=form]>.options,[data-group=driver]>.options){grid-template-columns:none}}
+@keyframes sheet{from{transform:var(--away)}}
 /* Loading, loaded or failed, the quick view keeps one size. A second press on a pager button then lands on the button, not behind the window. */
 .viewer{position:relative;min-height:min(700px,94dvh)}
 .viewer>:first-child{min-height:inherit}
@@ -650,7 +692,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
     &:nth-child(even){--around:calc(-100% - 13px) -1px;.tile{margin-inline-start:calc(-100% - 12px)}.inside>:is(.photo,.title,.facts){margin-inline-start:auto}.save{right:8px}}
   }
   .grid[data-list=false] li:is(:nth-child(odd):not(:has([data-open]:not([data-front]))):has(+li [data-open]:not([data-front])),:nth-child(odd):has([data-open]:not([data-front]))+li){visibility:hidden}
-  .meta{margin:0 10px;font-size:12px}.meta button svg,.pick span{display:none}
+  .meta{margin:0 10px;font-size:12px}.meta button svg,.meta .pick span{display:none}
   .meta .pick{width:36px;min-height:36px;padding:0;justify-content:center;--reach:-5px}
   .controls>:is(.primary,[aria-pressed]:not(.save),.raised){padding-inline:12px}
   .controls>.raised svg{display:none}
@@ -665,11 +707,6 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .notice{margin-bottom:8px}
   .controls,.angles{gap:8px}
   .single,.compare{margin-top:16px}.single>article,.site>.wrap>section{padding:16px}
-  /* The heading, the close button and the main action of the filters stay. Only the choices scroll. */
-  .modal:has(.panel){overflow:hidden}
-  .panel{max-height:94dvh;overflow:auto;padding:0 16px;border-block-end:16px solid var(--ground);scroll-padding-block:64px}
-  .panel>h2{position:sticky;top:0;z-index:2;margin-inline:-16px;padding:16px 64px 12px 16px;background:var(--ground)}
-  .panel .primary{position:sticky;bottom:0;z-index:2;--cover:0 -8px 0 var(--ground),0 -18px 12px -8px color-mix(in srgb,var(--sub) 45%,#0000)}
 }
 /* The visible part of most phones. The picture of the quick view gives way, so the main button shows above the pager. */
 @media(max-width:600px) and (max-height:760px){
@@ -685,7 +722,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 @media(prefers-reduced-motion:reduce){
   .site{--crest:url("./assets/mark/day-still/hero.webp")}
   :global(html[data-theme=dark]) .site{--crest:url("./assets/mark/night-still/hero.webp")}
-  .site *,.site *::before,.site *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .site *,.site *::before,.site *::after,.site ::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   /* The ring leaves at once instead of fading. */
   .site .grid li:target:not(:only-child) .tile{animation:found 1.8s step-end!important}
 }
