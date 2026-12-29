@@ -452,6 +452,7 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 /* The ways out of a missing or failed page stand side by side, the first one filled. */
 .ways{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px}
 .site p[role=alert]:has(>button){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.unseen{visibility:hidden}
 .primary{padding:0 20px}.panel .primary{min-height:var(--field)}
 .footer{margin-top:42px;padding:20px 0 var(--tray);gap:20px;border-top:1px solid var(--line);font-size:13px}
 .footer a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}

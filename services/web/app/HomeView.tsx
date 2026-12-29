@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { catalog, type Page } from "./catalog";
 import { detailUrl, findCard } from "./catalogDesign";
-import { LibraryAlert, Modal, QuickView, Saved, Shared, type useLibrary } from "./CatalogViews";
+import { Modal, QuickView, Saved, Shared, type useLibrary } from "./CatalogViews";
 import type { useDrafts } from "./Comments";
 import { Icon } from "./Icons";
 import type { Model } from "./illustrations";
@@ -42,7 +42,7 @@ export function HomeView({ model, cards, page, library, drafts, close, stands }:
   model: Model; cards: Cards; page: Page; library: ReturnType<typeof useLibrary>; drafts: ReturnType<typeof useDrafts>; close: () => void; stands: (id: string) => void;
 }) {
   const tr = page.lang === "tr";
-  const [card, show] = useState<Card>(), [before] = useState(library.failed);
+  const [card, show] = useState<Card>();
   const found = typeof card === "object" ? card : undefined;
   function put(next: Card) { show(next); if (typeof next === "object") stands(next.id); }
   const look = () => void cards.find(model).then(put);
@@ -58,7 +58,6 @@ export function HomeView({ model, cards, page, library, drafts, close, stands }:
       {typeof card === "string" ? <div><div className={s.empty} role="alert">
         <Missing card={card} model={model} tr={tr} retry={() => { show(undefined); look(); }}/></div></div> :
         <QuickView id={found?.id} query={page} href={found ? detailUrl(page, found.id) : ""}
-          notice={(library.offline || found && library.refused.includes(found.id)) && <LibraryAlert library={library} tr={tr} near={library.failed !== before} ids={found && [found.id]}/>}
           beyond={<Maker model={model} tr={tr}/>} missed={missed}>
           {found && <><Saved id={found.id} name={model.model} query={page}/>
             <a className={s.raised} href={found.href}>{tr ? "Katalogda göster" : "Show in catalog"}<Icon name="arrow" size={17}/></a></>}

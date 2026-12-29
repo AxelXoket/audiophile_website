@@ -2193,6 +2193,9 @@ async function runPage(profile,origin,cookies,mode,evidence,density) {
       for (const theme of ["light","dark"]) {
         for (const width of sizes) await capture(doc,theme,width);
       }
+      // The comparison asks again by itself every 15 seconds. A quick run would leave the page before that.
+      if (path.endsWith("/compare") && !attempts.length) await page.waitForRequest(req=>req.method()==="POST" &&
+        new URL(req.url()).pathname==="/api/v1/comparisons",{timeout:30000});
       await page.setViewportSize({width:1440,height:900});
     }
     for(const path of paths.filter(path=>Object.hasOwn(sections,path.split("/")[2]))) {

@@ -36,7 +36,7 @@ export default function Home() {
   const cards = useCards(market), drafts = useDrafts();
   const opens = (place: string) => (model: Model) => show({ place, model });
   function told(place: string) {
-    const ids = library.refused.filter(id => seen.get(id)?.place === place);
+    const ids = [...library.refused.keys()].filter(id => seen.get(id)?.place === place);
     return !shown && !!ids.length && <LibraryAlert library={library} tr={tr} ids={ids} name={ids.map(id => seen.get(id)!.model.name).join(", ")}
       back={button => button.closest("section")!.querySelector("button")!.focus({ preventScroll:true })}/>;
   }

@@ -471,7 +471,7 @@ export default function Browse({ params }: Route.ComponentProps) {
       {!priced && items.length > 0 && <p className={s.notice}>{tr ? "Bu sayfadaki modellerde teslimat dahil fiyat yok." :
         "No model on this page has a delivered price yet."}</p>}
       {!page.facets && <p role="status">{tr ? "Filtreler alınamadı." : "Filters unavailable."}</p>}
-      <LibraryAlert library={library} tr={tr}/>
+      <LibraryAlert library={library} tr={tr} under={index >= 0}/>
       <ul ref={grid} id="list" className={s.grid} data-list={list}>{items.map(item => {
         const { id } = item.variant;
         return <Card key={id} item={item} query={query} list={list} priced={priced} picked={chosen.includes(id)} inside={!list && opened.includes(id)}

@@ -249,8 +249,8 @@ export function ListPrice({ price, tr, block }: { price: Product["listPrice"]; t
   </div>;
 }
 
-/** What was pressed on one mark and is not on the list yet. It is `early` until the account answers, and `refused` once the server said no. */
-type Wish = { saved: boolean; page: Page; early?: true; refused?: true };
+/** What was pressed on one mark and is not on the list yet. It is `early` until the account answers, and `refused` once the server said no, with the number of that news. */
+type Wish = { saved: boolean; page: Page; early?: true; refused?: number };
 
 /** The member's collection, read once for a page. A card, the quick view and a product page save through it. Each press is the matter of its
  * own mark: the others, the top bar and the list they came from stay as they are. The top bar and the comments take their session from here
@@ -291,8 +291,7 @@ export function useLibrary(marks = true, place = (id: string) => location.pathna
     try { done = !!await controller.current?.setCollected(id,wanted); } catch { /* The mark goes back and the page says so. */ }
     // A later press speaks for this mark now, or another login does.
     if (wishes.get(id) !== wish) return;
-    if (!done) news.current++;
-    keep(id,done ? undefined : { ...wish, refused:true });
+    keep(id,done ? undefined : { ...wish, refused:++news.current });
     if (done) saved.current?.postMessage("refresh");
   }
   function toggle(id: string, page: Page) {
@@ -303,7 +302,7 @@ export function useLibrary(marks = true, place = (id: string) => location.pathna
     void send(id,!has(id),page);
   }
   // Nobody knows who is here until the account answers. A guest has no login, and that is known as well.
-  return { has, count:collection?.length, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, refused:refused.map(([id]) => id), failed:refused.length && news.current, signedIn:member.current,
+  return { has, count:collection?.length, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, refused:new Map(refused.map(([id,one]) => [id,one.refused!])), failed:refused.length && news.current, signedIn:member.current,
     login:guest ? null : panel.kind === "member" ? controller.current?.login() : undefined,
     /** Asks again who reads. What is on the page stays until another login answers. */
     renew() { void controller.current?.renew(); },
@@ -338,13 +337,14 @@ const intoView = (words: HTMLElement | null) => words?.parentElement?.scrollInto
 
 /** Says which of the two failed, the reading of the collection or a change to it, with the way to ask again.
     Near the pressed button, a refused change scrolls into view. A failed reading waits where it is: nobody pressed anything.
-    Words for some models alone take their `ids`, and a `name` where the model does not stand beside them. `back` takes the focus of the button, which leaves with a press. */
-export function LibraryAlert({ library, tr, near, ids, name, back }: {
-  library: Library; tr: boolean; near?: boolean; ids?: string[]; name?: string; back?: (button: HTMLElement) => void;
+    Words for some models alone take their `ids`, and a `name` where the model does not stand beside them. Words for one model take the number of its `news`. `back` takes the focus of the button, which leaves with a press.
+    Words `under` an open window are not seen. They keep their room, so the page does not move with the window. */
+export function LibraryAlert({ library, tr, near, ids, name, news = library.failed, back, under }: {
+  library: Library; tr: boolean; near?: boolean; ids?: string[]; name?: string; news?: number; back?: (button: HTMLElement) => void; under?: boolean;
 }) {
   // Every refusal is news again, so it brings new words. The button beside them stays, with the keyboard on it.
-  return (library.offline || !!library.failed) && <p role="alert">
-    <span key={library.failed} ref={near && library.failed ? intoView : undefined}>{name && name + " · "}
+  return (library.offline || !!library.failed) && <p role="alert" className={under ? s.unseen : undefined}>
+    <span key={news} ref={near && news ? intoView : undefined}>{name && name + " · "}
       {library.offline ? tr ? "Koleksiyon alınamadı." : "Collection unavailable." : tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}</span>{" "}
     <button type="button" onClick={event => { back?.(event.currentTarget); library.retry(ids); }}>{retryName(tr)}</button></p>;
 }
@@ -622,11 +622,12 @@ function CardStory({ id, name, query, expand }: Detail & { name: string; expand:
   </>;
 }
 
-/** `notice` stands under the buttons, and `beyond` beside the words for a product that has left the catalog, of which `missed` hears. */
-export function QuickView({ id, query, href, children, notice, beyond, missed }: Omit<Detail, "id"> & {
-  id?: string; href: string; children: ReactNode; notice?: ReactNode; beyond?: ReactNode; missed?: () => void;
+/** `beyond` stands beside the words for a product that has left the catalog, of which `missed` hears.
+ * A refused save of this model, or a collection that cannot be read, is told under the buttons. Only a new refusal comes into view, and only once. */
+export function QuickView({ id, query, href, children, beyond, missed }: Omit<Detail, "id"> & {
+  id?: string; href: string; children: ReactNode; beyond?: ReactNode; missed?: () => void;
 }) {
-  const tr = query.lang === "tr", { library, drafts } = use(Shared);
+  const tr = query.lang === "tr", { library, drafts } = use(Shared), refused = library.refused.get(id!) ?? 0, told = useRef(library.failed);
   const panel = useRef<HTMLDivElement>(null), room = useRef<HTMLDivElement>(null);
   const { record, missing, clip, enter, retry } = useProduct(id,query,room);
   useEffect(() => { if (missing) missed?.(); }, [missing]);
@@ -646,6 +647,8 @@ export function QuickView({ id, query, href, children, notice, beyond, missed }:
     return keepFocus(content,viewer);
   }, [phase]);
   const product = phase === "ready" && record;
+  // The product can be read again under the reader, and the words come back with it.
+  useEffect(() => { if (product && refused) told.current = refused; }, [product, refused]);
   return <div ref={panel} className={met || product ? s.details : undefined}>
     {product ? <div className={s.stage}><Gallery product={product} tr={tr}/></div> : phase === "error" ? <div className={s.empty} role="alert">
       <Unavailable missing={missing} retry={retry} tr={tr}/>{missing && beyond}
@@ -653,7 +656,8 @@ export function QuickView({ id, query, href, children, notice, beyond, missed }:
     {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
-          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>{notice}
+          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>
+        {(library.offline || !!refused) && <LibraryAlert library={library} tr={tr} news={refused} near={refused > told.current} ids={[id!]}/>}
         <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}</>}
       <div ref={room} className={c.folds}>
         {product && <Story product={product} tr={tr}/>}

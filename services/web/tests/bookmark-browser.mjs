@@ -15,7 +15,7 @@ function account(...saved) {
     async answer(request,url) {
       const [, key, id] = /^\/api\/v1\/(me|collection)(?:\/(\w+))?$/.exec(url.pathname) ?? [];
       const name = request.method()+" "+(id ?? key), headers = { "Cache-Control":"private, no-store", "X-Session-Scope":state.tag.repeat(64) };
-      if (url.pathname === "/api/v1/member-comments/two") return { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } };
+      if (/^\/api\/v1\/member-comments\/(two|three)$/.test(url.pathname)) return { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } };
       if (!key) return;
       state.asked.push(name);
       const list = state.saved;
@@ -303,6 +303,80 @@ const scenarios = {
     await until(() => state.saved.includes("one"),"saved"); await wait(200);
     const { marks, rest } = await changed(page);
     assert.deepEqual([await inside.getAttribute("aria-pressed"),(await look(page)).filter(row => row.endsWith("pressed")).length,state.heard(),marks,rest],["true",2,["PUT one"],[models.one],[]]);
+    await ctx.close();
+  },
+  async "a refusal in the quick view is told there, right under its buttons, and not once more behind it"() {
+    // Where each notice that shows stands, in its window or on the page, and what it says.
+    const told = page => page.locator("[role=alert]").filter({ visible:true }).evaluateAll(nodes => nodes.map(node => (node.closest("dialog") ? "window: " : "page: ")+node.querySelector("span").textContent));
+    const window = page => page.getByRole("dialog"), inside = (page,id) => window(page).getByRole("button",{ name:new RegExp("^"+models[id]+" · ") });
+    const opens = (page,id) => page.getByRole("button",{ name:"Hızlı incele "+models[id], exact:true });
+    // The gap to the buttons, whether the whole notice shows, and how far the window has moved for it.
+    const stands = page => window(page).getByRole("alert").evaluate(node => {
+      const box = node.getBoundingClientRect(), row = node.previousElementSibling, whole = part => { const r = part.getBoundingClientRect(); return [r.top+3,r.bottom-3].every(y => part.contains(document.elementFromPoint(r.left+r.width/2,y))); };
+      return [row.matches("[class*=_controls_]"),Math.round(box.top-row.getBoundingClientRect().bottom),[...node.children].every(whole),node.closest("dialog").scrollTop+node.closest("[class*=_copy_]").scrollTop];
+    });
+    for (const [width,height,theme] of [[1280,900,"light"],[320,568,"dark"]]) {
+      const text = [width,height,theme].join(" ")+" ", state = account(), { ctx, page } = await open("free","/tr/catalog",state,{ viewport:{ width, height }, theme });
+      await ready(page,state);
+      const list = () => page.locator("li[id=card-one]").evaluate(card => Math.round(card.getBoundingClientRect().top));
+      // Another model was refused before, on its card. The window of this one says nothing of it, and the page keeps its place under the window.
+      Object.assign(state.refuse,{ "PUT one":503, "PUT two":503 });
+      await mark(page,"two").click(); await alert(page).waitFor();
+      await opens(page,"one").scrollIntoViewIfNeeded(); await wait(200);
+      const place = await list();
+      assert.deepEqual(await told(page),["page: "+words.failed],text+"a card");
+      await opens(page,"one").click(); await inside(page,"one").waitFor(); await wait(400);
+      assert.deepEqual([await told(page),await list()],[[],place],text+"the window of another model");
+      await inside(page,"one").click(); await alert(page).waitFor(); await wait(400);
+      if (capture) await page.screenshot({ path:join(capture,"pencere-ret-"+text.trim().replaceAll(" ","-")+".png") });
+      assert.deepEqual([await told(page),await stands(page)],[["window: "+words.failed],[true,width === 320 ? 8 : 14,true,0]],text+"refused in the window");
+      // Each model of the window tells its own.
+      await window(page).getByRole("button",{ name:"Sonraki model" }).click(); await inside(page,"two").waitFor(); await wait(400);
+      assert.deepEqual([await told(page),(await stands(page))[3]],[["window: "+words.failed],0],text+"the next model");
+      await window(page).getByRole("button",{ name:"Sonraki model" }).click(); await inside(page,"three").waitFor(); await wait(400);
+      assert.deepEqual(await told(page),[],text+"a model without a refusal");
+      for (const id of ["two","one"]) { await window(page).getByRole("button",{ name:"Önceki model" }).click(); await inside(page,id).waitFor(); }
+      // Asking again sends this model alone, and the keyboard stays in the window.
+      state.refuse = {}; state.heard();
+      await alert(page).getByRole("button",{ name:words.retry }).press("Enter");
+      await until(() => state.saved.includes("one"),text+"saved after all"); await wait(300);
+      assert.deepEqual([state.heard(),await told(page),await inside(page,"one").getAttribute("aria-pressed"),await window(page).evaluate(box => box.contains(document.activeElement))],[["PUT one"],[],"true",true],text+"again");
+      // Closed, the page tells what is still refused, where it stood before.
+      await page.keyboard.press("Escape"); await window(page).waitFor({ state:"detached" }); await wait(200);
+      assert.deepEqual([await told(page),await list()],[["page: "+words.failed],place],text+"closed");
+      await alert(page).getByRole("button",{ name:words.retry }).click();
+      await until(() => state.saved.includes("two"),text+"the other one too"); await wait(200);
+      assert.deepEqual([state.heard(),await told(page)],[["PUT two"],[]],text+"the page again");
+      await ctx.close();
+    }
+    // A collection that cannot be read is told in the same place, and the way on works there.
+    const state = account("one"); state.refuse["GET collection"] = 503;
+    const { ctx, page } = await open("free","/tr/catalog",state), none = page.getByRole("alert").filter({ hasText:words.none+"." });
+    await settled(page); await none.waitFor();
+    await opens(page,"one").click(); await inside(page,"one").waitFor(); await wait(400);
+    assert.deepEqual([await told(page),await inside(page,"one").isDisabled()],[["window: "+words.none+"."],true],"no collection");
+    state.refuse = {};
+    await none.getByRole("button",{ name:words.retry }).click();
+    await none.waitFor({ state:"detached" }); await until(async () => await inside(page,"one").getAttribute("aria-pressed") === "true","the collection is read after all");
+    assert.deepEqual(await told(page),[]);
+    // On a very low screen the notice of a press comes into view.
+    await page.keyboard.press("Escape"); await window(page).waitFor({ state:"detached" });
+    await page.setViewportSize({ width:1280, height:260 }); state.refuse["PUT two"] = 503;
+    await opens(page,"two").click(); await inside(page,"two").waitFor(); await wait(400);
+    await inside(page,"two").evaluate(button => button.focus({ preventScroll:true })); await page.keyboard.press("Enter");
+    await alert(page).waitFor(); await wait(400);
+    const low = await stands(page);
+    assert.deepEqual([low.slice(0,3),low[3] > 0],[[true,14,true],true],"a low screen "+low);
+    // A late refusal of another model is no news here. The words of this one stay as they are, and so does the reader.
+    const copy = window(page).locator("[class*=_copy_]"), depth = () => copy.evaluate(box => box.scrollTop);
+    state.refuse["PUT three"] = 503; const free = state.hold("PUT three");
+    await window(page).getByRole("button",{ name:"Sonraki model" }).click(); await inside(page,"three").waitFor(); await inside(page,"three").click();
+    await window(page).getByRole("button",{ name:"Önceki model" }).click(); await alert(page).waitFor(); await wait(400);
+    assert.equal(await depth(),0,"an old refusal moves nothing");
+    await alert(page).locator("span").evaluate(node => { node.dataset.old = ""; });
+    const deep = await copy.evaluate(box => { box.scrollTop = box.scrollHeight; return box.scrollTop; });
+    free(); await wait(600);
+    assert.deepEqual([deep > 0,await depth(),await page.locator("[data-old]").count(),await told(page)],[true,deep,1,["window: "+words.failed]],"a late refusal of another model");
     await ctx.close();
   }
 };

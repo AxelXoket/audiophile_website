@@ -262,13 +262,15 @@ const scenarios = {
     // The window over the list does the same.
     await list.getByRole("button",{ name:"Hızlı incele "+models.one, exact:true }).click();
     const over = list.getByRole("dialog"), copy = over.getByRole("region",{ name:"Ürün bilgileri" }), said = copy.getByText("Review desk").first(); await said.waitFor(); await wait(400);
+    // A refused save stands in the window all the while. Its words come back with the product and do not call the reader to them again.
+    own.refuse = { "DELETE collection":503 }; await over.getByRole("button",{ name:models.one+" · Koleksiyondan çıkar" }).click(); await over.getByText("Koleksiyon güncellenemedi.").waitFor(); await wait(300);
     for (const width of [1280,390]) {
       await list.setViewportSize({ width, height:700 }); await wait(300);
       // On a phone the whole window scrolls.
       const box = width > 760 ? copy : over, late = Promise.withResolvers(), deep = await box.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }); assert.ok(deep > 0,width+"");
       await rest(list,own); own.version++; own.late = { "GET products/one":late.promise };
       await pass(list,2*turn); await until(async () => !await said.count(),"the old words leave the window"); assert.equal(await box.evaluate(node => node.scrollTop),deep,width+" while it is read");
-      late.resolve(); await said.waitFor(); await wait(200); assert.equal(await box.evaluate(node => node.scrollTop),deep,width+" after it");
+      late.resolve(); await said.waitFor(); await wait(200); assert.deepEqual([await box.evaluate(node => node.scrollTop),await over.getByText("Koleksiyon güncellenemedi.").count()],[deep,1],width+" after it");
     }
     await third.close();
   },
