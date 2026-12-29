@@ -130,16 +130,23 @@ try {
         return {top:a.top-b.top,tail:b.bottom-a.bottom,width:a.width,height:a.height};
       });
       const initial=await box();
-      await first.focus();
-      for(let i=0;i<30&&!await end.evaluate(x=>document.activeElement===x);i++) await page.keyboard.press("Tab");
-      const link=await end.evaluate(el=>{
+      // The keyboard goes down to the last source, and from the first one back to the button right above the list.
+      const seen=to=>to.evaluate(el=>{
         const a=el.getBoundingClientRect(),d=el.closest("dialog"),b=d.getBoundingClientRect();
         const p=d.querySelector('[aria-label="Next model"]').getBoundingClientRect();
         return {focus:el===document.activeElement,hit:el.contains(document.elementFromPoint(a.left+a.width/2,a.top+a.height/2)),
           top:a.top-b.top,tail:Math.min(b.bottom,p.right<=a.left?b.bottom:p.top)-a.bottom,overflow:d.scrollWidth-d.clientWidth};
       });
+      const whole=link=>link.focus&&link.hit&&link.top>=0&&link.tail>=0&&link.overflow<=1;
+      const last=dialog.locator('a[href="https://example.org/19"]');
+      await first.focus();
+      for(let i=0;i<30&&!await last.evaluate(x=>document.activeElement===x);i++) await page.keyboard.press("Tab");
+      requireState(whole(await seen(last)),"visible last source");
       const scrolled=await box();
-      requireState(link.focus&&link.hit&&link.top>=0&&link.tail>=0&&link.overflow<=1,"visible end link");
+      await first.focus();
+      await page.keyboard.press("Shift+Tab");
+      const link=await seen(end);
+      requireState(whole(link),"visible button above the list");
       if(width>=768) requireState(initial.top>=0&&initial.tail>=0&&scrolled.top===initial.top&&scrolled.tail===initial.tail,"stable image");
       const ownsFocus=()=>dialog.getByRole("region",{name:"Quick view",exact:true}).evaluate(d=>d===document.activeElement);
       const positions=()=>dialog.evaluate(d=>[d.scrollTop,d.querySelector('[aria-label="Product information"]')?.scrollTop??0]);

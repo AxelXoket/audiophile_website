@@ -221,6 +221,8 @@ const sizes = page => page.evaluate(() => ({ height:document.documentElement.scr
 // A white picture is the hardest background for an outline.
 const photo = { kind:"original", url:"/media/products/one/"+"c".repeat(64)+".jpg", width:640, height:480, original:{ width:640, height:480, sha256:"c".repeat(64) },
   source:"https://camera.example/photo", credit:"Studio", license:"https://camera.example/license" };
+/** Two more pictures of the same model. */
+const others = [1,2].map(n => ({ ...photo, url:photo.url.replace("ccc",n+"cc"), original:{ ...photo.original, sha256:n+photo.original.sha256.slice(1) } }));
 /** Read a strip of the screen as rows of colours. */
 const pixels = async (page,x,y,width,height) => page.evaluate(async png => {
   const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64,"+png)).blob());
@@ -443,6 +445,8 @@ const scenarios = {
       if (where === "product") {
         const { page, place } = await placed(where,{ talk:talk() }), state = async () => (await panels(place)).map(([name,,open]) => [name,open]);
         await turn(place);
+        // The browser tells of a panel a moment after its press, and only then the page keeps it.
+        await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("catalog.panels") ?? "[]").at(-1)?.[1]["one/comments"]);
         await page.reload();
         await note(page,4).waitFor();
         assert.deepEqual(await state(),left,"after a reload");
@@ -473,6 +477,34 @@ const scenarios = {
     for (const [rows,count] of [[talk,"· 1"],[conversation(Array.from({ length:26 },(_,i) => ["Reader "+i])),"· 25+"]]) {
       const { page, place } = await placed("product",{ talk:rows });
       await place.locator("summary",{ hasText:"Comments"+count }).waitFor();
+      await page.context().close();
+    }
+  },
+  async "the buttons of a quick view stand right under its name, in the first screen however long the list of values is"() {
+    const fields = [["driver","category",null,"dynamic"],["driver-size","mm",40,null],["enclosure","category",null,"open"],["impedance","ohm",55,null],["sensitivity","dB/mW",104,null],
+      ["frequency-range","Hz",null,"5-28000"],["weight","g",450,null],["device-plug","category",null,"3.5mm+xlr-4"],["headphone-plug","category",null,"dual-3.5mm"],["cable","m",3,null],
+      ["wireless","category",null,"bluetooth"],["bluetooth","version",null,"5.3"],["codecs","category",null,"aac+aptx-hd+sbc"],["battery","h",30,null]].map(row => stated(...row));
+    // With five other models chosen the way to the comparison joins the buttons, and a narrow window has three rows of them.
+    const five = () => sessionStorage.setItem("catalog.compare",JSON.stringify(["two","three","four","five","six"]));
+    // The hardest window also has several pictures and a name of two lines.
+    const hard = { gallery:others, variant:{ id:"one", brand:"Studio", model:"Reference 01 Second Generation", form:"over-ear" } };
+    for (const [width,height,theme,early,more] of [[1440,900,"light"],[1440,900,"dark",five],[2560,1300,"dark"],[800,600,"light",five],[390,844,"dark"],[320,568,"light"],[320,568,"dark",five],[320,568,"light",five,hard]]) {
+      const talk = Object.assign(conversation([["Ada"]]),{ price:() => ({ fields, ...more }) }, more && { picture:photo });
+      const { page, place } = await placed("quick",{ theme, early, viewport:{ width, height }, talk }), at = [width,height,theme,early && "five",more && "hard"].filter(Boolean).join(" ")+" ";
+      await place.locator("[class*=_controls_]").waitFor();
+      await settle(page);
+      const look = await place.evaluate(dialog => {
+        const copy = dialog.querySelector("[class*=_copy_]"), row = copy.querySelector("[class*=_controls_]"), buttons = [...row.querySelectorAll("a,button")], box = matchMedia("(min-width:761px)").matches ? copy : dialog;
+        const rect = node => node.getBoundingClientRect(), whole = node => { const r = rect(node); return [r.top+3,r.bottom-3].every(y => node.contains(document.elementFromPoint(r.left+r.width/2,y))); };
+        return { buttons:buttons.length, seen:buttons.filter(whole).length, top:box.scrollTop, order:[copy.querySelector("h2"),row,copy.querySelector("dl"),copy.querySelector("[class*=_quote_]")].map(node => Math.round(rect(node).top)),
+          tall:buttons.filter(node => rect(node).height > 46).map(node => node.textContent), under:row.previousElementSibling.localName, lines:Math.round(rect(copy.querySelector("h2")).height/parseFloat(getComputedStyle(copy.querySelector("h2")).lineHeight)), angles:dialog.querySelectorAll("[class*=_angles_] button").length,
+          rows:new Set(buttons.map(node => Math.round(rect(node).top))).size, more:box.scrollHeight-box.clientHeight };
+      });
+      if (capture) await page.screenshot({ path:join(capture,"card-buttons-"+at.trim().replaceAll(" ","-")+".png") });
+      const count = early ? 4 : 3;
+      assert.deepEqual([look.buttons,look.seen,look.top,look.under,look.tall],[count,count,0,"h2",[]],at+JSON.stringify(look));
+      assert.deepEqual(look.order,look.order.toSorted((a,b) => a-b),at+"the name, the buttons, the values and the price "+look.order);
+      assert.ok(look.more > 200 && (width > 800 || !early || look.rows === 3) && (!more || look.lines === 2 && look.angles > 0),at+"a case that proves too little "+JSON.stringify(look));
       await page.context().close();
     }
   },
@@ -936,8 +968,7 @@ const scenarios = {
     await page.context().close();
   },
   async "the picture of a product page fills its column and stays whole in the window"() {
-    const more = [1,2].map(n => ({ ...photo, url:photo.url.replace("ccc",n+"cc"), original:{ ...photo.original, sha256:n+photo.original.sha256.slice(1) } }));
-    for (const gallery of [undefined,more]) for (const [width,height] of [[1366,768],[1440,900],[1536,730],[1920,1080],[2560,1440],[1280,600],[390,844]]) {
+    for (const gallery of [undefined,others]) for (const [width,height] of [[1366,768],[1440,900],[1536,730],[1920,1080],[2560,1440],[1280,600],[390,844]]) {
       const { page } = await visit("/en/products/one",{ viewport:{ width, height }, talk:Object.assign(conversation(),{ picture:photo, price:() => ({ gallery }) }) });
       const picture = page.locator("article > [class*=pictures]"), at = [width,height,gallery ? "three pictures" : "one picture"].join(" ");
       await picture.locator("[data-artwork=ready]").waitFor();

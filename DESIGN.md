@@ -70,6 +70,7 @@ Up to 600 px a page has its own sizes, gaps and places. They stand in the 600 px
 - In the dark theme a faint light edge keeps a dark drawing apart from its ground, on the home page and in every picture of a model.
 - A button is 48, 44 or 36 px high. The one that sends a form is 48 px and as wide as its fields. 36 px is for an icon or an action inside a card.
 - The main action of the home page, the catalog, the filters, the quick view, a product and the sign-in form shows without a scroll from 320 x 568 up. The longer registration and price watch forms do so from 360 px.
+- The buttons of the quick view stand right under the name of the model, with a notice about them below. The values and the price follow, so a long list never hides a button.
 - The filters keep their heading, their close button and their main button in place while the choices between them scroll. Every group shows all its choices, those of one group equally wide, and nothing inside a group scrolls. A narrowed list still offers every brand and fit of the market. A chosen one fills and takes a tick. The keyboard brings a hidden row into sight as a whole.
 - The buttons of one row stand side by side at its end. The words beside them wrap first.
 - While the collection is read, the rim of the bookmark is an arc that turns. With reduced motion it stands still.

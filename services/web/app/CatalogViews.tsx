@@ -652,9 +652,9 @@ export function QuickView({ id, query, href, children, notice, beyond, missed }:
     </div> : <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>}
     {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
-        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
-          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>{notice}</>}
+          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>{notice}
+        <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}</>}
       <div ref={room} className={c.folds}>
         {product && <Story product={product} tr={tr}/>}
         <VideoReview clip={clip} tr={tr}/>

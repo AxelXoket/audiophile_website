@@ -36,7 +36,7 @@ const site = await openSite();
 const drum = "[data-cylinder]", panel = "section[data-running]", name = panel+" [data-model] > button";
 
 const headers = { "Cache-Control":"private, no-store", "X-Session-Scope":"F".repeat(64) };
-async function home(path,{ ids = [lower,...filler,drawn,higher], status = 200, broken, role = "guest", account, down, ...options } = {}) {
+async function home(path,{ ids = [lower,...filler,drawn,higher], status = 200, broken, role = "guest", account, down, fields, ...options } = {}) {
   const searches = [], state = { ids, status, product:200, saved:[], calls:[] };
   const context = await site.context(role,{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },async (request,url) => {
     const own = url.pathname.slice(8);
@@ -44,7 +44,9 @@ async function home(path,{ ids = [lower,...filler,drawn,higher], status = 200, b
     if (own === "me") { await account; return down && { status:503, headers, body:"" }; }
     if (own.startsWith("products/")) {
       const one = state.ids.map(named).find(one => one.id === own.slice(9)), status = one ? state.product : 404;
-      return status === 200 ? productReply(url,{ ...one, form:"over-ear" }) : { status, headers, body:"" };
+      const reply = productReply(url,{ ...one, form:"over-ear" });
+      if (fields) reply.json.data.fields = fields;
+      return status === 200 ? reply : { status, headers, body:"" };
     }
     if (own.startsWith("comments/")) return { headers, json:{ items:[], next:null } };
     if (own.startsWith("member-comments/")) return { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } };
@@ -417,8 +419,8 @@ const scenarios = {
     assert.deepEqual(state.calls.slice(sent).filter(call => call.startsWith("PUT")),["PUT collection/"+guided.id]);
     await shut(page);
     assert.equal(await page.getByRole("alert").count(),2);
-    // Its own window tells it again, where the reader starts to read. On a low screen the words lie further down.
-    await page.setViewportSize({ width:1280, height:380 });
+    // Its own window tells it again, where the reader starts to read. On a very low screen the words lie further down.
+    await page.setViewportSize({ width:1280, height:200 });
     await page.locator(name).focus();
     await reach(page,"dt",() => page.keyboard.press("ArrowLeft"));
     await page.keyboard.press("Enter");
@@ -433,6 +435,44 @@ const scenarios = {
       await page.locator(place).getByRole("alert").getByRole("button").click();
       assert.ok(await page.locator(place+" button").first().evaluate(button => button === document.activeElement),place);
       await page.locator(place).getByRole("alert").waitFor({ state:"detached" });
+    }
+  },
+  async "the three buttons show at once above a long list, and a refusal is told right under them"() {
+    const proofs = [["Fixture","b"],["Other","c"]].map(([source,digest]) => ({ source, license:"Test", url:"https://example.org/"+source, observedAt:"2026-12-20T11:00:00Z", expiresAt:"2026-12-22T12:00:00Z", digest:digest.repeat(64), sourceVersion:1, fieldVersion:1 }));
+    const fields = [["driver","category",null,"dynamic"],["driver-size","mm",40,null],["enclosure","category",null,"open"],["impedance","ohm",55,null],["sensitivity","dB/mW",104,null],
+      ["frequency-range","Hz",null,"5-28000"],["weight","g",450,null],["device-plug","category",null,"3.5mm+xlr-4"],["headphone-plug","category",null,"dual-3.5mm"],["cable","m",3,null],
+      ["wireless","category",null,"bluetooth"],["bluetooth","version",null,"5.3"],["codecs","category",null,"aac+aptx-hd+sbc"],["battery","h",30,null]]
+      .map(([kind,unit,number,label]) => ({ incompatibleWith:[], value:{ kind, unit, number, label, revision:"r1", curve:null }, proofs }));
+    for (const [width,height,theme] of [[1440,900,"light"],[2560,1300,"dark"],[390,844,"light"],[320,568,"dark"]]) {
+      const { page, state, context } = await home("/tr",{ role:"free", fields, theme, viewport:{ width, height } }), at = [width,height,theme].join(" ")+" ";
+      await page.getByText("Henüz kayıtlı model yok.").waitFor({ state:"attached" });
+      await page.locator(name).focus();
+      await reach(page,"dt",() => page.keyboard.press("ArrowRight"));
+      await page.keyboard.press("Enter");
+      await viewed(page,"tr");
+      await page.waitForTimeout(400);
+      const seen = () => view(page).locator("[class*=_copy_]").evaluate(copy => {
+        const box = matchMedia("(min-width:761px)").matches ? copy : copy.closest("dialog"), whole = node => { const r = node.getBoundingClientRect(); return [r.top+3,r.bottom-3].every(y => node.contains(document.elementFromPoint(r.left+r.width/2,y))); };
+        const [row,said] = ["[class*=_controls_]","[role=alert]"].map(name => copy.querySelector(name));
+        return { top:box.scrollTop, longer:box.scrollHeight-box.clientHeight > 200, buttons:[...row.children].map(whole),
+          told:said && [...said.children].map(whole).concat(Math.round(said.getBoundingClientRect().top-row.getBoundingClientRect().bottom)) };
+      });
+      assert.deepEqual(await seen(),{ top:0, longer:true, buttons:[true,true,true], told:null },at);
+      state.refused = true;
+      await view(page).locator("[class*=_save_]").click();
+      await page.getByText("Koleksiyon güncellenemedi.").waitFor();
+      await page.waitForTimeout(400);
+      if (capture) { await mkdir(capture,{ recursive:true }); await page.screenshot({ path:join(capture,"orbit-buttons-"+at.trim().replaceAll(" ","-")+".png") }); }
+      assert.deepEqual(await seen(),{ top:0, longer:true, buttons:[true,true,true], told:[true,true,width === 320 ? 8 : 14] },at+"refused");
+      // The words leave with the first press and the list moves up under the pointer. The second one opens nothing.
+      const sent = state.calls.length, wait = gate();
+      state.save = wait.shut;
+      await view(page).getByRole("alert").getByRole("button").dblclick();
+      await page.getByText("Koleksiyon güncellenemedi.").waitFor({ state:"detached" });
+      await page.waitForTimeout(300);
+      assert.deepEqual([page.url(),await view(page).count(),state.calls.slice(sent).filter(call => call.startsWith("PUT")).length],[origin+"/tr",1,1],at+"a double press");
+      wait.open();
+      await context.close();
     }
   },
   async "an account that cannot be read is told in the window alone"() {
