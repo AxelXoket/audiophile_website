@@ -2,21 +2,27 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { documentFor, openSite, origin, parallel } from "./local-site.mjs";
+import { documentFor, openSite, origin, parallel, productReply } from "./local-site.mjs";
 import { drumTurn } from "./screen-matrix.mjs";
 
-// Pointer, touch and keyboard must open the same exact card. A drag, a similar model and an outage must not.
+// Pointer, touch and keyboard must open the quick view of the same exact model over the home page, and it leads to that card in the catalog.
+// A drag, a similar model and an outage must not.
 const capture = process.env.WEB_CAPTURE;
 const only = process.env.ORBIT_ONLY && new RegExp(process.env.ORBIT_ONLY);
 const drawn = "gtin-04010118474743", lower = "gtin-04010118483660", higher = "gtin-04010118459047";
 const title = "beyerdynamic DT 770 PRO";
 const filler = Array.from({length:9},(_,i) => "filler-"+i);
+// The second drawing of the guide, whose variant is written with the same model on the drum.
+const guided = { id:"gtin-00819343015028", brand:"Audeze", model:"LCD-3" };
+// One drawing that the catalog may keep under either of two codes.
+const codes = ["gtin-04044155207576","gtin-00615104270992"].map(id => ({ id, brand:"Sennheiser", model:"HD 599" }));
+const named = one => typeof one === "string" ? { id:one, brand:"beyerdynamic", model:"DT 770 PRO" } : one;
 
 // The gateway answers the document and the live read from the same published list.
 function results(url,ids) {
   const context = Object.fromEntries([...url.searchParams].filter(([key]) => ["lang","market","shipTo","currency"].includes(key)));
   return { context, synthetic:true, asOf:"2026-12-20T12:00:00Z", displayUntil:"2026-12-20T12:01:00Z", rightsVersion:1, publicationVersion:1,
-    data:ids.map(id => ({ variant:{ id, brand:"beyerdynamic", model:"DT 770 PRO", form:"over-ear" }, formLabel:"Over-ear", lowestTotal:null })) };
+    data:ids.map(one => ({ variant:{ ...named(one), form:"over-ear" }, formLabel:"Over-ear", lowestTotal:null })) };
 }
 // Scenarios run side by side, so each document is rendered with the list of its own page.
 const published = new AsyncLocalStorage();
@@ -29,14 +35,32 @@ globalThis.fetch = async request => {
 const site = await openSite();
 const drum = "[data-cylinder]", panel = "section[data-running]", name = panel+" [data-model] > button";
 
-async function home(path,{ ids = [lower,...filler,drawn,higher], status = 200, broken, ...options } = {}) {
-  const searches = [], state = { status };
-  const context = await site.context("guest",{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },(request,url) => {
+const headers = { "Cache-Control":"private, no-store", "X-Session-Scope":"F".repeat(64) };
+async function home(path,{ ids = [lower,...filler,drawn,higher], status = 200, broken, role = "guest", account, down, ...options } = {}) {
+  const searches = [], state = { ids, status, product:200, saved:[], calls:[] };
+  const context = await site.context(role,{ viewport:{width:1280,height:800}, reducedMotion:"reduce", ...options },async (request,url) => {
+    const own = url.pathname.slice(8);
+    if (url.pathname.startsWith("/api/v1/")) state.calls.push(request.method()+" "+own);
+    if (own === "me") { await account; return down && { status:503, headers, body:"" }; }
+    if (own.startsWith("products/")) {
+      const one = state.ids.map(named).find(one => one.id === own.slice(9)), status = one ? state.product : 404;
+      return status === 200 ? productReply(url,{ ...one, form:"over-ear" }) : { status, headers, body:"" };
+    }
+    if (own.startsWith("comments/")) return { headers, json:{ items:[], next:null } };
+    if (own.startsWith("member-comments/")) return { headers, json:{ items:[], next:null, myName:null, remainingMs:55000 } };
+    if (own === "collection" && role !== "guest") return { headers, json:state.saved.map(variantId => ({ variantId, available:true })) };
+    if (own.startsWith("collection/")) {
+      await state.save;
+      if (state.refused) return { status:503, headers, body:"" };
+      state.saved = [own.slice(11)];
+      return { status:204, headers, body:"" };
+    }
     if (broken && url.pathname.endsWith("/"+broken)) return { status:404, body:"" };
     if (request.isNavigationRequest()) return published.run(ids,() => documentFor(request.url()));
     if (url.pathname !== "/api/v1/search") return;
     searches.push(url.searchParams.get("q"));
-    return state.status === 200 ? { json:results(url,ids) } : { status:state.status, body:"" };
+    await state.search;
+    return state.status === 200 ? { json:results(url,state.ids) } : { status:state.status, body:"" };
   });
   const page = await context.newPage();
   await page.goto(origin+path);
@@ -113,10 +137,31 @@ async function landed(page,lang) {
   assert.deepEqual([start !== rest,late === start,late !== rest,end === rest],[true,card.still,true,true],JSON.stringify([rest,start,late,end]));
 }
 
-async function stayed(page,path,text) {
-  await note(page).getByText(text).waitFor();
+async function stayed(page,path,text,at = note(page)) {
+  await at.getByText(text).waitFor();
   await quiet(page);
   assert.equal(new URL(page.url()).pathname,path);
+}
+
+const view = page => page.locator("dialog[open]");
+const gate = () => { let open; return { shut:new Promise(done => { open = done; }), open }; };
+const shut = async page => { await page.keyboard.press("Escape"); await view(page).waitFor({ state:"detached" }); };
+const conceal = (page,value) => page.evaluate(value => {
+  Object.defineProperty(document,"hidden",{ configurable:true, value }); document.dispatchEvent(new Event("visibilitychange"));
+},value);
+const place = page => page.evaluate(() => [scrollY,document.querySelector("section[data-running]").getBoundingClientRect().top,document.documentElement.scrollHeight]);
+/** The quick view of the drawn model stands over the home page, and the page behind it has not moved. */
+async function viewed(page,lang,stood) {
+  await view(page).getByRole("heading",{ name:"DT 770 PRO", exact:true }).waitFor();
+  assert.deepEqual([await view(page).getAttribute("aria-label"),new URL(page.url()).pathname],[title,"/"+lang]);
+  if (stood) assert.deepEqual(await place(page),stood);
+}
+const way = (page,lang) => view(page).getByRole("link",{ name:lang === "tr" ? "Katalogda göster" : "Show in catalog", exact:true });
+/** From the quick view to the exact card in the catalog. */
+async function leads(page,lang,press = link => link.click()) {
+  await viewed(page,lang);
+  await press(way(page,lang));
+  await landed(page,lang);
 }
 
 async function touch(page,points) {
@@ -148,7 +193,7 @@ async function change(page,style) {
 }
 
 const scenarios = {
-  async "mouse opens the exact card and Back restores it"() {
+  async "mouse opens the quick view, which leads to the exact card, and Back restores the page"() {
     const { page, searches } = await home("/tr",{reducedMotion:"no-preference"});
     await page.locator(panel+'[data-running="true"]').waitFor();
     await page.locator(panel+" button[aria-label='Dönüşü durdur']").click();
@@ -174,12 +219,411 @@ const scenarios = {
     assert.ok(grown > 1.05 && grown < 1.15,"slight growth, not "+grown);
     assert.equal(await label(page),title+" 80 Ω");
     assert.deepEqual(searches,[title]);
+    const stood = await place(page);
     await page.mouse.click(at.x,at.y);
-    await landed(page,"tr");
+    await viewed(page,"tr",stood);
+    // What the pointer had asked for already is not asked again.
+    assert.deepEqual(searches,[title]);
+    await leads(page,"tr");
     await page.goBack();
     await page.waitForURL(origin+"/tr");
     await page.locator(name).waitFor();
-    assert.equal(await note(page).locator("[data-signal]").count(),0);
+    assert.equal(await view(page).count(),0);
+  },
+  async "the quick view holds the drum, and the drum goes on from its place"() {
+    const { page, searches } = await home("/tr",{reducedMotion:"no-preference"}), runs = on => page.locator(panel+`[data-running="${on}"]`).waitFor();
+    await page.evaluate("window.drumTurn="+drumTurn);
+    const ways = [["Escape",() => page.keyboard.press("Escape")],["the button",() => view(page).getByRole("button",{ name:"Kapat", exact:true }).click()],["beside it",() => page.mouse.click(4,4)]];
+    for (const [how,close] of ways) {
+      await page.mouse.move(2,2);
+      await runs(true);
+      // The drum turns, so the press goes to whatever stands in front.
+      const at = await page.locator(drum+" [data-named]").evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.x+r.width/2, y:r.y+r.height/2 }; });
+      await page.mouse.click(at.x,at.y);
+      await view(page).waitFor();
+      await runs(false);
+      const held = await turn(page), stood = await place(page);
+      await quiet(page);
+      assert.equal(await turn(page),held,how);
+      await page.mouse.move(2,2);
+      await close();
+      await view(page).waitFor({ state:"detached" });
+      // Read in the frame in which the drum goes on.
+      const [next] = await (await page.waitForFunction(panel => document.querySelector(panel).dataset.running === "true" && [window.drumTurn()],panel)).jsonValue();
+      assert.ok(next > held-0.001 && next-held < 3,how+" "+[held,next]);
+      assert.deepEqual(await place(page),stood,how);
+    }
+    // A press on the name takes the focus back and the drum still goes on. A drum that the reader stopped stays stopped.
+    for (const stopped of [false,true]) {
+      if (stopped) await page.locator(panel+" button[aria-label='Dönüşü durdur']").click();
+      await runs(!stopped);
+      await page.locator(name).click();
+      await view(page).waitFor();
+      await runs(false);
+      await page.keyboard.press("Escape");
+      await view(page).waitFor({ state:"detached" });
+      assert.ok(await page.locator(name).evaluate(el => el === document.activeElement));
+      await runs(!stopped);
+      await quiet(page);
+      assert.equal(await page.locator(panel).getAttribute("data-running"),String(!stopped));
+      if (stopped) continue;
+      // The name goes on with the drum and still has the focus. No model that passes is looked for.
+      const asked = searches.length, passing = await shown(page);
+      await page.waitForFunction(old => document.querySelector("[data-model]").dataset.model !== old,passing,{ timeout:9000 });
+      await quiet(page);
+      assert.equal(searches.length,asked);
+    }
+  },
+  async "the window opens before the catalog answers"() {
+    const { page, state, searches } = await home("/tr",{ viewport:{width:390,height:844}, isMobile:true });
+    let answer; state.search = new Promise(done => { answer = done; });
+    const at = await face(page,"dt");
+    // The drawing goes to the upper edge of the screen, so the place of the tap lies beside the window.
+    const y = 6;
+    await page.evaluate(by => scrollBy(0,by),at.y-y);
+    await page.touchscreen.tap(at.x,y);
+    await view(page).locator("[role=status] [data-signal]").waitFor();
+    assert.equal(await view(page).getAttribute("aria-label"),title);
+    // The click that follows a tap must not close it.
+    await quiet(page);
+    assert.equal(await view(page).count(),1);
+    assert.ok(await view(page).evaluate((dialog,at) => document.elementFromPoint(...at) === dialog,[at.x,y]));
+    answer();
+    await viewed(page,"tr");
+    assert.deepEqual(searches,[title]);
+    await view(page).getByRole("button",{ name:"Kapat", exact:true }).tap();
+    await view(page).waitFor({ state:"detached" });
+    assert.equal(new URL(page.url()).pathname,"/tr");
+  },
+  async "a finger opens a drawing of the guide, and a second tap leaves the window open"() {
+    const { page } = await home("/tr",{ ids:[drawn,guided], viewport:{ width:390, height:844 }, isMobile:true, hasTouch:true });
+    const figure = page.locator("#guide figure").nth(1);
+    await figure.scrollIntoViewIfNeeded();
+    await quiet(page);
+    // The place lies above the window, where a tap of its own closes it.
+    await page.evaluate(() => scrollBy(0,document.querySelectorAll("#guide figure")[1].getBoundingClientRect().top+20));
+    const x = 195, y = 6;
+    await page.touchscreen.tap(x,y);
+    await page.touchscreen.tap(x,y);
+    await view(page).getByRole("heading",{ name:guided.model, exact:true }).waitFor();
+    await quiet(page);
+    assert.equal(await view(page).count(),1);
+    assert.ok(await view(page).evaluate((dialog,at) => document.elementFromPoint(...at) === dialog,[x,y]));
+    await page.touchscreen.tap(x,y);
+    await view(page).waitFor({ state:"detached" });
+  },
+  async "a double press opens the window and leaves it open"() {
+    const { page } = await home("/tr",{ viewport:{ width:1440, height:900 } });
+    const at = await page.locator(name).evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.x+8, y:r.y+r.height/2 }; });
+    await page.mouse.dblclick(at.x,at.y);
+    await view(page).waitFor();
+    await quiet(page);
+    assert.equal(await view(page).count(),1);
+    // The place lies beside the window, where a press of its own closes it.
+    assert.ok(await view(page).evaluate((dialog,at) => at.x < dialog.getBoundingClientRect().x && document.elementFromPoint(at.x,at.y) === dialog,at));
+    await page.waitForTimeout(600);
+    await page.mouse.click(at.x,at.y);
+    await view(page).waitFor({ state:"detached" });
+  },
+  async "a late answer stays out of the next window, and a return to the tab leaves the window open"() {
+    const { page, state, searches } = await home("/tr"), search = gate();
+    state.search = search.shut;
+    const at = await face(page,"dt");
+    await page.mouse.click(at.x,at.y);
+    await view(page).locator("[role=status] [data-signal]").waitFor();
+    await shut(page);
+    const next = await side(page);
+    await page.mouse.click(next.x,next.y);
+    await view(page).waitFor();
+    search.open();
+    await view(page).getByText("Katalogda henüz yok.").waitFor();
+    await quiet(page);
+    assert.deepEqual([await view(page).getAttribute("aria-label"),await view(page).getByRole("heading",{ name:"DT 770 PRO", exact:true }).count()],[next.alt,0]);
+    await shut(page);
+    // The first answer was kept, so the same drawing opens without another search.
+    const asked = searches.length, again = await face(page,"dt");
+    await page.mouse.click(again.x,again.y);
+    await viewed(page,"tr");
+    assert.equal(searches.filter(query => query === title).length,1);
+    assert.ok(searches.length <= asked+1);
+    await conceal(page,true); await quiet(page); await conceal(page,false);
+    await viewed(page,"tr");
+    await way(page,"tr").waitFor();
+  },
+  async "a save goes on when the window closes, and a refusal is told where the press was"() {
+    for (const place of ["drum","guide"]) {
+      const save = gate(), { page, state } = await home("/tr",{ role:"free", ids:[drawn,guided] }), mark = view(page).locator("[class*=_save_]");
+      const said = page.getByText("Koleksiyon güncellenemedi."), id = place === "drum" ? drawn : guided.id;
+      await page.getByText("Henüz kayıtlı model yok.").waitFor({ state:"attached" });
+      const open = async () => {
+        if (place === "drum") { const at = await face(page,"dt"); await page.mouse.click(at.x,at.y); }
+        else await page.locator("#guide figure").nth(1).getByRole("button").click();
+        await mark.waitFor();
+      };
+      await open();
+      state.save = save.shut; state.refused = true;
+      await mark.click();
+      await shut(page);
+      const stood = await page.evaluate(() => scrollY);
+      save.open();
+      await said.waitFor();
+      assert.equal(await page.evaluate(() => scrollY),stood);
+      assert.ok(await said.evaluate((node,place) => !!node.closest(place === "drum" ? "[data-model]" : "#guide section:nth-child(2)"),place),"beside the press, "+place);
+      const slow = gate();
+      state.refused = false; state.save = slow.shut;
+      await page.getByRole("alert").getByRole("button",{ name:"Yeniden dene", exact:true }).click();
+      await said.waitFor({ state:"detached" });
+      slow.open();
+      await page.getByText("1 model kayıtlı.").waitFor({ state:"attached" });
+      assert.deepEqual(state.calls.filter(call => !call.startsWith("GET")),Array(2).fill("PUT collection/"+id));
+      // The next window knows it at once.
+      await open();
+      assert.equal(await mark.getAttribute("aria-pressed"),"true");
+      await page.context().close();
+    }
+  },
+  async "a refusal belongs to its own model, in the window and on the page"() {
+    const { page, state } = await home("/tr",{ role:"free", ids:[drawn,guided] }), said = page.getByText("Koleksiyon güncellenemedi.");
+    await page.getByText("Henüz kayıtlı model yok.").waitFor({ state:"attached" });
+    const at = await face(page,"dt");
+    await page.mouse.click(at.x,at.y);
+    state.refused = true;
+    await view(page).locator("[class*=_save_]").click();
+    await said.waitFor();
+    await shut(page);
+    const own = page.locator(panel).getByRole("alert").getByText(title+" · Koleksiyon güncellenemedi.");
+    await own.waitFor();
+    // The name under the drum moves on, and the words keep their own.
+    await page.mouse.move(2,2);
+    await page.locator(name).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => document.querySelector("[data-model]").dataset.model !== "dt");
+    assert.equal(await own.count(),1);
+    // The window of another model neither tells it nor stands lower for it.
+    await page.locator("#guide figure").nth(1).getByRole("button").click();
+    await view(page).getByRole("heading",{ name:guided.model, exact:true }).waitFor();
+    await quiet(page);
+    assert.deepEqual([await said.count(),await view(page).locator("[class*=_copy_]").evaluate(copy => copy.scrollTop)],[0,0]);
+    await shut(page);
+    assert.deepEqual([await own.count(),await page.getByRole("alert").count()],[1,1]);
+    // The other way to ask again sends this model alone, once the other one is refused as well.
+    await page.locator("#guide figure").nth(1).getByRole("button").click();
+    await view(page).locator("[class*=_save_]").click();
+    await said.waitFor();
+    const sent = state.calls.length;
+    await view(page).getByRole("alert").getByRole("button").click();
+    await page.waitForTimeout(100);
+    await said.waitFor();
+    assert.deepEqual(state.calls.slice(sent).filter(call => call.startsWith("PUT")),["PUT collection/"+guided.id]);
+    await shut(page);
+    assert.equal(await page.getByRole("alert").count(),2);
+    // Its own window tells it again, where the reader starts to read. On a low screen the words lie further down.
+    await page.setViewportSize({ width:1280, height:380 });
+    await page.locator(name).focus();
+    await reach(page,"dt",() => page.keyboard.press("ArrowLeft"));
+    await page.keyboard.press("Enter");
+    await said.waitFor();
+    assert.deepEqual([await view(page).locator("[class*=_copy_]").evaluate(copy => copy.scrollTop),await said.innerText()],[0,"Koleksiyon güncellenemedi."]);
+    assert.ok(await view(page).locator("[class*=_copy_]").evaluate(copy => copy.querySelector("[role=alert]").getBoundingClientRect().bottom > copy.getBoundingClientRect().bottom),"the words lie below the first screen");
+    await page.setViewportSize({ width:1280, height:800 });
+    // On the page the button leaves with its press, and the focus goes to the model of the same place.
+    await shut(page);
+    state.refused = false;
+    for (const place of [panel,"#guide section:nth-child(2)"]) {
+      await page.locator(place).getByRole("alert").getByRole("button").click();
+      assert.ok(await page.locator(place+" button").first().evaluate(button => button === document.activeElement),place);
+      await page.locator(place).getByRole("alert").waitFor({ state:"detached" });
+    }
+  },
+  async "an account that cannot be read is told in the window alone"() {
+    for (const width of [390,1280]) {
+      const { page, context } = await home("/tr",{ down:true, viewport:{ width, height:800 } });
+      await page.locator("#guide figure").nth(1).scrollIntoViewIfNeeded();
+      await quiet(page);
+      const stood = await place(page);
+      for (const from of ["guide","drum"]) {
+        if (from === "guide") await page.locator("#guide figure").nth(1).getByRole("button").click();
+        else { const at = await face(page,"dt"); await page.mouse.click(at.x,at.y); await viewed(page,"tr"); }
+        await view(page).waitFor();
+        await quiet(page);
+        if (from === "drum") await view(page).getByRole("alert").getByText("Koleksiyon alınamadı.").waitFor();
+        await shut(page);
+        await quiet(page);
+        assert.deepEqual([await page.getByRole("alert").count(),(await place(page))[2]],[0,stood[2]],"width "+width);
+      }
+      await context.close();
+    }
+  },
+  async "a model that leaves the catalog under an open window comes back with the typed words"() {
+    const { page, state } = await home("/tr",{ role:"free" }), at = await face(page,"dt"), glance = async () => { await conceal(page,true); await quiet(page); await conceal(page,false); };
+    await page.mouse.click(at.x,at.y);
+    await viewed(page,"tr");
+    const field = view(page).locator("textarea").first();
+    await field.fill("Half a thought");
+    state.product = 404;
+    await glance();
+    const lost = view(page).getByRole("alert");
+    await lost.getByText("Bu ürün katalogda yok.").waitFor();
+    assert.deepEqual([await lost.count(),await lost.getByRole("link").getAttribute("href")],[1,"https://global.beyerdynamic.com/p/dt-770-pro-80-ohm"]);
+    assert.deepEqual([await field.inputValue(),await field.evaluate(field => field === document.activeElement)],["Half a thought",true]);
+    state.product = 200;
+    await glance();
+    await viewed(page,"tr");
+    assert.equal(await field.inputValue(),"Half a thought");
+  },
+  async "a drawing whose product changed its code shows the one that the catalog has now"() {
+    const { page, state, searches } = await home("/tr",{ ids:[codes[0]] }), more = view(page).getByRole("link",{ name:"Ürünü incele", exact:true });
+    const open = async () => { const at = await face(page,"hd599"); await page.mouse.click(at.x,at.y); await more.waitFor(); };
+    const shows = one => page.waitForFunction(id => document.querySelector("dialog a[class*=_primary_]")?.getAttribute("href").includes(id),one.id);
+    await open();
+    await shows(codes[0]);
+    await shut(page);
+    state.ids = [codes[1]];
+    await open();
+    await shows(codes[1]);
+    assert.equal(await way(page,"tr").getAttribute("href").then(href => href.endsWith("#card-"+codes[1].id)),true);
+    // Once for each opening, and once more for the code that had gone.
+    assert.deepEqual(searches,Array(2).fill("Sennheiser HD 599"));
+  },
+  async "the drum goes on when the reader returns from another program"() {
+    const { page } = await home("/tr",{ reducedMotion:"no-preference" }), runs = page.locator("section[data-running=true]");
+    await runs.waitFor();
+    await page.locator(name).evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.x+20, y:r.y+r.height/2 }; }).then(at => page.mouse.click(at.x,at.y));
+    await view(page).waitFor();
+    await shut(page);
+    await page.mouse.move(2,2);
+    await page.waitForFunction(() => document.activeElement.matches("[data-model]>button"));
+    // The browser takes the focus from the page and gives it back, and the page keeps its element all the while.
+    const back = () => page.evaluate(() => { for (const kind of ["focusout","focusin"]) document.activeElement.dispatchEvent(new FocusEvent(kind,{ bubbles:true })); });
+    await runs.waitFor();
+    await back();
+    await quiet(page);
+    assert.equal(await runs.count(),1);
+    // A focus that comes from another element stops it, as before.
+    await page.keyboard.press("Tab");
+    await runs.waitFor({ state:"detached" });
+  },
+  async "a save pressed before the account is known is sent after the window has closed"() {
+    const account = gate(), { page, state } = await home("/tr",{ role:"free", account:account.shut }), at = await face(page,"dt");
+    await page.mouse.click(at.x,at.y);
+    await viewed(page,"tr");
+    await view(page).locator("[class*=_save_]").click();
+    await shut(page);
+    assert.deepEqual(state.calls.filter(call => !call.startsWith("GET")),[]);
+    account.open();
+    await page.getByText("1 model kayıtlı.").waitFor({ state:"attached" });
+    assert.deepEqual(state.calls.filter(call => !call.startsWith("GET")),["PUT collection/"+drawn]);
+  },
+  async "a drawing of the guide leads to its own exact card"() {
+    const { page, searches } = await home("/tr",{ ids:[drawn,guided] });
+    await page.locator("#guide figure").nth(1).getByRole("button").click();
+    await view(page).getByRole("heading",{ name:guided.model, exact:true }).waitFor();
+    await way(page,"tr").click();
+    await page.waitForURL(url => url.pathname === "/tr/catalog" && url.hash === "#card-"+guided.id);
+    assert.deepEqual(searches,[guided.brand+" "+guided.model]);
+  },
+  async "the wait of the window counts from the press and not from the answer"() {
+    const { page, state } = await home("/tr",{ reducedMotion:"no-preference" }), search = gate();
+    state.search = search.shut;
+    await page.locator(name).focus();
+    await reach(page,"dt",() => page.keyboard.press("ArrowRight"));
+    await page.keyboard.press("Enter");
+    await view(page).locator("[role=status] [data-signal]").waitFor();
+    await page.waitForTimeout(700);
+    // From here on a timer of the page never ends, so the content must not need one.
+    await page.evaluate(() => { const own = window.setTimeout; window.setTimeout = (work,ms,...rest) => own(work,ms > 300 ? 1e6 : ms,...rest); });
+    search.open();
+    await viewed(page,"tr");
+  },
+  async "each drawing of the guide opens its quick view and keeps the link of its maker"() {
+    for (const lang of ["tr","en"]) {
+      const { page, searches } = await home("/"+lang), figures = page.locator("#guide figure"), words = ["Focal Clear MG","Audeze LCD-3","Meze Audio 109 PRO","Sennheiser HD 660S2"];
+      const makers = await figures.locator("figcaption a").evaluateAll(all => all.map(link => link.href));
+      assert.equal(makers.length+await figures.count(),8);
+      for (const [i,word] of words.entries()) {
+        const figure = figures.nth(i), press = figure.getByRole("button",{ name:(lang === "tr" ? "Hızlı incele " : "Quick view ")+word, exact:true });
+        await figure.scrollIntoViewIfNeeded();
+        await figure.locator('xpath=self::*[@data-state="ready"]').waitFor();
+        await quiet(page);
+        const stood = await place(page), hit = await figure.locator("img").evaluate(img => { const r = img.getBoundingClientRect(); return { x:r.x+r.width/2, y:r.y+r.height/2 }; });
+        if (i % 2) { await press.focus(); await page.keyboard.press("Enter"); } else await page.mouse.click(hit.x,hit.y);
+        await view(page).waitFor();
+        assert.equal(await view(page).getAttribute("aria-label"),word);
+        assert.deepEqual(await place(page),stood);
+        await view(page).getByText(lang === "tr" ? "Katalogda henüz yok." : "Not in the catalog yet.").waitFor();
+        assert.equal(await view(page).getByRole("link").getAttribute("href"),makers[i]);
+        await page.keyboard.press("Escape");
+        await view(page).waitFor({ state:"detached" });
+        assert.ok(await press.evaluate(el => el === document.activeElement),"the focus is back on "+word);
+        assert.deepEqual(await place(page),stood);
+      }
+      // Each of them names its exact variants, so the catalog is asked for all four.
+      assert.deepEqual(searches,words);
+    }
+  },
+  async "a guest who saves returns to the page of the model, and a member saves in place"() {
+    const { page } = await home("/tr"), at = await face(page,"dt");
+    await page.mouse.click(at.x,at.y);
+    await viewed(page,"tr");
+    await Promise.all([page.waitForURL(url => url.pathname === "/tr/login"),view(page).getByRole("button",{ name:/Kaydetmek için giriş yap/ }).click()]);
+    const back = new URLSearchParams(new URL(page.url()).hash.slice(1)).get("back") ?? new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("back");
+    assert.match(back,new RegExp("^/tr/products/"+drawn+"\\?"));
+    const member = await home("/tr",{ role:"free" }), count = member.page.getByText("Henüz kayıtlı model yok.");
+    await count.waitFor();
+    const there = await face(member.page,"dt");
+    await member.page.mouse.click(there.x,there.y);
+    await viewed(member.page,"tr");
+    const save = view(member.page).locator("[class*=_save_]");
+    await save.click();
+    await member.page.waitForFunction(() => document.querySelector("dialog [class*=_save_]").getAttribute("aria-pressed") === "true");
+    assert.deepEqual(member.state.calls.filter(call => !call.startsWith("GET")),["PUT collection/"+drawn]);
+    // The page behind counts the new model.
+    await member.page.getByText("1 model kayıtlı.").waitFor({ state:"attached" });
+    // Half a comment waits for the next opening of the window.
+    const field = view(member.page).locator("textarea").first();
+    await field.fill("Half a thought");
+    await member.page.keyboard.press("Escape");
+    await view(member.page).waitFor({ state:"detached" });
+    await member.page.mouse.click(there.x,there.y);
+    await viewed(member.page,"tr");
+    assert.equal(await field.inputValue(),"Half a thought");
+    await member.page.waitForFunction(() => document.querySelector("dialog [class*=_save_]").getAttribute("aria-pressed") === "true");
+    // A refusal is told in the window, over the page.
+    member.state.refused = true;
+    await save.click();
+    await view(member.page).getByRole("alert").getByText("Koleksiyon güncellenemedi.").waitFor();
+    assert.equal(await save.getAttribute("aria-pressed"),"true");
+    assert.equal(new URL(member.page.url()).pathname,"/tr");
+  },
+  async "the window is the one of the catalog, in both languages, themes and at every width"() {
+    const parts = page => view(page).evaluate(dialog => {
+      const box = node => { const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height].map(Math.round); };
+      const { backgroundColor, borderRadius, overflow } = getComputedStyle(dialog), all = [...dialog.querySelectorAll("a,button")].filter(node => node.checkVisibility());
+      return { box:box(dialog), copy:box(dialog.querySelector("[class*=_copy_]")).slice(0,3), look:[backgroundColor,borderRadius,overflow], wide:dialog.scrollWidth > dialog.clientWidth,
+        out:all.filter(node => { const r = node.getBoundingClientRect(), own = dialog.getBoundingClientRect(); return r.left < own.left-1 || r.right > own.right+1; }).map(node => node.textContent.trim()),
+        broken:all.filter(node => node.closest("[class*=_controls_]") && node.textContent.trim() && node.getBoundingClientRect().height > 46).map(node => node.textContent.trim()),
+        lined:all.filter(node => node.closest("[class*=_controls_]") && getComputedStyle(node).textDecorationLine !== "none").map(node => node.textContent.trim()),
+        small:all.filter(node => node.closest("[class*=_controls_]") && node.getBoundingClientRect().height < 44).map(node => node.textContent.trim()) };
+    });
+    for (const width of [320,390,1440,2560]) for (const [lang,theme] of [["tr","light"],["en","dark"]]) {
+      const at = [width,lang,theme].join(" "), { page, context } = await home("/"+lang,{ theme, viewport:{ width, height:width < 600 ? 780 : 900 } });
+      await page.locator(name).focus();
+      await reach(page,"dt",() => page.keyboard.press("ArrowRight"));
+      await page.keyboard.press("Enter");
+      await viewed(page,lang);
+      const here = await parts(page);
+      if (capture) { await mkdir(capture,{ recursive:true }); await page.screenshot({ path:join(capture,"window-"+at.replaceAll(" ","-")+".png") }); }
+      await way(page,lang).click();
+      await page.waitForURL(url => url.hash === "#card-"+drawn);
+      await page.locator("#card-"+drawn+" [class*=_photo_]>button").click();
+      await view(page).getByRole("heading",{ name:"DT 770 PRO", exact:true }).waitFor();
+      const there = await parts(page);
+      assert.deepEqual([here.box,here.copy,here.look],[there.box,there.copy,there.look],at);
+      assert.deepEqual([here.wide,here.out,here.small,here.broken,here.lined],[false,[],[],[],[]],at);
+      // Only the home page offers the way to the catalog.
+      assert.equal(await way(page,lang).count(),0);
+      await context.close();
+    }
   },
   async "a card reached from the drum wears no frame until the keyboard moves on from it"() {
     const framed = page => page.evaluate(() => [...document.querySelectorAll("main *,li *,li")].filter(el => getComputedStyle(el).outlineStyle !== "none").map(el => el.localName+" "+el.className));
@@ -190,6 +634,8 @@ const scenarios = {
       if (how === "mouse") await page.mouse.move(point.x,point.y); else await page.locator(name).focus();
       await page.locator(name+"[data-card=ready]").waitFor();
       if (how === "mouse") await page.mouse.click(point.x,point.y); else await page.keyboard.press("Enter");
+      await viewed(page,"tr");
+      if (how === "mouse") await way(page,"tr").click(); else { await way(page,"tr").focus(); await page.keyboard.press("Enter"); }
       await page.waitForURL(url => url.hash === "#card-"+drawn);
       await page.waitForFunction(id => document.activeElement?.id === id,"card-"+drawn);
       assert.deepEqual(await framed(page),[],at);
@@ -262,8 +708,8 @@ const scenarios = {
     await face(page,"dt");
     const at = await side(page);
     await page.mouse.click(at.x,at.y);
-    await stayed(page,"/tr","Katalogda henüz yok.");
-    assert.equal(await shown(page),at.key);
+    await stayed(page,"/tr","Katalogda henüz yok.",view(page));
+    assert.equal(await view(page).getAttribute("aria-label"),at.alt);
     assert.ok(searches.every(query => query !== title) && searches.length < 2,"searches "+searches);
   },
   async "a drawing that failed to load still opens its card"() {
@@ -274,7 +720,7 @@ const scenarios = {
     const at = await face(page,"dt");
     assert.equal(await page.locator(drum+" [data-art=dt]").getAttribute("data-state"),"error");
     await page.mouse.click(at.x,at.y);
-    await landed(page,"tr");
+    await leads(page,"tr");
   },
   async "the compositor turns the drum, and the name follows it"() {
     const { browser } = site;
@@ -444,22 +890,33 @@ const scenarios = {
     assert.ok(await page.locator(drum+" [data-art=dt]").evaluate(el => el.hasAttribute("data-active")));
     assert.equal(searches.at(-1),title);
     await page.keyboard.press("Enter");
-    await landed(page,"en");
+    await viewed(page,"en");
+    // The keyboard stays inside the window, and Escape gives it back to the name.
+    assert.ok(await view(page).evaluate(dialog => dialog.contains(document.activeElement)));
+    await page.keyboard.press("Escape");
+    await view(page).waitFor({ state:"detached" });
+    assert.ok(await page.locator(name).evaluate(el => el === document.activeElement));
+    // The name is marked as before, and what the catalog holds is known again.
+    await page.locator(name+"[data-card=ready]").waitFor();
+    assert.ok(await page.locator(drum+" [data-art=dt]").evaluate(el => el.hasAttribute("data-active")));
+    await page.keyboard.press("Enter");
+    await viewed(page,"en");
+    for (let i = 0; !await way(page,"en").evaluate(link => link === document.activeElement); i++) { assert.ok(i < 30,"Tab never reached the link"); await page.keyboard.press("Tab"); }
+    await leads(page,"en",() => page.keyboard.press("Enter"));
   },
   async "tap opens the same card"() {
     const { page } = await home("/tr",{viewport:{width:390,height:844},isMobile:true});
     const at = await face(page,"dt");
     await page.touchscreen.tap(at.x,at.y);
-    await landed(page,"tr");
+    await leads(page,"tr",link => link.tap());
   },
   async "only other impedances are published"() {
     // A finger has no hover, so only the press can bring the answer.
     const { page } = await home("/tr",{ids:[lower,higher],viewport:{width:390,height:844},isMobile:true});
     const at = await face(page,"dt");
     await page.touchscreen.tap(at.x,at.y);
-    await stayed(page,"/tr","Katalogda henüz yok.");
-    assert.equal(await note(page).getByRole("link").getAttribute("href"),"https://global.beyerdynamic.com/p/dt-770-pro-80-ohm");
-    assert.equal(await label(page),title+" 80 Ω");
+    await stayed(page,"/tr","Katalogda henüz yok.",view(page));
+    assert.equal(await view(page).getByRole("link").getAttribute("href"),"https://global.beyerdynamic.com/p/dt-770-pro-80-ohm");
   },
   async "a mouse drag turns the drum without opening"() {
     const { page, searches } = await home("/tr");
@@ -474,7 +931,7 @@ const scenarios = {
     await quiet(page);
     assert.equal(new URL(page.url()).pathname,"/tr");
     assert.ok(searches.length <= 1);
-    assert.equal(await note(page).innerText(),"");
+    assert.deepEqual([await view(page).count(),await note(page).innerText()],[0,""]);
   },
   async "a finger drag turns, a vertical swipe scrolls, neither opens"() {
     const { page } = await home("/tr",{viewport:{width:390,height:844},isMobile:true});
@@ -488,16 +945,16 @@ const scenarios = {
     await quiet(page);
     assert.equal(await turn(page),turned);
     assert.ok(await page.evaluate(() => scrollY) > top);
-    assert.equal(new URL(page.url()).pathname,"/tr");
+    assert.deepEqual([await view(page).count(),new URL(page.url()).pathname],[0,"/tr"]);
   },
   async "an outage offers a retry"() {
     const { page, state } = await home("/en",{status:503});
     const at = await face(page,"dt");
     await page.mouse.click(at.x,at.y);
-    await stayed(page,"/en","Catalog unavailable.");
+    await stayed(page,"/en","Catalog unavailable.",view(page));
     state.status = 200;
-    await note(page).getByRole("button",{name:"Retry",exact:true}).click();
-    await landed(page,"en");
+    await view(page).getByRole("button",{name:"Retry",exact:true}).click();
+    await leads(page,"en");
   },
   async "the keyboard reaches the maker link and the retry button"() {
     const focused = page => page.evaluate(() => document.activeElement.innerText.trim());
@@ -518,6 +975,8 @@ const scenarios = {
     assert.equal(await focused(down.page),"Retry");
     // A second failure must leave the keyboard on the name, and an arrow key must not lose it either.
     await down.page.keyboard.press("Enter");
+    await stayed(down.page,"/en","Catalog unavailable.",view(down.page));
+    await down.page.keyboard.press("Escape");
     await stayed(down.page,"/en","Catalog unavailable.");
     assert.ok(await down.page.locator(name).evaluate(el => el === document.activeElement));
     await down.page.keyboard.press("Tab");
@@ -529,16 +988,29 @@ const scenarios = {
     down.state.status = 200;
     await down.page.keyboard.press("Tab");
     await down.page.keyboard.press("Enter");
-    await landed(down.page,"en");
+    await viewed(down.page,"en");
+    // What the note said is over once the catalog has answered.
+    await shut(down.page);
+    await down.page.locator(name+"[data-card=ready]").waitFor();
+    assert.equal(await note(down.page).innerText(),"");
+    await down.page.keyboard.press("Enter");
+    await leads(down.page,"en");
   },
-  async "a card withdrawn after hover does not open"() {
-    const { page, state } = await home("/tr");
+  async "a model withdrawn after hover is named as gone"() {
+    const { page, state, searches } = await home("/tr");
     const at = await face(page,"dt");
     await page.mouse.move(at.x,at.y);
     await page.locator(name+"[data-card=ready]").waitFor();
-    state.status = 503;
+    state.product = 404;
     await page.mouse.click(at.x,at.y);
-    await stayed(page,"/tr","Kataloğa ulaşılamadı.");
+    await stayed(page,"/tr","Bu ürün katalogda yok.",view(page));
+    assert.equal(await view(page).getByRole("alert").getByRole("link").getAttribute("href"),"https://global.beyerdynamic.com/p/dt-770-pro-80-ohm");
+    await shut(page);
+    // The catalog was asked once more for another product of the drawing. The next press has that answer.
+    state.product = 200;
+    await page.mouse.click(at.x,at.y);
+    await viewed(page,"tr");
+    assert.deepEqual(searches,[title,title]);
   },
   async "the outline of the maker link and the retry button stays above the round buttons"() {
     for (const [status,text] of [[200,"Katalogda henüz yok."],[503,"Kataloğa ulaşılamadı."]]) for (const width of [320,390,1280]) {
@@ -565,11 +1037,11 @@ try {
   const attempt = async key => {
     const started = Date.now();
     try { await scenarios[key](); outcomes.push({key,ok:true,ms:Date.now()-started}); }
-    catch (error) { outcomes.push({key,ok:false,ms:Date.now()-started,error:String(error.message).slice(0,600),line:error.stack?.match(/orbit-browser\.mjs:(\d+)/)?.[1]}); }
+    catch (error) { outcomes.push({key,ok:false,ms:Date.now()-started,error:String(error.message).slice(0,600),line:error.stack?.match(/(?<=orbit-browser\.mjs:)\d+/g)?.join(" ")}); }
   };
   // `published` is shared by document renders, so the scenario with another list runs alone.
   const alone = names.filter(key => key.startsWith("only other"));
-  await parallel(names.filter(key => !alone.includes(key)),4,attempt);
+  await parallel(names.filter(key => !alone.includes(key)),3,attempt);
   for (const key of alone) await attempt(key);
   assert.deepEqual(site.rejected,[]);
   assert.deepEqual(site.errors,[]);

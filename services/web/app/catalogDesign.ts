@@ -142,9 +142,9 @@ export function compareUrl(page: Page, ids: string[]) {
 
 export const cardAnchor = (id: string) => "card-" + productId(id);
 
-// Find the exact variant in the same result page that the link opens. A similar model never qualifies.
+// Find the exact variant in the same result page that its link opens. A similar model never qualifies.
 export async function findCard(reader: Pick<ReturnType<typeof catalog>, "browse">, page: Page,
-  item: { brand: string; model: string; cards?: string[] }, signal: AbortSignal) {
+  item: { brand: string; model: string; cards?: string[] }, signal = new AbortController().signal) {
   if (!item.cards) return null;
   const { lang, market, shipTo, currency } = page;
   const query = { lang, market, shipTo, currency, q: item.brand + " " + item.model };
@@ -152,7 +152,7 @@ export async function findCard(reader: Pick<ReturnType<typeof catalog>, "browse"
   const plain = (text: string) => text.toLowerCase().replace(/[ ._-]/g, "");
   const found = data!.find(({ variant }) => item.cards!.includes(variant.id) &&
     plain(variant.brand) === plain(item.brand) && plain(variant.model) === plain(item.model));
-  return found ? browseUrl(query, {}) + "#" + cardAnchor(found.variant.id) : null;
+  return found ? { id:found.variant.id, href:browseUrl(query, {}) + "#" + cardAnchor(found.variant.id) } : null;
 }
 
 export function detailUrl(page: Page, id: string) {

@@ -98,11 +98,11 @@ export function useRegistration() {
 export const memberIn = (view: Panel, last?: boolean) =>
   view.kind === "member" || (view.kind === "signed-out" || view.kind === "loading" && last === false ? false : undefined);
 
-/** The home page needs only the session and the number of saved models. A missing value means no answer. */
-export function useMember(parts?: 0 | 1) {
-  const [state, show] = useState<{ member?: boolean; saved?: number }>({});
-  useAccount(view => show(last => ({ member:memberIn(view,last.member), saved:view.kind === "member" ? view.collection?.length : undefined })), parts);
-  return state;
+/** Whether a member is here, for a page that needs only the session. A missing value means no answer. */
+export function useMember() {
+  const [member, show] = useState<boolean>();
+  useAccount(view => show(last => memberIn(view,last)), 0);
+  return member;
 }
 
 // Decorative driver assembly. It carries no model or measurement data.

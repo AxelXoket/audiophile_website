@@ -30,7 +30,7 @@ On a fine pointer, a single rim light sweeps clockwise while the card is hovered
 | `/tr/catalog` and `/en/catalog` | Search by exact code or words. Filter fit including on-ear. Save or compare. | Keep the query and reserve card space. Show a reset only for a real empty result. | A stale cursor restarts its page. Report a malformed filter response. Keep working results on a temporary filter outage. |
 | Product quick view and `/:lang/products/:id` | Show the same variant, full detail and source links. Switch products without losing the list. | Hide old media and facts before the first frame of a changed snapshot. Mark each unknown value explicitly. | Close on Escape and return focus. Hide a revoked image immediately. Offer retry on a transient error. |
 | `/:lang/compare` | Compare two to five exact variants. Preserve order and units. | Leave unknown cells marked. Offer removal or an explicit swap at six. | Explain an expired selection and refresh it. Never silently replace a column. |
-| `/:lang/login`, account pages and card bookmark | A successful sign-in opens the home page, or the section chosen before it. A guest who pressed save comes back to the same card or product page. Nothing is saved until the button is pressed again. Free members and Premium members can save. Account changes invalidate previous work. | Disable only the pending action. Keep private responses out of shared caches. | On session loss, clear private state. A late save cannot announce success for another session. |
+| `/:lang/login`, account pages and card bookmark | A successful sign-in opens the home page, or the section chosen before it. A guest who pressed save comes back to the same card or product page, and from the window of the home page to the page of that model. Nothing is saved until the button is pressed again. Free members and Premium members can save. Account changes invalidate previous work. | Disable only the pending action. Keep private responses out of shared caches. | On session loss, clear private state. A late save cannot announce success for another session. |
 
 ### Product anatomy
 
@@ -45,13 +45,13 @@ On a fine pointer, a single rim light sweeps clockwise while the card is hovered
 
 Draw every text field, list and search box with one frame. It is 48 px high with an 8 px corner, a 1 px edge of at least 3:1 and 16 px of room before the text. On a phone, the sign-in form may use less room between its rows, never a smaller field. Put the label 8 px above the field, or 4 px on that form. A pointer only colors the edge. A press or keyboard focus replaces the edge with one 2 px ring. No state moves the box or its text. A refused field takes the danger color together with its message.
 
-Every button takes its look from one block in `services/web/app/atelier.module.css`. Another rule may set the size, the place and the corner of a button, never its paint. The cover of a photo and the large model name on the home page are the only buttons without this look.
+Every button takes its look from one block in `services/web/app/atelier.module.css`. Another rule may set the size, the place and the corner of a button, never its paint. The cover of a photo, and the large model name and the drawings of the guide on the home page, are the only buttons without this look.
 
 | Form | Buttons | At rest | Under a pointer or the keyboard |
 |---|---|---|---|
 | Filled | Only the one that acts | An iridescent rim around a pale film by day and lit dark glass at night | Fine stars drift over a faint frequency line, and the film keeps its color |
 | Plain | Every other button with words | A thin iridescent rim | The same stars and frequency line |
-| Raised | A place in the menu of a section | One flat tone inside a veiled rim, with a soft shadow under it. The current place takes the ice tone, which turns to champagne at its end | The same stars and frequency line |
+| Raised | A place in the menu of a section, and the way from the window of the home page to the catalog | One flat tone inside a veiled rim, with a soft shadow under it. The current place takes the ice tone, which turns to champagne at its end | The same stars and frequency line |
 | Pressed | A chosen or pressed one | One flat ice tone inside the full rim | The same as before the press |
 | Small | An icon, or an action inside a line | A thin iridescent rim in a circle or a pill | The rim takes its full strength, without stars |
 | Final | One that deletes for good | A danger rim and danger words, with a softer rim inside a line | One soft danger tone, without stars |

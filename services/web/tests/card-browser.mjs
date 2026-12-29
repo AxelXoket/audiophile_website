@@ -404,7 +404,9 @@ const scenarios = {
       await field.fill("Half a thought");
       await row.click();
       assert.equal(await field.isVisible(),false,where);
-      await row.click();
+      // The panel reads the list again when it opens. The time of the next read counts from that answer.
+      await Promise.all([page.waitForResponse(reply => reply.url().includes("/api/v1/member-comments/")),row.click()]);
+      await settle(page);
       assert.equal(await field.inputValue(),"Half a thought",where);
       // The conversation ends under the reader, who types on. The next space must not hide the reason.
       await field.focus();

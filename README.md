@@ -39,6 +39,7 @@ The site is live at [audiophilecatalog.com](https://audiophilecatalog.com). It r
 - **Page numbers.** The catalog leads back and on by number, and a row of the wide list opens its model from any empty place.
 - **Quiet pages.** An open page asks every 15 seconds whether its content still holds and redraws only what has changed. A look at another tab leaves everything in place.
 - **Video in place.** A review plays in the card, in the quick view and on the page of the product, one at a time and only after a press.
+- **Quick view on the home page.** A press on a drawing opens its window there, with a button that shows the model in the catalog.
 - **One press, one wait.** A bookmark, a comment and each button of the account page wait for their own request alone.
 
 27 December 2026:

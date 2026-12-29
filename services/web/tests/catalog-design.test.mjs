@@ -165,7 +165,8 @@ test("A drawing opens only the exact variant that the linked result page contain
   const reader = rows => ({ browse:async (...args) => { asked.push(args); return { data:rows }; } });
   const find = (rows, item = drawing) => findCard(reader(rows), {...choice, after:"cursor", form:["in-ear"]}, item, signal);
 
-  const href = await find([...others, variant(card)]);
+  const { id, href } = await find([...others, variant(card)]);
+  assert.equal(id, card);
   const url = new URL(href, "https://catalog.example");
   assert.equal(url.pathname, "/tr/catalog");
   assert.equal(url.hash, "#" + cardAnchor(card));
@@ -173,7 +174,8 @@ test("A drawing opens only the exact variant that the linked result page contain
   assert.deepEqual(opened, { market:"TR", shipTo:"TR", currency:"TRY", q:"beyerdynamic DT 770 PRO" });
   assert.deepEqual(asked, [[{ ...opened, lang:"tr" }, signal]]);
 
-  assert.ok((await find([...others, variant(region)])).endsWith("#" + cardAnchor(region)), "a regional barcode leads to its own card");
+  const regional = await find([...others, variant(region)]);
+  assert.ok(regional.id === region && regional.href.endsWith("#" + cardAnchor(region)), "a regional barcode leads to its own card");
   assert.equal(await find(others), null, "32 and 250 ohm are different products");
   assert.equal(await find([]), null);
   assert.equal(await find([variant(card, "DT 770 PRO X")]), null, "a wrong barcode must not open another model");

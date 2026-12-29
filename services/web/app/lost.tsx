@@ -48,7 +48,7 @@ export default function Languages() {
 // A missing page keeps the header. Any other failure gets the page for a failed one.
 export function ErrorBoundary() {
   const error = useRouteError(), tr = useOutletContext<string>() === "tr";
-  const { member } = useMember(0);
+  const member = useMember();
   if (!isRouteErrorResponse(error) || error.status !== 404) return <Broken tr={tr}/>;
   return <div className={s.site}>
     <Masthead tr={tr} place="elsewhere" other={tr ? "/en" : "/tr"} member={member}/>

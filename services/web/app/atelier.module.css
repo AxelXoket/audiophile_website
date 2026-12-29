@@ -516,9 +516,12 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
 .specs dt{color:var(--sub)}
 .proofs a{display:block;font-weight:400}
 .controls .save{position:relative;inset:auto}
-.controls>[aria-pressed]:not(.save){padding-inline:16px}
+.controls>:is([aria-pressed]:not(.save),.raised){padding-inline:16px}
 .controls .primary{flex:1}
 .controls>a{display:inline-flex;align-items:center;min-height:44px}
+.controls>.raised{gap:8px;text-decoration:none;font-weight:500}
+/* Beside a longer button the last one keeps its words on one line, and takes a line of its own where they do not fit. */
+.controls>.raised~.primary{white-space:nowrap}
 .wave{background:var(--ground);display:grid;place-items:center;min-height:inherit}
 .wave [data-signal]{width:min(82%,540px);height:156px}
 [data-signal]{position:relative;display:block;min-width:0}
@@ -649,7 +652,8 @@ html[data-theme=dark] body:has(.site){background:#0e0e10}
   .grid[data-list=false] li:is(:nth-child(odd):not(:has([data-open]:not([data-front]))):has(+li [data-open]:not([data-front])),:nth-child(odd):has([data-open]:not([data-front]))+li){visibility:hidden}
   .meta{margin:0 10px;font-size:12px}.meta button svg,.pick span{display:none}
   .meta .pick{width:36px;min-height:36px;padding:0;justify-content:center;--reach:-5px}
-  .controls>:is(.primary,[aria-pressed]:not(.save)){padding-inline:12px}
+  .controls>:is(.primary,[aria-pressed]:not(.save),.raised){padding-inline:12px}
+  .controls>.raised svg{display:none}
   .grid[data-list=true] .tile{min-block-size:0;grid-template-columns:34% minmax(0,1fr) 52px}
   .grid[data-list=true] .photo{grid-row:1/4;align-self:stretch}.grid[data-list=true] .facts{grid-column:2/4}
   .grid[data-list=true] .title{grid-column:2/4}

@@ -1,22 +1,25 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useOutletContext, useParams } from "react-router";
-import { Masthead } from "./CatalogViews";
+import { LibraryAlert, Masthead, useLibrary } from "./CatalogViews";
 import { Icon } from "./Icons";
-import { browseUrl } from "./catalogDesign";
+import { browseUrl, detailUrl } from "./catalogDesign";
 import { homeMarket, siteLead, workspaceUrl } from "./journey";
 import { Pending, refusals } from "./Pending";
-import { useDeparture, useMember, useRegistration } from "./Studio";
+import { useDeparture, useRegistration } from "./Studio";
 import s from "./atelier.module.css";
 import c from "./studio.module.css";
+import { useDrafts } from "./Comments";
 import { Artwork, Cylinder } from "./Cylinder";
-import { features, models } from "./illustrations";
+import { HomeView, useCards } from "./HomeView";
+import { features, models, type Model } from "./illustrations";
 import u from "./landing.module.css";
 
 // Each guide part names its drawing, so a change in either list cannot put another picture there.
 function drawing(key: string) {
   const found = [...models,...features].find(item => item.key === key);
   if (!found) throw new Error("Unknown drawing " + key);
-  return found;
+  // Two drawings of one model open the same card.
+  return { ...found, cards:found.cards ?? models.find(item => item.source === found.source)?.cards };
 }
 
 export default function Home() {
@@ -25,7 +28,18 @@ export default function Home() {
   const lang = tr ? "tr" : "en";
   const market = homeMarket(lang);
   const [leaving, leave] = useDeparture();
-  const { member, saved } = useMember(), open = useRegistration();
+  const open = useRegistration();
+  // A guest who signs in to save returns to the page of that model.
+  const library = useLibrary(true,id => detailUrl(market,id)), { signedIn:member, count:saved } = library;
+  // The quick view opens from the drum or from one drawing of the guide. A save that is refused after it closed is told there, by the name of its model.
+  const [shown, show] = useState<{ place: string; model: Model }>(), { current:seen } = useRef(new Map<string, typeof shown>());
+  const cards = useCards(market), drafts = useDrafts();
+  const opens = (place: string) => (model: Model) => show({ place, model });
+  function told(place: string) {
+    const ids = library.refused.filter(id => seen.get(id)?.place === place);
+    return !shown && !!ids.length && <LibraryAlert library={library} tr={tr} ids={ids} name={ids.map(id => seen.get(id)!.model.name).join(", ")}
+      back={button => button.closest("section")!.querySelector("button")!.focus({ preventScroll:true })}/>;
+  }
   const filters = useRef<HTMLDetailsElement>(null);
   const catalog = browseUrl(market, {});
   const routes = [
@@ -82,11 +96,11 @@ export default function Home() {
     }
     return () => observer.disconnect();
   }, []);
-  return <div className={s.site+" "+u.landing}>
+  return <><div className={s.site+" "+u.landing}>
     <Masthead tr={tr} place="home" other={tr ? "/en" : "/tr"} member={member}/>
     <div className={u.paper}>
       <div className={u.scene}>
-        <Cylinder page={market}/>
+        <Cylinder tr={tr} held={!!shown} find={cards.find} show={opens("drum")}>{told("drum")}</Cylinder>
         <div className={u.lead}>
           <span className={c.eyebrow+" "+u.kicker}>{tr ? "Bağımsız kulaklık rehberi" : "Independent headphone guide"}</span>
           <h1>{tr ? "Sesini" : "Find your"} <em>{tr ? "bul." : "sound."}
@@ -136,12 +150,13 @@ export default function Home() {
     <div id="guide" ref={sections} className={u.stories}>
       {stories.map(([model,href,subject,title,body,link],i) =>
         <section key={model.key} className={u.story}>
-          <Artwork model={model} tr={tr}/>
+          <Artwork model={model} tr={tr} open={() => opens(subject)(model)}/>
           <div>
             <span className={c.eyebrow}>0{i+1} / {subject}</span>
             <h2>{title}</h2>
             <p>{body}</p>
             <a href={href}>{link}<Icon name="arrow"/></a>
+            {told(subject)}
           </div>
         </section>)}
     </div>
@@ -158,5 +173,6 @@ export default function Home() {
         <a href={"/"+lang+"/assistant"}>{tr ? "Asistan önizlemesi" : "Assistant preview"}</a>
         <a href={"/"+lang+"/privacy"}>{tr ? "Verilerim" : "Privacy"}</a></footer>
     </div>
-  </div>;
+  </div>{shown && <HomeView model={shown.model} cards={cards} page={market} library={library} drafts={drafts}
+    close={() => show(undefined)} stands={id => { seen.set(id,shown); }}/>}</>;
 }

@@ -254,8 +254,9 @@ type Wish = { saved: boolean; page: Page; early?: true; refused?: true };
 
 /** The member's collection, read once for a page. A card, the quick view and a product page save through it. Each press is the matter of its
  * own mark: the others, the top bar and the list they came from stay as they are. The top bar and the comments take their session from here
- * too. A page without `marks` reads nothing else. */
-export function useLibrary(marks = true) {
+ * too. A page without `marks` reads nothing else. Sign-in returns to `place`: this page and, on the catalog, the card of the pressed model.
+ * The address rule writes the place again from its parts and keeps a card for the catalog only. */
+export function useLibrary(marks = true, place = (id: string) => location.pathname + location.search + "#" + cardAnchor(id)) {
   const [panel, show] = useState<Panel>({ kind:"loading" });
   const [, redraw] = useState(0);
   const { current:wishes } = useRef(new Map<string, Wish>()), news = useRef(0), member = useRef<boolean>(undefined);
@@ -281,10 +282,8 @@ export function useLibrary(marks = true) {
     if (wish) wishes.set(id,wish); else wishes.delete(id);
     redraw(value => value + 1);
   }
-  // Sign-in returns to this page and, on the catalog, to the card of the pressed model.
-  // The address rule writes the place again from its parts and keeps a card for the catalog only.
   const enter = (id: string, page: Page) =>
-    location.assign(entryUrl("login", { area:"account", page, ids:[], back:location.pathname + location.search + "#" + cardAnchor(id) }));
+    location.assign(entryUrl("login", { area:"account", page, ids:[], back:place(id) }));
   async function send(id: string, wanted: boolean, page: Page) {
     const wish: Wish = { saved:wanted, page };
     keep(id,wish);
@@ -304,13 +303,13 @@ export function useLibrary(marks = true) {
     void send(id,!has(id),page);
   }
   // Nobody knows who is here until the account answers. A guest has no login, and that is known as well.
-  return { has, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, failed:refused.length && news.current, signedIn:member.current,
+  return { has, count:collection?.length, waits:(id: string) => !!wish(id), early:(id: string) => !!wish(id)?.early, toggle, offline, guest, refused:refused.map(([id]) => id), failed:refused.length && news.current, signedIn:member.current,
     login:guest ? null : panel.kind === "member" ? controller.current?.login() : undefined,
     /** Asks again who reads. What is on the page stays until another login answers. */
     renew() { void controller.current?.renew(); },
-    retry() {
+    retry(only?: string[]) {
       if (offline) void controller.current?.refresh();
-      else for (const [id,{ saved, page }] of refused) if (guest) enter(id,page); else void send(id,saved,page);
+      else for (const [id,{ saved, page }] of refused) if (only && !only.includes(id)) continue; else if (guest) enter(id,page); else void send(id,saved,page);
     } };
 }
 
@@ -338,13 +337,16 @@ export function Save({ library, id, name, page, tr }: { library: Library; id: st
 const intoView = (words: HTMLElement | null) => words?.parentElement?.scrollIntoView({ block:"nearest" });
 
 /** Says which of the two failed, the reading of the collection or a change to it, with the way to ask again.
-    Near the pressed button, a refused change scrolls into view. A failed reading waits where it is: nobody pressed anything. */
-export function LibraryAlert({ library, tr, near }: { library: Library; tr: boolean; near?: boolean }) {
+    Near the pressed button, a refused change scrolls into view. A failed reading waits where it is: nobody pressed anything.
+    Words for some models alone take their `ids`, and a `name` where the model does not stand beside them. `back` takes the focus of the button, which leaves with a press. */
+export function LibraryAlert({ library, tr, near, ids, name, back }: {
+  library: Library; tr: boolean; near?: boolean; ids?: string[]; name?: string; back?: (button: HTMLElement) => void;
+}) {
   // Every refusal is news again, so it brings new words. The button beside them stays, with the keyboard on it.
   return (library.offline || !!library.failed) && <p role="alert">
-    <span key={library.failed} ref={near && library.failed ? intoView : undefined}>
+    <span key={library.failed} ref={near && library.failed ? intoView : undefined}>{name && name + " · "}
       {library.offline ? tr ? "Koleksiyon alınamadı." : "Collection unavailable." : tr ? "Koleksiyon güncellenemedi." : "Unable to update collection."}</span>{" "}
-    <button type="button" onClick={library.retry}>{retryName(tr)}</button></p>;
+    <button type="button" onClick={event => { back?.(event.currentTarget); library.retry(ids); }}>{retryName(tr)}</button></p>;
 }
 
 /** The models chosen for a comparison. The tab keeps them from page to page. */
@@ -410,7 +412,8 @@ export function Modal({ title, children, close, tr, move }: {
     };
   }, []);
   return <dialog className={s.modal} ref={node} aria-label={title} onCancel={e => { e.preventDefault(); close(); }}
-    onClick={event => { if (event.target === node.current) close(); }}
+    // The second press of a double one opened the window with its first and is not meant for it.
+    onClick={event => { if (event.target === node.current && event.detail < 2) close(); }}
     onKeyDown={e => {
       if (move && canNavigate(e)) {
         e.preventDefault();
@@ -432,8 +435,9 @@ export const Saved = ({ id, name, query }: Detail & { name: string }) =>
   <Save library={use(Shared).library} id={id} name={name} page={query} tr={query.lang === "tr"}/>;
 
 /** A product with a display deadline of its own. Another one never takes over the place of this one: each has its own card and its own view.
- * `room` is the part that stays while the product is read again. It fills the place of what left, so the reader keeps the place. */
-function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: RefObject<HTMLElement | null>) {
+ * `room` is the part that stays while the product is read again. It fills the place of what left, so the reader keeps the place.
+ * Without an `id` the model is still being looked for. */
+function useProduct(id: string | undefined, { lang, market, shipTo, currency }: Page, room: RefObject<HTMLElement | null>) {
   const { snapshot } = use(Shared);
   const [answer, setAnswer] = useState<{ record?: Product | null; missing?: boolean; outdated?: boolean }>({});
   const [enter, start] = useState(true);
@@ -442,6 +446,7 @@ function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: 
   // A player that runs keeps its place while the words above it are away.
   const held = useRef<number>(undefined), stands = () => room.current?.querySelector("iframe")?.getBoundingClientRect().top;
   useEffect(() => {
+    if (!id) return;
     let ready = false;
     const stop = watch.current = watchDisplay(async signal => {
       const client = catalog(location.origin), current = await client.product({ lang, market, shipTo, currency }, id, signal);
@@ -452,9 +457,13 @@ function useProduct(id: string, { lang, market, shipTo, currency }: Page, room: 
       setAnswer({ record:page ? page.data : error ? null : undefined, missing:error instanceof CatalogError && error.status === 404 });
       if (error || !ready && !page) start(false);
     });
-    const timer = setTimeout(() => start(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 540);
-    return () => { clearTimeout(timer); stop(); };
+    return stop;
   }, [id, lang, market, shipTo, currency, attempt]);
+  // The window comes in once, whenever its answer comes.
+  useEffect(() => {
+    const timer = setTimeout(() => start(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 540);
+    return () => clearTimeout(timer);
+  }, []);
   // The list has seen another state of the catalog than this answer, and something may have been taken back. What stands here leaves in the
   // same frame and is read again.
   useLayoutEffect(() => {
@@ -600,10 +609,14 @@ function CardStory({ id, name, query, expand }: Detail & { name: string; expand:
   </>;
 }
 
-export function QuickView({ id, query, href, children }: Detail & { href: string; children: ReactNode }) {
+/** `notice` stands under the buttons, and `beyond` beside the words for a product that has left the catalog, of which `missed` hears. */
+export function QuickView({ id, query, href, children, notice, beyond, missed }: Omit<Detail, "id"> & {
+  id?: string; href: string; children: ReactNode; notice?: ReactNode; beyond?: ReactNode; missed?: () => void;
+}) {
   const tr = query.lang === "tr", { library, drafts } = use(Shared);
   const panel = useRef<HTMLDivElement>(null), room = useRef<HTMLDivElement>(null);
   const { record, missing, clip, enter, retry } = useProduct(id,query,room);
+  useEffect(() => { if (missing) missed?.(); }, [missing]);
   const phase = record === null ? "error" : !record || enter ? "loading" : "ready";
   // The product can leave for a while. The conversation next to it stays, with its draft.
   const [met, meet] = useState(false);
@@ -622,17 +635,17 @@ export function QuickView({ id, query, href, children }: Detail & { href: string
   const product = phase === "ready" && record;
   return <div ref={panel} className={met || product ? s.details : undefined}>
     {product ? <div className={s.stage}><Gallery product={product} tr={tr}/></div> : phase === "error" ? <div className={s.empty} role="alert">
-      <Unavailable missing={missing} retry={retry} tr={tr}/>
+      <Unavailable missing={missing} retry={retry} tr={tr}/>{missing && beyond}
     </div> : <div role="status" className={s.wave} aria-label={tr ? "Yükleniyor" : "Loading"}><Signal/></div>}
     {(met || product) && <div className={s.copy} tabIndex={0} role="region" aria-label={tr ? "Ürün bilgileri" : "Product information"}>
       {product && <><span className={s.brand} lang="en">{product.variant.brand}</span><h2>{product.variant.model}</h2>
         <Specs product={product} tr={tr}/><Lowest item={product} tr={tr}/>{(product.listPrice || !!product.editorial?.length) && <ListPrice price={product.listPrice} tr={tr}/>}
         <div className={s.controls}>{children}<a className={s.primary} href={href}>
-          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div></>}
+          {tr ? "Ürünü incele" : "View product"}<Icon name="expand" size={17}/></a></div>{notice}</>}
       <div ref={room} className={c.folds}>
         {product && <Story product={product} tr={tr}/>}
         <VideoReview clip={clip} tr={tr}/>
-        <Comments product={id} drafts={drafts} reader={library} tr={tr}/>
+        <Comments product={id!} drafts={drafts} reader={library} tr={tr}/>
       </div>
     </div>}
   </div>;
