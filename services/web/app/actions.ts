@@ -1,5 +1,5 @@
 import type { components, operations } from "./accounts.generated";
-import { AccountError, ReservationDeclined, check, createAccount, destination, exact, identifier, integer, member, researchId,
+import { AccountError, ReservationDeclined, address, check, createAccount, destination, either, exact, identifier, integer, member, researchId,
   preference, preferenceOptions, unique, uuid, validDate, watch, watchTopics } from "./account.ts";
 import { broadcast } from "./access.ts";
 import { evidenceLifetime, saleContext, states, validateJob, watchJob } from "./research.ts";
@@ -248,9 +248,8 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
     async setup() {
       enrollment = undefined;
       const result = await data<{ uri: string; enrollment: string }>(await request("authenticator/setup", "POST"));
-      check(typeof result?.uri === "string" && URL.canParse(result.uri) &&
-        typeof result.enrollment === "string" && result.enrollment.length > 0 && result.enrollment.length < 1024);
-      const uri = new URL(result.uri);
+      const uri = address(result?.uri);
+      check(uri && typeof result.enrollment === "string" && result.enrollment.length > 0 && result.enrollment.length < 1024);
       const secret = uri.searchParams.get("secret");
       check(uri.protocol === "otpauth:" && uri.host === "totp" && !uri.username && !uri.password &&
         secret && /^[A-Z2-7]{32}$/.test(secret) && uri.searchParams.getAll("secret").length === 1 &&
@@ -341,12 +340,13 @@ export function actions(session: Session, lock?: (busy: boolean) => void, memory
       const controller = new AbortController();
       streams.set(id, controller);
       try {
-        await watchJob(id, AbortSignal.any([signal, controller.signal]), receive, session.send, after);
+        await watchJob(id, either(signal, controller.signal), receive, session.send, after);
       } catch (error) {
         if (error instanceof AccountError && error.status === 401) session.end();
         if (error instanceof AccountError && error.status === 403) await session.recheck();
         throw error;
       } finally {
+        controller.abort();
         if (streams.get(id) === controller) streams.delete(id);
       }
     }

@@ -1,4 +1,4 @@
-import { exact, integer, uuid, validDate, type Login } from "./account.ts";
+import { either, exact, integer, uuid, validDate, type Login } from "./account.ts";
 import type { components } from "./accounts.generated";
 
 type Schemas = components["schemas"];
@@ -38,7 +38,7 @@ export function readThread(value: unknown, member: boolean, parent: string | nul
 /** The conversation about one product. It speaks in the name of the login that `who` gives, and as a guest without one. */
 export function discussion(product: string, send: typeof fetch, lifetime: AbortSignal, who: () => Login | null, expired?: () => void) {
   const scope = new AbortController();
-  const signal = AbortSignal.any([lifetime, scope.signal]);
+  const signal = either(lifetime, scope.signal);
   let timer: ReturnType<typeof setTimeout>, ends = Infinity;
   signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   const path = "comments/" + encodeURIComponent(product);
@@ -46,7 +46,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
   const expire = () => { scope.abort(); expired?.(); };
   async function call(route: string, change?: Write) {
     signal.throwIfAborted();
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]), session = who();
+    const deadline = either(signal, AbortSignal.timeout(8000)), session = who();
     const headers = new Headers();
     if (session) headers.set("X-Session-Scope", session.tag);
     if (change) {
@@ -81,7 +81,7 @@ export function discussion(product: string, send: typeof fetch, lifetime: AbortS
       const query = new URLSearchParams();
       if (parent) query.set("parent", parent);
       if (after) query.set("after", after);
-      const member = !!who(), route = (member ? "member-" : "") + path + (query.size ? "?" + query : "");
+      const member = !!who(), route = (member ? "member-" : "") + path + (parent || after ? "?" + query : "");
       const start = performance.now();
       const wall = Date.now();
       const response = await call(route);

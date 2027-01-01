@@ -46,6 +46,23 @@ export function check(ok: unknown, status = 502): asserts ok {
 export const integer = (x: unknown, min = 0) => typeof x === "number" && Number.isSafeInteger(x) && x >= min;
 export const unique = (values: unknown[]) => new Set(values).size === values.length;
 
+/** Ends with the first of its signals, for the reason of that one. Safari has AbortSignal.any since 17.4 and an older iPhone stays on 16. */
+export function either(...signals: AbortSignal[]) {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const first = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) first.abort(signal.reason);
+    signal.addEventListener("abort", () => first.abort(signal.reason), { signal: first.signal });
+  }
+  return first.signal;
+}
+
+/** The address in a text, or null when the text is none. URL.canParse and URL.parse are newer than an older iPhone. */
+export function address(text: unknown) {
+  try { return typeof text === "string" ? new URL(text) : null; }
+  catch { return null; }
+}
+
 function account(value: unknown): Account | null {
   if (!object(value) || (value.plan !== "free" && value.plan !== "premium")
       || typeof value.csrfToken !== "string" || !value.csrfToken.trim()) return null;
@@ -295,7 +312,7 @@ export function createAccount(send: typeof fetch, show: (view: Panel) => void, p
     // This one read asks who is here now, so it names no login.
     if (binding && !(method === "GET" && path === "/api/v1/me")) headers.set("X-Session-Scope", binding);
     const limit = AbortSignal.timeout(12000);
-    const response = await send(path, { method, signal: stays ? limit : AbortSignal.any([signal, limit]), keepalive: stays, headers, credentials: "same-origin",
+    const response = await send(path, { method, signal: stays ? limit : either(signal, limit), keepalive: stays, headers, credentials: "same-origin",
       mode: "same-origin", redirect: "error", cache: "no-store", body: body && JSON.stringify(body) });
     signal.throwIfAborted();
     if (response.status === 401) {

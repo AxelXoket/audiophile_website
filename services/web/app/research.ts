@@ -1,7 +1,7 @@
 import { condition, secureLink } from "./catalog.ts";
 import { createParser } from "eventsource-parser";
 import type { components } from "./accounts.generated";
-import { AccountError, check, destination, exact, identifier, integer, member, object, researchId, unique, validDate } from "./account.ts";
+import { AccountError, check, destination, either, exact, identifier, integer, member, object, researchId, unique, validDate } from "./account.ts";
 
 type Job = components["schemas"]["JobStatus"];
 export const states = ["Queued", "Running", "Completed", "Failed", "Interrupted", "Cancelled"];
@@ -116,7 +116,7 @@ export async function watchJob(id: string, signal: AbortSignal, onStatus: (item:
     if (stream && after) headers.set("Last-Event-ID", id + ":" + after);
     const response = await send(path + (stream ? "/events" : ""), {
       method: "GET", headers, credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(stream ? 135000 : 10000)])
+      signal: either(signal, AbortSignal.timeout(stream ? 135000 : 10000))
     });
     signal.throwIfAborted();
     if (!response.headers.get("cache-control")?.split(",").some(v => v.trim() === "no-store"))

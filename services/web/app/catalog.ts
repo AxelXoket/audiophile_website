@@ -1,6 +1,6 @@
 import { frameGeometry } from "./frame.ts";
 import { connectorLabel, isConnection } from "./connections.ts";
-import { exact, validDate } from "./account.ts";
+import { address, either, exact, validDate } from "./account.ts";
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./catalog.generated";
 
@@ -133,9 +133,8 @@ export function productId(value: unknown) {
 }
 
 export function secureLink(value: unknown) {
-  if (typeof value !== "string" || !value.startsWith("https://") || !URL.canParse(value)) return false;
-  const url = new URL(value);
-  return !url.username && !url.password;
+  const url = typeof value === "string" && value.startsWith("https://") ? address(value) : null;
+  return !!url && !url.username && !url.password;
 }
 
 function photoEntry(photo: NonNullable<components["schemas"]["Product"]["photo"]>, id: string) {
@@ -307,7 +306,7 @@ export const readOrigin = () => process.env.CATALOG_ORIGIN || process.env.BFF_OR
 /** The requests of one read. Each has the tag of its answer, or none when it brought no answer. A comparison also names its models. */
 export type Asked = { path: string; tag: string | null; body?: string }[];
 const plain = { credentials: "omit", redirect: "error", cache: "no-store" } as const;
-const within = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+const within = (signal: AbortSignal) => either(signal, AbortSignal.timeout(8000));
 
 /** Whether the catalog would give the same answers now. Undefined when the tags cannot tell. The questions are short, and so are the answers to them. */
 export async function unchanged(asked: Asked, signal: AbortSignal, send: typeof fetch = fetch) {

@@ -1,5 +1,5 @@
 import type { paths } from "./accounts.generated";
-import { AccountError } from "./account.ts";
+import { AccountError, either } from "./account.ts";
 
 type Action = "/auth/login" | "/auth/register" | "/auth/verify-email" | "/auth/factor" | "/auth/password/forgot" | "/auth/password/reset";
 // A new registration code has no body: the server knows the address from its own cookie.
@@ -35,7 +35,7 @@ export function broadcast() {
 }
 
 async function privateFetch(send: typeof fetch, path: string, signal: AbortSignal, init?: RequestInit, patience = 12000) {
-  const res = await send(path, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
+  const res = await send(path, { ...init, signal: either(signal, AbortSignal.timeout(patience)),
     mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error" });
   signal.throwIfAborted();
   if (!res.headers.get("cache-control")?.split(",").some(v => v.trim().toLowerCase() === "no-store"))

@@ -8,6 +8,7 @@ import { homeAddress, homeMarket, keepList } from "./journey";
 import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, snapshotOf, publicQuery, readOrigin, valueLimit, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, weights, type Field } from "./catalogDesign";
+import { either } from "./account.ts";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
 import { CardInside, Compare, Connections, Full, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Saved, Shared, useChosen, useLibrary } from "./CatalogViews";
@@ -139,7 +140,7 @@ function Filters({ query, brands, forms, offered, total, snapshot, open, close, 
     if (!picked || !address || address === count.address && snapshot === count.snapshot) return;
     if (address === here) return tell({ address, snapshot, total });
     const request = new AbortController(), question = { ...picked, limit:1 };
-    const timer = setTimeout(() => catalog(location.origin).browse(question, AbortSignal.any([request.signal, AbortSignal.timeout(3000)]))
+    const timer = setTimeout(() => catalog(location.origin).browse(question, either(request.signal, AbortSignal.timeout(3000)))
       .then(page => tell({ address, snapshot, total:page.total }), () => { if (!request.signal.aborted) tell({ address, snapshot }); }), 250);
     return () => { clearTimeout(timer); request.abort(); };
   }, [address, snapshot]);

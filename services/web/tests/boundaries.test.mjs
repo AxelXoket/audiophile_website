@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { either } from "../app/account.ts";
 import { catalog, parsePage } from "../app/catalog.ts";
 import { watchJob } from "../app/research.ts";
 
@@ -16,6 +17,18 @@ const stream = (sequence, time = "2026-12-19T00:00:00Z") => {
 const gone = () => new Response(null, { status: 410, headers });
 const done = () => new Response(null, { status: 204, headers });
 const instant = () => Promise.resolve();
+
+test("without AbortSignal.any a request still ends with the first of its signals, for the reason of that one", () => {
+  const { any } = AbortSignal, page = new AbortController(), limit = new AbortController();
+  delete AbortSignal.any;
+  try {
+    const both = either(page.signal, limit.signal);
+    assert.equal(both.aborted, false);
+    limit.abort("too late");
+    page.abort("left");
+    assert.deepEqual([both.aborted, both.reason, either(new AbortController().signal, page.signal).reason], [true, "too late", "left"]);
+  } finally { AbortSignal.any = any; }
+});
 
 test("resume waits five times without resubmitting work", async () => {
   const waits = [], methods = [];
