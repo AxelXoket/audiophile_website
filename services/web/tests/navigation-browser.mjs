@@ -2092,12 +2092,12 @@ check("the stock choice opens the filter form",async () => {
 // What the renderer asks before it draws the filter form. `held` lists the groups that a model can answer, and `fail` answers a group in another way.
 const facts = (held,{price = null,fail = {},asked = []} = {}) => (url,request) => {
   if (url.searchParams.get("limit") !== "1") return undefined;
-  const group = ["inStock","driver","enclosure","maxWeight"].find(key => url.searchParams.has(key));
+  const group = everyFact.find(key => url.searchParams.has(key));
   asked.push(url.pathname+" "+[...url.searchParams].map(pair => pair.join("=")).sort().join(" "));
   const { headers, json } = productReply(url,{id:"none",brand:"Studio",model:"None",form:"over-ear"});
   return fail[group]?.() ?? Response.json({...json,data:held.includes(group) ? [{...json.data,lowestTotal:group === "inStock" ? price : null}] : []},{headers});
 };
-const everyFact = ["inStock","driver","enclosure","maxWeight"], everyField = ["inStock","brand","form","driver","enclosure","maxWeight","maxTotal"];
+const everyFact = ["inStock","connection","driver","enclosure","maxWeight"], everyField = ["inStock","brand","form","connection","driver","enclosure","maxWeight","maxTotal"];
 // Each form opens in a market of its own, because the renderer keeps what it has learned about a market.
 let markets = 0;
 const ownMarket = () => "?market=TR&shipTo="+String.fromCharCode(65+markets/26,65+markets++%26)+"&currency=TRY";
@@ -2126,7 +2126,7 @@ check("the filter form asks only what some model can answer, and keeps a choice 
     assert.deepEqual(await filterForm(lang,facts([],{asked}),place),{names:["brand","form"],marked:[],sorts:0,left:undefined},lang+" no data");
     // One question for each group, for one model and for every value, in the market of the page.
     const question = (place,...more) => "/api/v1/products "+[...place,"lang="+lang,"limit=1",...more].sort().join(" ");
-    const questions = place => [question(place,"inStock=true","sort=price-asc"),question(place,"maxWeight=1000000"),
+    const questions = place => [question(place,"inStock=true","sort=price-asc"),question(place,"maxWeight=1000000"),question(place,"connection=wireless"),
       ...["driver","enclosure"].map(key => question(place,...Object.keys(options[key]).map(value => key+"="+value)))].sort();
     assert.deepEqual(asked.splice(0).sort(),questions(named),lang+" questions");
     // An old address still shows its choices, and each can be taken back. It narrows no question.
@@ -2137,9 +2137,9 @@ check("the filter form asks only what some model can answer, and keeps a choice 
       await page.waitForURL(url => !url.searchParams.has("driver"));
       return [...new URL(page.url()).searchParams.keys()].sort();
     });
-    assert.deepEqual([old.names,old.marked.sort(),old.sorts,old.left],[everyField.filter(name => name !== "enclosure"),
+    assert.deepEqual([old.names,old.marked.sort(),old.sorts,old.left],[everyField.filter(name => !["connection","enclosure"].includes(name)),
       ["brand=studio","driver=planar","inStock=true","maxTotal=900","maxWeight=300"],1,["currency","market","shipTo","sort"]],lang+" old address");
-    assert.deepEqual(asked.slice(0,4).sort(),questions(["market=DE","shipTo="+(lang === "tr" ? "FR" : "IT"),"currency=EUR"]),lang+" questions of an old address");
+    assert.deepEqual(asked.slice(0,5).sort(),questions(["market=DE","shipTo="+(lang === "tr" ? "FR" : "IT"),"currency=EUR"]),lang+" questions of an old address");
   }
 });
 check("each group of the filter form returns with the first model that has its fact",async () => {
@@ -2173,7 +2173,7 @@ const panelWords = { tr:{open:"Filtreler",show:n => n+" modeli göster",none:"Bu
   en:{open:"Filters",show:n => "Show "+n+(n === 1 ? " model" : " models"),none:"No model matches",apply:"Apply filters",clear:"Clear",chosen:n => n+" chosen",many:"Choose at most 16 brands",weight:"Maximum weight (g)",shut:"Close"} };
 /** Opens the panel and gives short ways to its parts. The renderer has learned that weights and drivers can be asked. */
 const panelOn = async (lang,options,answer,more = "") => {
-  const place = ownMarket()+more, server = facts(["inStock","driver","enclosure","maxWeight"]), w = panelWords[lang]; await learn("/"+lang+"/catalog"+place,server);
+  const place = ownMarket()+more, server = facts(everyFact), w = panelWords[lang]; await learn("/"+lang+"/catalog"+place,server);
   const {ctx,page} = await open("guest",{server,...options},"/"+lang+"/catalog"+place,answer); await page.locator("article").first().waitFor();
   // The document of the page counts nothing. The list that the browser reads does.
   await conceal(page,true); await conceal(page,false); await page.waitForTimeout(100);

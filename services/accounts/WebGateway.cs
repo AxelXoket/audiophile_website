@@ -155,7 +155,7 @@ internal static class WebGateway
             var list = kind == "html" && path.EndsWith("/catalog", StringComparison.Ordinal);
             var priced = detail || compare || list;
             bool Read(string key) => key is "market" or "shipTo" or "currency" or
-                "brand" or "form" or "driver" or "enclosure" or "maxWeight" or "maxTotal" or
+                "brand" or "form" or "driver" or "enclosure" or "connection" or "maxWeight" or "maxTotal" or
                 "inStock" or "sort" or "limit" or "after" or "q" ||
                 kind == "json" && key is "lang" or "sourceCurrency" || (kind == "json" || list) && key == "page" ||
                 compare && key == "id" || detail && key == "sourceCurrency" ||

@@ -57,7 +57,7 @@ The site is live at [audiophilecatalog.com](https://audiophilecatalog.com). It r
 
 **Catalog**
 
-- [Browse, search and filter](services/public-api/README.md#paging-and-filters) by brand, form, driver, enclosure, weight, stock and delivered price.
+- [Browse, search and filter](services/public-api/README.md#paging-and-filters) by brand, form, connection, driver, enclosure, weight, stock and delivered price.
 - Open a card to read its specifications without leaving the list. Its description, opinions, video and comments wait in panels, and several cards stay open side by side.
 - Compare two to five models side by side, with one of them as the reference.
 - Turn the spiral of 24 illustrated headphones on the home page and open a model from it.

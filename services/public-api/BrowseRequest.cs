@@ -17,6 +17,11 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Page { get; init; }
 
+    /// <summary>"wired" or "wireless".</summary>
+    public string[] Connections { get; init; } = [];
+
+    public SearchWords Asked { get; } = SearchWords.Read(Text);
+
     private static BadHttpRequestException Invalid() => new("Invalid catalog page.", 422);
 
     public static BrowseRequest Parse(CatalogQuery context, IQueryCollection query, bool facets)
@@ -45,7 +50,7 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
         string text = query["q"].ToString().Normalize().Trim();
         var request = new BrowseRequest(context.Lang, text, CatalogQuery.SearchTerm(text), Choices("brand"),
             Choices("form"), Choices("driver"), Choices("enclosure"), Amount("maxWeight"), Amount("maxTotal"),
-            query["inStock"] == "true", query["sort"] == "price-asc", limit ?? 24, facets, null) { Page = page };
+            query["inStock"] == "true", query["sort"] == "price-asc", limit ?? 24, facets, null) { Page = page, Connections = Choices("connection") };
         if (!query.ContainsKey("after")) return request;
         try
         {
@@ -73,13 +78,15 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
 
     public CatalogWindow Select(Snapshot snapshot, CatalogView view, DateTimeOffset now)
     {
-        var source = CatalogQuery.Select(snapshot.Variants, this);
+        FieldValue[] Read(Variant v) => view.Fields(v, forFilter: true).Select(f => f.Value).ToArray();
+        var source = CatalogQuery.Select(snapshot.Variants, this, Read);
         bool Filter(Variant v)
         {
-            if (Drivers.Length != 0 || Enclosures.Length != 0 || MaxWeight != null)
+            if (Drivers.Length != 0 || Enclosures.Length != 0 || Connections.Length != 0 || MaxWeight != null)
             {
-                var fields = view.Fields(v, forFilter: true).Select(f => f.Value).ToArray();
+                var fields = Read(v);
                 if (Drivers.Length > 0 && !fields.Any(f => f.Kind == "driver" && Drivers.Contains(f.Label)) ||
+                    Connections.Length > 0 && !Connections.Contains(SearchWords.Connection(v, fields)) ||
                     Enclosures.Length > 0 && !fields.Any(f => f.Kind == "enclosure" && Enclosures.Contains(f.Label)) ||
                     MaxWeight != null && !fields.Any(f => f.Kind == "weight" && f.Number <= MaxWeight)) return false;
             }
@@ -96,8 +103,9 @@ public sealed record BrowseRequest(string Lang, string Text, string Term, string
                 eligible.Select(x => x.Form).Distinct().Order(StringComparer.Ordinal).ToArray());
         int Priority(Variant variant)
         {
-            if (Term.Length == 0 || CatalogQuery.Normalize(variant.Model) != Term &&
-                CatalogQuery.Normalize(variant.Brand + variant.Model) != Term) return 2;
+            var model = CatalogQuery.Normalize(variant.Model);
+            if (Term.Length == 0 || model != Term && CatalogQuery.Normalize(variant.Brand) + model != Term)
+                return Term.Length > 0 && model.StartsWith(Term, StringComparison.Ordinal) ? 2 : 3;
             return variant.Model.EndsWith('+') == Text.EndsWith('+') ? 0 : 1;
         }
         var sorted = eligible.OrderBy(v => ByPrice ? view.Product(v).LowestTotal ?? decimal.MaxValue : 0)

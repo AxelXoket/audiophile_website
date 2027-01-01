@@ -34,6 +34,7 @@ public class WebGatewayTests
     [InlineData("/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY")]
     [InlineData("/tr/catalog?q=a%26b%3Dc&utm_source=mail")]
     [InlineData("/tr/catalog?page=2&utm_source=mail")]
+    [InlineData("/tr/catalog?connection=wireless&utm_source=mail")]
     [InlineData("/tr/products/fixture?page=2")]
     [InlineData("/en/compare?id=a&page=2")]
     [InlineData("/en/products/fixture?utm_source=mail&sourceCurrency=USD")]
@@ -90,6 +91,7 @@ public class WebGatewayTests
             "/tr/catalog?market=TR&utm_source=mail&shipTo=TR&fbclid=1&currency=TRY" => "/tr/catalog?market=TR&shipTo=TR&currency=TRY",
             "/tr/catalog?q=a%26b%3Dc&utm_source=mail" => "/tr/catalog?q=a%26b%3Dc",
             "/tr/catalog?page=2&utm_source=mail" => "/tr/catalog?page=2",
+            "/tr/catalog?connection=wireless&utm_source=mail" => "/tr/catalog?connection=wireless",
             "/en/compare?id=a&page=2" => "/en/compare?id=a",
             "/en/products/fixture?utm_source=mail&sourceCurrency=USD" => "/en/products/fixture?sourceCurrency=USD",
             "/en/compare?id=a&ref=mail&id=b" => "/en/compare?id=a&id=b",

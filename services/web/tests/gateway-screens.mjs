@@ -550,15 +550,15 @@ async function expectedFilters(doc,lang) {
   const url=new URL(doc.url),tr=lang==="tr";
   const reply=await catalog(url.origin).filters(parsePage(lang,url.searchParams),AbortSignal.timeout(7500));
   const choices={brand:reply.data.brands,form:reply.data.forms,
-    driver:Object.keys(options.driver),enclosure:Object.keys(options.enclosure)};
-  const titles=tr?["Marka","Yerleşim","Sürücü","Kabin"]:["Brand","Fit","Driver","Enclosure"];
+    connection:Object.keys(options.connection),driver:Object.keys(options.driver),enclosure:Object.keys(options.enclosure)};
+  const titles=tr?["Marka","Yerleşim","Bağlantı","Sürücü","Kabin"]:["Brand","Fit","Connection","Driver","Enclosure"];
   const groups=Object.entries(choices).map(([name,list],k)=>{
     const items=list.map(item=>({value:item.toLowerCase(),text:name==="brand"?item:label(name,item,tr)}));
     assert.ok(items.length && items.every(item=>item.value && item.text.trim()));
     assert.equal(new Set(items.map(i=>i.value)).size,items.length);
     return {name,legend:titles[k],items};
   });
-  assert.deepEqual(groups.map(g=>g.name),["brand","form","driver","enclosure"]);
+  assert.deepEqual(groups.map(g=>g.name),["brand","form","connection","driver","enclosure"]);
   return {groups,rightsVersion:reply.rightsVersion,publicationVersion:reply.publicationVersion};
 }
 

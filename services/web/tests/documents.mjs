@@ -118,14 +118,14 @@ test("Fifty catalog pages share one round of questions about the filter form, an
   try {
     assert.deepEqual([await pages(50), asked], [[false], 1]);
     release();
-    await answered(4);
-    assert.deepEqual([await pages(50), asked], [[true], 4]);
+    await answered(5);
+    assert.deepEqual([await pages(50), asked], [[true], 5]);
     // After ten minutes the next page still shows the old answer, and the questions run again behind it.
     stocked = false;
     Date.now = () => now() + 601_000;
     assert.deepEqual([await pages(1)], [[true]]);
-    await answered(8);
-    assert.deepEqual([await pages(50), asked], [[false], 8]);
+    await answered(10);
+    assert.deepEqual([await pages(50), asked], [[false], 10]);
   } finally {
     release();
     Date.now = now;

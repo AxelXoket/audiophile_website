@@ -55,11 +55,11 @@ public sealed partial class CatalogTests
     [InlineData("en", "walk & cushion", "s12-pro")]
     [InlineData("en", "commute", "s12-pro")]
     [InlineData("en", "treble", "s12-pro")]
-    [InlineData("tr", "kulaklıklar", "s12-pro")]
-    [InlineData("tr", "KULAKLIK", "s12-pro")]
+    [InlineData("tr", "yastıklar", "s12-pro")]
+    [InlineData("tr", "YASTIK", "s12-pro")]
     [InlineData("tr", "İPEKSİ", "s12-pro")]
     [InlineData("tr", "bass", null)]
-    [InlineData("en", "kulaklık", null)]
+    [InlineData("en", "yastık", null)]
     [InlineData("en", "bass comfort", null)]
     [InlineData("en", "the", null)]
     [InlineData("en", "bass | absent", null)]
@@ -75,7 +75,7 @@ public sealed partial class CatalogTests
         await PublishText(rights, "Cushioned walks and bass. Ananda Ananda Stelth HD 60 HD6000.");
         await PublishText(rights, "Comfort commute", kind: "keywords");
         await PublishText(rights, "Gentle treble", kind: "review-excerpt");
-        await PublishText(rights, "İpeksi kulaklık", lang: "tr");
+        await PublishText(rights, "İpeksi yastık", lang: "tr");
         await using var reader = NpgsqlDataSource.Create(fixture.Connection(db, "test_reader"));
         await using var app = DemoServer.Create(0, TimeProvider.System, database: reader);
         await app.StartAsync(Cancel);

@@ -29,6 +29,27 @@ public static class EvidenceChecks
             That(request.Select(snapshot, new(snapshot, context, later), later).Ids.Length == 0);
             return Task.CompletedTask;
         });
+        await Case("search_words", () =>
+        {
+            var model = seed.Variants.First(v => v.Form == "over-ear");
+            VerifiedField Open(FieldValue fact) => new(model, fact, [proof], true);
+            var snapshot = seed with { Fields = [Open(new("v1", "driver", "category", Label: "planar")), Open(new("v1", "enclosure", "category", Label: "open")),
+                Open(new("v1", "wireless", "category", Label: "bluetooth")), Open(new("v1", "impedance", "ohm", 27))] };
+            var view = new CatalogView(snapshot, new("tr", "DE", "FR", "EUR"), now);
+            string[] Found(string text, params string[] connections) => new BrowseRequest("tr", text, CatalogQuery.SearchTerm(text), [], [], [], [], null, null,
+                false, false, 50, false, null) { Connections = connections }.Select(snapshot, view, now).Ids.Order().ToArray();
+            var radio = seed.Variants.Where(v => v.Form == "wireless-in-ear").Append(model).Select(v => v.Id).Order().ToArray();
+            That(radio.Length == 2);
+            foreach (var text in new[] { "planar", "d\u00fczlemsel kulakl\u0131k", "A\u00c7IK ARKA", "27 ohm", "27\u03a9", model.Model + " " + model.Brand, "kablosuz planar" })
+                That(Found(text) is [var id] && id == model.Id);
+            foreach (var text in new[] { "28 ohm", "7 ohm", "kapali", "elektrostatik", "stealth he100" }) That(Found(text).Length == 0);
+            foreach (var text in new[] { "kablosuz", "bluetooth headphones", "bluetooth'lu kulakl\u0131k" }) That(Found(text).SequenceEqual(radio));
+            That(Found("", "wireless").SequenceEqual(radio) && Found("", "wired", "wireless").Length == seed.Variants.Length);
+            That(Found("", "wired").SequenceEqual(seed.Variants.Select(v => v.Id).Except(radio).Order()) && Found("", "infrared").Length == 0);
+            That(Found("stealth he1000") is ["he1000-stealth"]);
+            That(Found("kablosuz kulak i\u00e7i").SequenceEqual(radio.Where(id => id != model.Id)));
+            return Task.CompletedTask;
+        });
         await Case("physical_units", () =>
         {
             That(value.Valid() && !value.Curve!.Valid("distortion"));

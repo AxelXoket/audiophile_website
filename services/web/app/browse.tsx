@@ -66,7 +66,7 @@ const leaf = (query: Page, page: number) => browseUrl(query,{ page:page > 1 ? pa
 
 // The filter answer names only the brands and the fits. For each other group one question asks for a single model with the fact.
 const asks = { inStock:{ inStock:true, sort:"price-asc" }, driver:{ driver:Object.keys(options.driver) },
-  enclosure:{ enclosure:Object.keys(options.enclosure) }, maxWeight:{ maxWeight:1e6 } } satisfies Record<string, Partial<Page>>;
+  enclosure:{ enclosure:Object.keys(options.enclosure) }, connection:{ connection:["wireless"] }, maxWeight:{ maxWeight:1e6 } } satisfies Record<string, Partial<Page>>;
 /** What each market can answer, asked again after ten minutes. */
 const known = new Map<string, { groups: string[]; until: number }>();
 let asking = false;
@@ -111,8 +111,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 }
 
-const titles = { brand:["Marka","Brand"], form:["Yerleşim","Fit"], driver:["Sürücü","Driver"], enclosure:["Kabin","Enclosure"] } as const;
-const asked = ["inStock","brand","form","driver","enclosure","maxWeight","maxTotal"] as const;
+const titles = { brand:["Marka","Brand"], form:["Yerleşim","Fit"], driver:["Sürücü","Driver"], enclosure:["Kabin","Enclosure"], connection:["Bağlantı","Connection"] } as const;
+const asked = ["inStock","brand","form","connection","driver","enclosure","maxWeight","maxTotal"] as const;
 
 /** The filters of the list. A group that no model can answer is left out. Each choice asks how many models would stay, and the button at the end
     says it. `marks` keeps what the form holds, as names and values, so the form can open again as it was. */
@@ -173,7 +173,7 @@ function Filters({ query, brands, forms, offered, total, snapshot, open, close, 
         onClick={() => fill(field => { if (field.name === name) field.value = on ? "" : stop; })}>{stop} {unit}<Icon name="check" size={15}/></button>; })}
       <label className={s.amount}><input name={name} type="number" step="any" min="0.01" max="1000000000" defaultValue={first(name)[0]} placeholder={stops.length ? tr ? "Başka" : "Other" : undefined}
         aria-label={words[tr ? 0 : 1] + " (" + unit + ")"}/><span aria-hidden="true">{unit}</span></label></div></fieldset>;
-  const every = (key: "driver" | "enclosure") => offered.includes(key) ? Object.keys(options[key]) : [];
+  const every = (key: "driver" | "enclosure" | "connection") => offered.includes(key) ? Object.keys(options[key]) : [];
   return <Modal title={tr ? "Filtreler" : "Filters"} tr={tr} open={open} close={close}>
     <form ref={form} className={s.panel} onChange={read} onSubmit={event => {
       event.preventDefault();
@@ -186,6 +186,7 @@ function Filters({ query, brands, forms, offered, total, snapshot, open, close, 
         {(offered.includes("inStock") || first("inStock").length > 0) && <div className={s.options} data-group="inStock">{choice("inStock","true",tr ? "Yalnız stoktakiler" : "In stock",first("inStock").length > 0)}</div>}
         {choices("brand",brands)}
         {choices("form",forms)}
+        {choices("connection",every("connection"))}
         {choices("driver",every("driver"))}
         {choices("enclosure",every("enclosure"))}
         {most("maxWeight",["En fazla ağırlık","Maximum weight"],"g",weights)}
@@ -389,7 +390,7 @@ export default function Browse({ params }: Route.ComponentProps) {
   const clean = browseUrl(base,{});
   const index = items.findIndex(row => row.variant.id === current);
   const change = (step: number) => view(items[(index + step + items.length) % items.length].variant.id);
-  const selected = ["brand","driver","enclosure","form","maxWeight","maxTotal","inStock","q"] as const;
+  const selected = ["brand","connection","driver","enclosure","form","maxWeight","maxTotal","inStock","q"] as const;
   const active = selected.filter(key => query[key] !== undefined);
   const first = browseUrl(query,{});
   const allFits = browseUrl(query,{form:undefined});
@@ -460,7 +461,7 @@ export default function Browse({ params }: Route.ComponentProps) {
         {chips.map(key => {
           const name = key === "q" ? query.q : key === "inStock" ? tr ? "Stokta" : "In stock" :
               (key === "maxTotal" ? "≤ " + query.currency + " " : key === "maxWeight" ? "≤ g " : "") +
-              String(query[key]).split(",").map(value => key === "form" || key === "driver" || key === "enclosure" ? label(key,value,tr) : value).join(", ");
+              String(query[key]).split(",").map(value => key === "form" || key === "driver" || key === "enclosure" || key === "connection" ? label(key,value,tr) : value).join(", ");
           if (key === "form" || (emptyReset && singleReset)) return <span key={key}>{name}</span>;
           return <a key={key} href={browseUrl(query,{ [key]:undefined })}
             aria-label={(tr ? "Filtreyi kaldır " : "Remove filter ") + name}>

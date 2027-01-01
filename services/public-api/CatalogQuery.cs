@@ -14,7 +14,7 @@ public sealed record CatalogQuery(string Lang, string Market, string ShipTo, str
     {
         foreach (var (key, values) in query)
         {
-            bool filter = browse && key is "brand" or "form" or "driver" or "enclosure";
+            bool filter = browse && key is "brand" or "form" or "driver" or "enclosure" or "connection";
             if (!(key is "lang" or "market" or "shipTo" or "currency" ||
                 filter || browse && key is "sort" or "limit" or "after" or "page" or "maxTotal" or "maxWeight" or "inStock"
                 || search && key == "q" || prices && key == "sourceCurrency"))
@@ -55,25 +55,31 @@ public sealed record CatalogQuery(string Lang, string Market, string ShipTo, str
     public static string SearchTerm(string query) =>
         Normalize(query).Replace("he1k", "he1000", StringComparison.Ordinal);
 
-    public static IEnumerable<Variant> Select(IEnumerable<Variant> variants, BrowseRequest request)
+    public static IEnumerable<Variant> Select(IEnumerable<Variant> variants, BrowseRequest request, Func<Variant, FieldValue[]>? read = null)
     {
         var term = request.Term;
+        var asked = request.Asked;
         static bool Matches(string[] values, string value) =>
             values.Length == 0 || values.Contains(value, StringComparer.OrdinalIgnoreCase);
-        var filtered = variants.Where(v => Matches(request.Brands, v.Brand) && Matches(request.Forms, v.Form));
-        if (term.Length == 0) return filtered;
+        var listed = variants.Where(v => Matches(request.Brands, v.Brand) && Matches(request.Forms, v.Form));
+        if (term.Length == 0) return listed;
+        var filtered = listed;
         var digits = term.EnumerateRunes().Where(Rune.IsDigit).ToArray();
         if (digits.Length != 0)
             filtered = filtered.Where(v => v.Model.EnumerateRunes().Where(Rune.IsDigit).SequenceEqual(digits)
                 || Normalize(v.Id) == term);
         var exact = filtered.Where(v => Normalize(v.Brand + v.Model).Contains(term, StringComparison.Ordinal)
-            || Normalize(v.Id) == term || Normalize(v.Form) == term || (v.Form,term) is
-            ("wireless-in-ear", "kablosuz" or "kablosuzkulakiçi" or "wireless") or
-            ("in-ear", "kulakiçi") or ("over-ear", "kulakçevreleyen") or
-            ("on-ear", "kulaküstü" or "kulaküzerineoturan")).ToArray();
-        if (exact.Length > 0 || term.Length < 5) return exact;
-        return filtered.Where(v => OneLetterOff(term, Normalize(v.Brand)) || OneLetterOff(term, Normalize(v.Model)) ||
-            OneLetterOff(term, Normalize(v.Brand + v.Model)));
+            || Normalize(v.Id) == term).ToArray();
+        // A search for a fact is not about the few names that hold the same word, but a whole name stays one. Every other search is read by its
+        // words only without a name, and then a name with one wrong letter counts as well.
+        bool fact = asked.Traits.Length > 0;
+        if (exact.Length > 0 && !fact) return exact;
+        var described = listed.Where(v => asked.Describe(v, read?.Invoke(v) ?? [])).ToArray();
+        if (fact && described.Length > 0)
+            return described.Union(exact.Where(v => term == Normalize(v.Model) || term == Normalize(v.Brand + v.Model) || term == Normalize(v.Id)));
+        if (exact.Length > 0 || term.Length < 5) return exact.Union(described);
+        return described.Union(filtered.Where(v => OneLetterOff(term, Normalize(v.Brand)) || OneLetterOff(term, Normalize(v.Model)) ||
+            OneLetterOff(term, Normalize(v.Brand + v.Model))));
     }
 
     // Only correct letters. A changed model number can mean a different headphone.

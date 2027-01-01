@@ -83,7 +83,7 @@ export function parsePage(lang: string, params: URLSearchParams): Page {
     // A form that is sent before the page has started also sends a search without words.
     if (key === "q" && values.length === 1 && !values[0].trim()) continue;
     check(values.length <= valueLimit && values.every(v => v.trim() && v.length <= (key === "after" ? 1024 : 100)), 400);
-    if (["form", "brand", "driver", "enclosure"].includes(key)) {
+    if (["form", "brand", "driver", "enclosure", "connection"].includes(key)) {
       page[key] = [...new Set(values.map(value => value.trim().toLowerCase()))].sort();
       continue;
     }

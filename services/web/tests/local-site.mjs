@@ -107,7 +107,7 @@ function privateReply(role,key) {
 export async function learn(path,server) {
   let asked = 0;
   const count = (url,request) => { if (url.searchParams.get("limit") === "1") asked++; return server?.(url,request); };
-  for (const end = Date.now()+8000; asked < 4; await new Promise(done => setTimeout(done,20))) {
+  for (const end = Date.now()+8000; asked < 5; await new Promise(done => setTimeout(done,20))) {
     assert.ok(Date.now() < end,"no questions for "+path);
     await documentFor(address(path),undefined,undefined,count);
   }

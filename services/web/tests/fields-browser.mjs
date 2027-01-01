@@ -376,7 +376,7 @@ try {
       if (value !== brand || !seen) hidden.push(value); await page.keyboard.press("Tab"); }
     await ctx.close(); return [lang,width,...ends,...hidden].join(" ");
   });
-  assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" whole whole whole whole whole whole")),"lists of the filters");
+  assert.deepEqual(lists,languages.flatMap(lang => widths.map(width => lang+" "+width+" whole whole whole whole whole whole whole")),"lists of the filters");
   // The button of a video review opens a player, so it is a whole button and not a small one inside a line. It and the facts above it stand apart. The line that is only heard takes no room.
   const clip = {variantId:"one",revision:"r1",market:"TR",videoId:"abcdefghijk",channel:"Review desk",lang:"tr",publishedAt:"2026-12-01T12:00:00Z",checkedAt:"2026-12-20T11:00:00Z",expiresAt:"2026-12-22T12:00:00Z",method:"listening",disclosure:"sample"};
   const film = await site.context("free",{...finger,viewport:{width:320,height:568}},(request,url) => { if (url.pathname !== "/api/v1/products/one") return; const reply = productReply(url,{id:"one",brand:"Studio",model:"Reference 01",form:"over-ear"}); reply.json.data.reviewVideo = clip; return reply; }), review = await film.newPage();

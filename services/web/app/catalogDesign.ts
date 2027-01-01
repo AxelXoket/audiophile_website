@@ -17,6 +17,7 @@ export const options = {
   },
   enclosure: { open: ["Açık arka","Open back"], closed: ["Kapalı arka","Closed back"],
     "semi-open": ["Yarı açık","Semi-open"] },
+  connection: { wireless: ["Kablosuz","Wireless"], wired: ["Kablolu","Wired"] },
   form: { "in-ear": ["Kulak içi","In-ear"], "wireless-in-ear": ["Kablosuz kulak içi","Wireless in-ear"],
     "over-ear": ["Kulak çevreleyen","Over-ear"], "on-ear": ["Kulak üzerine oturan","On-ear"] },
   condition: { new: ["Sıfır","New"], used: ["İkinci el","Used"], refurbished: ["Yenilenmiş","Refurbished"],
