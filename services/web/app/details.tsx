@@ -17,6 +17,7 @@ import { data, redirect, useLoaderData, useRouteLoaderData } from "react-router"
 import type { loader as documentLoader } from "./root";
 import type { LoaderFunctionArgs } from "react-router";
 import { useCatalog } from "./useCatalog";
+import { report } from "./report.server";
 import { catalog, CatalogError, matchedReadings, displayTime, optionalSection, parsePage, publicQuery, readOrigin, snapshotOf } from "./catalog";
 
 /** The compared models that are still in the catalog, and the address that shows them. */
@@ -100,6 +101,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   } catch (error) {
     request.signal.throwIfAborted();
     const { status, ...why } = reason(error);
+    if (status === 503) report(error, request);
     const url = new URL(request.url);
     return data({ ok: false as const, ...why, back: catalogOf(url, params.lang), other: translated(url, params.lang, params.id) }, { status });
   }

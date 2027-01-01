@@ -29,3 +29,15 @@ Read the status and state together. An interruption before headers start records
 Timing ends when the application returns or throws. It cannot confirm delivery to the client. Requests rejected by Kestrel before the application runs are outside this meter.
 
 These labels exclude request paths, query values, account identifiers, credentials, headers, bodies and exception details. The built-in ASP.NET Core metrics have a separate set of labels.
+
+## Failure Lines
+
+Each process writes one line about an answer that failed with an error, to its error output or its output. A visitor who leaves is no failure. A planned refusal writes no line either, such as the 503 of a research that is switched off.
+
+| Process | Example | Parts |
+| --- | --- | --- |
+| Account service and catalog reader | `503 /api/v1/search NpgsqlException SocketException ConnectionRefused` | Status, route pattern, the names of the errors with the SQLSTATE or the socket error |
+| Account service as the gateway | `502 /en upstream 418` | Status, route pattern, what the renderer or the reader answered |
+| Page renderer | `Page failed: catalog Error 503 TypeError Error ECONNREFUSED` | Kind of page, the names, statuses and codes of the error and its causes |
+
+[FailureLog.cs](../services/http/FailureLog.cs) tells the same line once a minute at most and then adds how many it kept back. [start.mjs](../services/web/start.mjs) lets only lines of this form through. The words of an error, the address, the search and everything else a visitor sent stay out.

@@ -50,7 +50,7 @@ public static class DemoServer
         return publisher;
     }
 
-    public static WebApplication Build(int port)
+    public static WebApplication Build(int port, Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.Sources.Clear();
@@ -61,6 +61,7 @@ public static class DemoServer
             server.Limits.MaxRequestBodySize = 4096;
             server.Listen(IPAddress.Loopback, port);
         });
+        configure?.Invoke(builder.Services);
         return builder.Build();
     }
 

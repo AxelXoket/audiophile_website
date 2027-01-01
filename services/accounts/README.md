@@ -225,7 +225,7 @@ Runtime trace metadata such as time, process and activity identifiers is separat
 A listener failure can produce a runtime diagnostic (event 0) containing exception text.
 Any future export must allow only event 1 from this source and its three approved fields.
 Discard diagnostics and runtime metadata before export.
-There is no application log file, trace collection service or remote export here.
+There is no trace collection service or remote export here. The service itself writes [one line about an answer that failed](../../docs/metrics.md#failure-lines), without anything that a visitor sent.
 Review the listener, access controls, trace metadata and retention before collecting events.
 
 A Google redirect starts the flow. Registration acceptance, a new code, a reset request, a changed password,

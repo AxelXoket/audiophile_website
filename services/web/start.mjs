@@ -16,11 +16,12 @@ const child = spawn(process.execPath, ["node_modules/@react-router/serve/bin.cjs
 const exit = once(child, "exit");
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 process.on("disconnect", () => child.kill());
-// Never log request URLs, loader parameters or component exception details.
+// Never log request URLs, loader parameters or component exception details. app/report.server.ts names a page and an error, and Node an error code.
 const lines = createInterface({ input: child.stdout });
 lines.on("line", line => {
   if (line.startsWith("[react-router-serve]")) console.log("Renderer listening on 127.0.0.1:" + PORT);
+  else if (/^Page failed: [a-z-]+( \w{1,40}){1,9}$/.test(line)) console.log(line);
 });
-child.stderr.on("data", () => console.error("Renderer diagnostic suppressed."));
+child.stderr.on("data", data => console.error(["Renderer diagnostic suppressed.", /\bcode: '(E[A-Z_]{3,40})'/.exec(data)?.[1]].filter(Boolean).join(" ")));
 const [code] = await exit;
 process.exitCode = code ?? 1;

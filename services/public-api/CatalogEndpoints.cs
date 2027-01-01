@@ -25,6 +25,7 @@ public static class CatalogEndpoints
             catch (Exception error) when (!http.Response.HasStarted &&
                 error is Npgsql.NpgsqlException or CatalogUnavailableException or TimeoutException)
             {
+                FailureLog.Of(http).Write(http, 503, error);
                 await Results.Problem(statusCode: 503).ExecuteAsync(http);
             }
         });

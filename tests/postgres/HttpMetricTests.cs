@@ -1,11 +1,18 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
+using Catalog.Accounts;
+using Catalog.Http;
 using Catalog.PublicApi;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 using Xunit;
 
 namespace Catalog.Tests;
@@ -121,6 +128,91 @@ public sealed class HttpMetricTests
         ResponseTests.Headers(response);
         await app.StopAsync(Cancel);
         probe.Check("catalog",operation,status);
+    }
+
+    [Fact]
+    public async Task AFailureLeavesOneLineWithoutTheWordsOfAnyone()
+    {
+        var clock = new Later();
+        var told = new StringWriter();
+        Exception? fault = null;
+        await using var app = DemoServer.Build(0, services => services.AddSingleton<TextWriter>(told).AddSingleton<TimeProvider>(clock));
+        var source = DemoServer.Seed(clock.GetUtcNow());
+        app.MapCatalog((_,_) => fault == null ? Task.FromResult(source.Read(clock.GetUtcNow())) : throw fault,clock,() => null);
+        await app.StartAsync(Cancel);
+        using var client = LoopbackClient.Create(new Uri(app.Urls.Single()));
+        async Task Ask(int status,string path = "search",string words = "&q=private-words")
+        {
+            using var response = await client.GetAsync(path+"?lang=en&market=DE&shipTo=FR&currency=EUR"+words,Cancel);
+            Assert.Equal(status,(int)response.StatusCode);
+        }
+        string[] Lines()
+        {
+            var lines = told.ToString().Split(told.NewLine,StringSplitOptions.RemoveEmptyEntries);
+            told.GetStringBuilder().Clear();
+            return lines;
+        }
+        await Ask(200);
+        await Ask(422,words:"&q=private-words&limit=private");
+        await Ask(404,"products/private-id","");
+        Assert.Empty(Lines());
+
+        fault = new InvalidOperationException("private-detail");
+        await Ask(500);
+        fault = new NpgsqlException("private-host",new SocketException((int)SocketError.ConnectionRefused));
+        await Ask(503,"products/private-id","");
+        fault = new PostgresException("private-row","ERROR","ERROR","57014");
+        await Ask(503);
+        Assert.Equal(["500 /api/v1/search InvalidOperationException",
+            "503 /api/v1/products/{id} NpgsqlException SocketException ConnectionRefused",
+            "503 /api/v1/search PostgresException 57014"],Lines());
+
+        // The same line waits a minute, then it tells how many were kept back.
+        await Ask(503);
+        await Ask(503);
+        clock.Move(TimeSpan.FromSeconds(59));
+        await Ask(503);
+        Assert.Empty(Lines());
+        clock.Move(TimeSpan.FromSeconds(1));
+        await Ask(503);
+        await Ask(503);
+        Assert.Equal(["503 /api/v1/search PostgresException 57014, 3 more before this one"],Lines());
+
+        // A visitor who leaves is no failure.
+        new FailureLog(told,clock).Write(new DefaultHttpContext { RequestAborted = new(true) },500,fault);
+        Assert.Empty(Lines());
+    }
+
+    [Fact]
+    public async Task TheGatewayTellsWhyAPageDidNotCome()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback,0));
+        await using var renderer = builder.Build();
+        renderer.Run(http => Results.Content("private-page","text/html",statusCode:http.Request.Path == "/en" ? 418 : 500).ExecuteAsync(http));
+        await renderer.StartAsync(Cancel);
+        var told = new StringWriter();
+        await using var host = new AccountHost("Host=127.0.0.1;Port=1;Pooling=false",configure:services => services.AddSingleton<TextWriter>(told),
+            googleEnabled:false,routes:app => WebGateway.Map(app,renderer.Urls.Single(),"http://127.0.0.1:1"));
+        using var client = await host.Client();
+        foreach (var (path,status,body) in new[] { ("/en",502,""), ("/tr",500,"private-page"), ("/api/v1/search?q=private",503,"") })
+        {
+            using var response = await client.GetAsync(path,Cancel);
+            Assert.Equal(status,(int)response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync(Cancel);
+            // A page that failed to draw keeps its own words and its way back.
+            if (body != "") Assert.Equal(body,text);
+        }
+        Assert.Equal(["502 /en upstream 418","503 /api/v1/search HttpRequestException SocketException ConnectionRefused"],
+            told.ToString().Split(told.NewLine,StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private sealed class Later : TimeProvider
+    {
+        private DateTimeOffset now = System.GetUtcNow();
+        public override DateTimeOffset GetUtcNow() => now;
+        internal void Move(TimeSpan time) => now += time;
     }
 
     [Theory]

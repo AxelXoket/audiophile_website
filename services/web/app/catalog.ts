@@ -10,8 +10,8 @@ type Envelope = components["schemas"]["Envelope"];
 
 export class CatalogError extends Error {
   readonly status: number;
-  constructor(status: number) {
-    super("Catalog request failed");
+  constructor(status: number, cause?: unknown) {
+    super("Catalog request failed", { cause });
     this.status = status;
   }
 }
@@ -352,7 +352,7 @@ export function catalog(origin: string, send: typeof fetch = fetch) {
       signal.throwIfAborted();
       if (error instanceof TypeError || error instanceof DOMException &&
           (error.name === "TimeoutError" || error.name === "AbortError"))
-        throw new Interrupted(503);
+        throw new Interrupted(503, error);
       throw error;
     });
     signal.throwIfAborted();

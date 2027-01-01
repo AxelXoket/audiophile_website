@@ -153,6 +153,7 @@ public static class AccountServer
                 error is NpgsqlException or TimeoutException or HttpRequestException or AuthenticationFailureException
                     or System.Text.Json.JsonException or CryptographicException or TaskCanceledException)
             {
+                FailureLog.Of(http).Write(http, 503, error);
                 await Results.Problem(statusCode: 503).ExecuteAsync(http);
             }
         });

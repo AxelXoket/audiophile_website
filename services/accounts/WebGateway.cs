@@ -228,7 +228,7 @@ internal static class WebGateway
             }
             bool allowed = kind switch
             {
-                "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 503,
+                "html" => media?.MediaType == "text/html" && status is 200 or 400 or 404 or 409 or 500 or 503,
                 "script" => media?.MediaType is "application/javascript" or "text/javascript" && status == 200,
                 "cover" => media?.MediaType == "image/webp" && status == 200,
                 "font" => media?.MediaType == "font/ttf" && status == 200,
@@ -239,6 +239,7 @@ internal static class WebGateway
             };
             if (!allowed)
             {
+                FailureLog.Of(http).Write(http, 502, cause: "upstream " + status);
                 await Results.Problem(statusCode: 502).ExecuteAsync(http);
                 return;
             }

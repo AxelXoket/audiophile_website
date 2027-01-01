@@ -9,6 +9,7 @@ import { distinguishTab } from "./selection";
 import { catalog, CatalogError, displayTime, optionalSection, parsePage, snapshotOf, publicQuery, readOrigin, valueLimit, type Page } from "./catalog";
 import { browseUrl, cardAnchor, detailUrl, facts, label, options, placeName, weights, type Field } from "./catalogDesign";
 import { either } from "./account.ts";
+import { report } from "./report.server";
 import { isConnection } from "./connections.ts";
 import { useDrafts } from "./Comments";
 import { CardInside, Compare, Connections, Full, LibraryAlert, ListPrice, Lowest, Masthead, Modal, oneMore, pickLabel, pickName, QuickView, Saved, Shared, useChosen, useLibrary } from "./CatalogViews";
@@ -103,6 +104,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   } catch (error) {
     request.signal.throwIfAborted();
     const code = error instanceof CatalogError ? error.status : 503;
+    if (![400, 404, 409, 422].includes(code)) report(error, request);
     const url = new URL(request.url);
     const reset = code === 409 && url.searchParams.has("after");
     url.searchParams.delete("after");
