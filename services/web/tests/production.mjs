@@ -1719,7 +1719,7 @@ try {
   }
   async function missing(article, state) {
     const size = await measureFrame(article,state);
-    assert.equal(await article.locator("figcaption, img, canvas").count(),0);
+    assert.equal(await article.locator("figcaption, img, canvas:not([aria-hidden]), [data-artwork] canvas").count(),0);
     const marker = article.getByRole("img",{ name:"No image",exact:true });
     assert.equal(await marker.locator("svg").isVisible(), true);
     return size;

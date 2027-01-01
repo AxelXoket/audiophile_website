@@ -18,8 +18,8 @@
     <img src="https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.1">
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/database_tests-2370_passed-success?style=flat-square" alt="2370 database tests passed">
-    <img src="https://img.shields.io/badge/web_tests-369_passed-success?style=flat-square" alt="369 web tests passed">
+    <img src="https://img.shields.io/badge/database_tests-2420_passed-success?style=flat-square" alt="2420 database tests passed">
+    <img src="https://img.shields.io/badge/web_tests-370_passed-success?style=flat-square" alt="370 web tests passed">
   </p>
   <p align="center">
     <img src="assets/banner.webp" alt="The Audiophile Catalog. Headphones, checked at the source." width="820">
@@ -219,15 +219,15 @@ The [catalog API guide](services/public-api/README.md) covers filters, search, p
 
 ## Verification
 
-The full run on 29 December 2026 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
+The full run on 1 January 2027 used isolated copies, a temporary PostgreSQL 18.7 and synthetic identity, mail and research providers.
 
 | Suite | Result |
 | --- | --- |
-| Database and service tests | 2,370 passed |
+| Database and service tests | 2,420 passed |
 | Catalog checks | No failures |
-| Web unit tests | 369 passed |
+| Web unit tests | 370 passed |
 | Content tests | 45 passed |
-| Browser checks | 18 separate checks passed |
+| Browser checks | 20 separate checks passed |
 | Complete site over HTTPS | 2 passed |
 
 Run the catalog checks and PostgreSQL integration tests from the root. The PostgreSQL tests use the [original photo files](services/ingestion/README.md#product-photos) locally and do not download them.
